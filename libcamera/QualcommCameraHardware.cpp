@@ -19,6 +19,7 @@
 // -- replace Condition::wait with Condition::waitRelative
 // -- use read/write locks
 
+// #define LOG_NDEBUG 0
 #define LOG_TAG "QualcommCameraHardware"
 #include <utils/Log.h>
 #include <utils/threads.h>
@@ -297,11 +298,11 @@ namespace android {
           mPreviewFrameSize(0),
           mRawSize(0),
           mPreviewstatus(0),
-		  mbrightness(0),
-		  mZoomValueCurr(1),
-		  mZoomValuePrev(1),
-		  mZoomInitialised(FALSE),
-		  mCameraRunning(FALSE)
+          mbrightness(0),
+          mZoomValueCurr(1),
+          mZoomValuePrev(1),
+          mZoomInitialised(FALSE),
+          mCameraRunning(FALSE)
     {
 
         LOGV("constructor E");
@@ -319,12 +320,22 @@ namespace android {
 
         LOGV("constructor X");
     }
-
   /*
+        // List supported picture size values
+        p.set("picture-size-values", "2048x1536,1600x1200,1024x768");
+
+        // List supported antibanding values
+        p.set("antibanding-values",
+              "off,50hz,60hz,auto");
+
         // List supported effects:
         p.set("effect-values",
               "off,mono,negative,solarize,sepia,posterize,whiteboard,"\
               "blackboard,aqua");
+
+        // List supported exposure-offset:
+        p.set("exposure-offset-values",
+              "0,1,2,3,4,5,6,7,8,9,10");
 
         // List of whitebalance values
         p.set("whitebalance-values",
@@ -347,6 +358,11 @@ namespace android {
 	   
 	   preview_size_type* ps = &preview_sizes[DEFAULT_PREVIEW_SETTING];
 	   p.setPreviewSize(ps->width, ps->height);
+
+           /*
+           // List of ISO values
+           p.set("iso-values", "auto,high");
+           */
 
        dimension = (cam_ctrl_dimension_t *)malloc(sizeof(cam_ctrl_dimension_t));
        if (!dimension) {
@@ -371,9 +387,9 @@ namespace android {
        p.set("zoom", "1.0");
        p.set("jpeg-quality", "85");
 	   
-      if (setParameters(p) != NO_ERROR) {
-            LOGE("Failed to set default parameters?!");
-        }
+       if (setParameters(p) != NO_ERROR) {
+         LOGE("Failed to set default parameters?!");
+       }
     }
 
 #define ROUND_TO_PAGE(x)  (((x)+0xfff)&~0xfff)
@@ -1784,84 +1800,6 @@ static int lookup(const struct str_map *const arr, const char *name, int def)
   return def;
 }
 
-/*
-void QualcommCameraHardware::initCameraParameters()
-{
-  LOGV("initCameraParameters: E");
-  
-  // Because libqcamera is broken, for the camera_set_parm() calls
-  // QualcommCameraHardware camera_cb() is called synchronously,
-  // so we cannot wait on a state change.  Also, we have to unlock
-  // the mStateLock, because camera_cb() acquires it.
-  
-  startCameraIfNecessary();
-  
-#define SET_PARM(x,y) do {                                             \
-        LOGV("initCameraParameters: set parm: %s, %d", #x, y);         \
-        LINK_camera_set_parm (x, y, NULL, NULL);                       \
-    } while(0)
-  
-    //Preview Mode: snapshot or movie 
-  SET_PARM(CAMERA_PARM_PREVIEW_MODE, CAMERA_PREVIEW_MODE_SNAPSHOT);
-  
-  // Default Rotation - none 
-  int rotation = mParameters.getInt("rotation");
-  
-  // Rotation may be negative, but may not be -1, because it has to be a
-  // multiple of 90.  That's why we can still interpret -1 as an error,
-  if (rotation == -1) {
-    LOGV("rotation not specified or is invalid, defaulting to 0");
-    rotation = 0;
-  }
-  else if (rotation % 90) {
-    LOGE("rotation %d is not a multiple of 90 degrees!  Defaulting to zero.",
-         rotation);
-    rotation = 0;
-        }
-  else {
-    // normalize to [0 - 270] degrees
-    rotation %= 360;
-    if (rotation < 0) rotation += 360;
-  }
-  
-  SET_PARM(CAMERA_PARM_ENCODE_ROTATION, rotation);
-  
-  SET_PARM(CAMERA_PARM_WB,
-           lookup(wb_map,
-                  mParameters.get("whitebalance"),
-                  CAMERA_WB_AUTO));
-  
-  SET_PARM(CAMERA_PARM_EFFECT,
-           lookup(effect_map,
-                  mParameters.get("effect"),
-                  CAMERA_EFFECT_OFF));
-  
-  SET_PARM(CAMERA_PARM_ANTIBANDING,
-           lookup(antibanding_map,
-                  mParameters.get("antibanding"),
-                  CAMERA_ANTIBANDING_AUTO));
-  
-  int ns_mode = mParameters.getInt("nightshot-mode");
-  if (ns_mode < 0) ns_mode = 0;
-  SET_PARM(CAMERA_PARM_NIGHTSHOT_MODE, ns_mode);
-  
-  int luma_adaptation = mParameters.getInt("luma-adaptation");
-  if (luma_adaptation < 0) luma_adaptation = 0;
-  SET_PARM(CAMERA_PARM_LUMA_ADAPTATION, luma_adaptation);
-  
-#undef SET_PARM
-  
-#if 0
-// Default Auto FPS: 30 (maximum) 
-  LINK_camera_set_parm_2 (CAMERA_PARM_PREVIEW_FPS,
-                          (1<<16|20), // max frame rate 30
-                          (4<<16|20), // min frame rate 5
-                          NULL,
-                          NULL);
-#endif
-}
-*/
-
 bool QualcommCameraHardware::previewEnabled()
 {
   Mutex::Autolock l(&mLock);
@@ -2106,6 +2044,14 @@ boolean QualcommCameraHardware::native_set_zoom(int camfd, void *pZm)
                             obj->mJpegPictureCallback != NULL ?
                             QCS_WAITING_JPEG :
                             QCS_IDLE);
+            // Autofocus failures occur relatively often and are not fatal, so
+            // we do not transition to QCS_ERROR for them.
+            if (func != CAMERA_FUNC_START_FOCUS) {
+                LOGE("QualcommCameraHardware::camera_cb: @CAMERA_EXIT_CB_FAILURE(%d) in state %s.",
+                     parm4,
+                     obj->getCameraStateStr(obj->mCameraState));
+                TRANSITION_ALWAYS(QCS_ERROR);
+            }
         }
       } else {  // transition to QCS_ERROR
         if (obj->mCameraState == QCS_ERROR) {
@@ -2177,6 +2123,148 @@ boolean QualcommCameraHardware::native_set_zoom(int camfd, void *pZm)
           Mutex::Autolock lock(&obj->mStateLock);
           if (obj->mAutoFocusCallback) {
             obj->mAutoFocusCallback(true,
+
+        switch(func) {
+            // This is the commonest case.
+            CAMERA_STATE(CAMERA_FUNC_START_PREVIEW)
+                switch(cb) {
+                case CAMERA_RSP_CB_SUCCESS:
+                    TRANSITION(QCS_INTERNAL_PREVIEW_REQUESTED,
+                               QCS_PREVIEW_IN_PROGRESS);
+                    break;
+                case CAMERA_EVT_CB_FRAME:
+                    switch (obj->mCameraState) {
+                    case QCS_PREVIEW_IN_PROGRESS:
+                        if (parm4)
+                            obj->receivePreviewFrame((camera_frame_type *)parm4);
+                        break;
+                    case QCS_INTERNAL_PREVIEW_STOPPING:
+                        LOGE("camera cb: discarding preview frame "
+                             "while stopping preview");
+                        break;
+                    default:
+                        // transition to QCS_ERROR
+                        LOGE("camera cb: invalid state %s for preview!",
+                             obj->getCameraStateStr(obj->mCameraState));
+                        break;
+                    }
+                    //this function is called now inside of receivePreviewFrame.
+                    LINK_camera_release_frame();
+
+                    break;
+                default:
+                    // transition to QCS_ERROR
+                    LOGE("unexpected cb %d for CAMERA_FUNC_START_PREVIEW.",
+                         cb);
+                }
+                break;
+                CAMERA_STATE(CAMERA_FUNC_START)
+                TRANSITION(QCS_INIT, QCS_IDLE);
+                break;
+                //this case handled in stop_camera_cb() now.
+                // CAMERA_STATE(CAMERA_FUNC_STOP)
+                // TRANSITION(QCS_INTERNAL_STOPPING, QCS_INIT);
+                break;
+
+            CAMERA_STATE(CAMERA_FUNC_STOP_PREVIEW)
+                TRANSITION(QCS_INTERNAL_PREVIEW_STOPPING,
+                           QCS_IDLE);
+                break;
+            CAMERA_STATE(CAMERA_FUNC_TAKE_PICTURE)
+                if (cb == CAMERA_RSP_CB_SUCCESS) {
+                    TRANSITION(QCS_INTERNAL_RAW_REQUESTED,
+                               QCS_WAITING_RAW);
+                }
+                else if (cb == CAMERA_EVT_CB_SNAPSHOT_DONE) {
+                    obj->notifyShutter();
+                    // Received pre-LPM raw picture. Notify callback now.
+                    obj->receiveRawPicture((camera_frame_type *)parm4);
+                }
+                else if (cb == CAMERA_EXIT_CB_DONE) {
+                    // It's important that we call receiveRawPicture() before
+                    // we transition the state because another thread may be
+                    // waiting in cancelPicture(), and then delete this object.
+                    // If the order were reversed, we might call
+                    // receiveRawPicture on a dead object.
+                    LOGV("Receiving post LPM raw picture.");
+                    obj->receivePostLpmRawPicture((camera_frame_type *)parm4);
+                    {
+                        Mutex::Autolock lock(&obj->mStateLock);
+                        TRANSITION_LOCKED(QCS_WAITING_RAW,
+                                          obj->mJpegPictureCallback != NULL ?
+                                          QCS_WAITING_JPEG :
+                                          QCS_IDLE);
+                    }
+                } else {  // transition to QCS_ERROR
+                    if (obj->mCameraState == QCS_ERROR) {
+                        LOGE("camera cb: invalid state %s for taking a picture!",
+                             obj->getCameraStateStr(obj->mCameraState));
+                        obj->mRawPictureCallback(NULL, obj->mPictureCallbackCookie);
+                        obj->mJpegPictureCallback(NULL, obj->mPictureCallbackCookie);
+                        TRANSITION_ALWAYS(QCS_IDLE);
+                    }
+                }
+                break;
+            CAMERA_STATE(CAMERA_FUNC_ENCODE_PICTURE)
+                switch (cb) {
+                case CAMERA_RSP_CB_SUCCESS:
+                    // We already transitioned the camera state to
+                    // QCS_WAITING_JPEG when we called
+                    // camera_encode_picture().
+                    break;
+                case CAMERA_EXIT_CB_BUFFER:
+                    if (obj->mCameraState == QCS_WAITING_JPEG) {
+                        obj->receiveJpegPictureFragment(
+                            (JPEGENC_CBrtnType *)parm4);
+                    }
+                    else LOGE("camera cb: invalid state %s for receiving "
+                              "JPEG fragment!",
+                              obj->getCameraStateStr(obj->mCameraState));
+                    break;
+                case CAMERA_EXIT_CB_DONE:
+                    if (obj->mCameraState == QCS_WAITING_JPEG) {
+                        // Receive the last fragment of the image.
+                        obj->receiveJpegPictureFragment(
+                            (JPEGENC_CBrtnType *)parm4);
+
+                        // The size of the complete JPEG image is in 
+                        // mJpegSize.
+
+                        // It's important that we call receiveJpegPicture()
+                        // before we transition the state because another
+                        // thread may be waiting in cancelPicture(), and then
+                        // delete this object.  If the order were reversed, we
+                        // might call receiveRawPicture on a dead object.
+
+                        obj->receiveJpegPicture();
+
+                        TRANSITION(QCS_WAITING_JPEG, QCS_IDLE);
+                    }
+                    // transition to QCS_ERROR
+                    else LOGE("camera cb: invalid state %s for "
+                              "receiving JPEG!",
+                              obj->getCameraStateStr(obj->mCameraState));
+                    break;
+                default:
+                    // transition to QCS_ERROR
+                    LOGE("camera cb: unknown cb %d for JPEG!", cb);
+                }
+            break;
+            CAMERA_STATE(CAMERA_FUNC_START_FOCUS) {
+                // NO TRANSITION HERE.  We acquire mStateLock here because it is
+                // possible for ::autoFocus to be called after the call to
+                // mAutoFocusCallback() but before we set mAutoFocusCallback
+                // to NULL.
+                if (obj->mAutoFocusCallback) {
+                    switch (cb) {
+                    case CAMERA_RSP_CB_SUCCESS:
+                        LOGV("camera cb: autofocus has started.");
+                        break;
+                    case CAMERA_EXIT_CB_DONE: {
+                        LOGV("camera cb: autofocus succeeded.");
+                        Mutex::Autolock lock(&obj->mStateLock);
+                        if (obj->mAutoFocusCallback) {
+                            obj->mAutoFocusCallback(true,
                                     obj->mAutoFocusCallbackCookie);
             obj->mAutoFocusCallback = NULL;
           }
