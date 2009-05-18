@@ -28,6 +28,7 @@
 
 extern "C" {
 #include <linux/msm_audio.h>
+#include <linux/msm_audio_voicememo.h>
 }
 
 namespace android {
@@ -121,14 +122,15 @@ public:
                                 int format=0,
                                 int channelCount=0,
                                 uint32_t sampleRate=0, 
-				                status_t *status=0);
+                                status_t *status=0);
 
     virtual AudioStreamIn* openInputStream(
                                 int format,
                                 int channelCount,
                                 uint32_t sampleRate,
                                 status_t *status,
-                                AudioSystem::audio_in_acoustics acoustics);
+                                AudioSystem::audio_in_acoustics acoustics,
+                                int audiosourcetype);
 
             void        closeOutputStream(AudioStreamOutMSM72xx* out);
             void        closeInputStream(AudioStreamInMSM72xx* in);
@@ -159,11 +161,11 @@ private:
         virtual size_t      bufferSize() const { return 4800; }
         virtual int         channelCount() const { return 2; }
         virtual int         format() const { return AudioSystem::PCM_16_BIT; }
-		
-		/**
-		 * return the audio hardware driver latency in milli seconds.
-		 */
-		virtual uint32_t	latency() const { return 1; }
+
+        /**
+          * return the audio hardware driver latency in milli seconds.
+        */
+        virtual uint32_t	latency() const { return 1; }
 
         virtual status_t    setVolume(float volume) { return INVALID_OPERATION; }
         virtual ssize_t     write(const void* buffer, size_t bytes);
@@ -184,30 +186,33 @@ private:
                 status_t    set(AudioHardware* mHardware,
                                 int format,
                                 int channelCount,
-                                uint32_t sampleRate);
+                                uint32_t sampleRate,
+                                int audiosourcetype);
     #ifdef SURF8K
-	virtual size_t      bufferSize() const { return 80; }
+        virtual size_t      bufferSize() const { return 80; }
     #else
-        virtual size_t      bufferSize() const { return 2048; }
+        virtual size_t      bufferSize() const { return mInputBufferSize; }
     #endif
         virtual int         channelCount() const { return 1; }
-        virtual int         format() const { return AudioSystem::PCM_16_BIT; }
+        virtual int         format() const { return mStreamFormat; }
         virtual uint32_t    sampleRate() { return 8000; }
         virtual status_t    setGain(float gain) { return INVALID_OPERATION; }
         virtual ssize_t     read(void* buffer, ssize_t bytes);
         virtual status_t    dump(int fd, const Vector<String16>& args);
-		
-		/**
-		 * Put the audio hardware input into standby mode. Returns
-		 * status based on include/utils/Errors.h
-		 */
-		virtual status_t	standby();
+
+        /**
+         * Put the audio hardware input into standby mode. Returns
+         * status based on include/utils/Errors.h
+        */
+        virtual status_t standby();
 
     private:
                 AudioHardware* mHardware;
                 int         mFd;
                 bool        mRecordEnabled;
                 int         mRetryCount;
+                int         mStreamFormat;
+                int         mInputBufferSize;
     };
 
             Mutex       mLock;
