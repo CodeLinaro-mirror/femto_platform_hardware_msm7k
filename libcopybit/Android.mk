@@ -12,8 +12,6 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-ifeq (, $(filter msm7627_surf msm7627_ffa, $(TARGET_PRODUCT)))
-
 LOCAL_PATH:= $(call my-dir)
 # HAL module implemenation, not prelinked and stored in
 # hw/<COPYPIX_HARDWARE_MODULE_ID>.<ro.product.board>.so
@@ -24,5 +22,3 @@ LOCAL_SHARED_LIBRARIES := liblog
 LOCAL_SRC_FILES := copybit.c
 LOCAL_MODULE := copybit.default
 include $(BUILD_SHARED_LIBRARY)
-
-endif
