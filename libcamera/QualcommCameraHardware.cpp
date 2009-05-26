@@ -189,11 +189,17 @@ static inline void print_time()
     /* Function pointers*/
 
     
-    void* (*LINK_cam_conf)(
+    int (*LINK_launch_cam_conf_thread)(
+        void);
+
+    void* (*LINK_release_cam_conf_thread)(
+        void);
+
+    int (*LINK_launch_camframe_thread)(
         void * data);
 
-    void * (*LINK_cam_frame)(
-        void * data);
+    void (*LINK_release_camframe_thread)(
+        void);
 
     unsigned char (*LINK_jpeg_encoder_init)( );
 
@@ -201,13 +207,11 @@ static inline void print_time()
 
     unsigned char (*LINK_jpeg_encoder_encode)(const char* file_name, const cam_ctrl_dimension_t *dimen,
                                 const unsigned char* thumbnailbuf, int thumbnailfd,
-                                const unsigned char* snapshotbuf, int snapshotfd, common_crop_t *cropInfo) ;
+                                const unsigned char* snapshotbuf, int snapshotfd, common_crop_t *cropInfo,
+				camera_encoding_rotate_t rotate);
    
     void (**LINK_camframe_callback)(
         struct msm_frame_t * frame);
-
-    void (*LINK_camframe_terminate)(
-        void);
 
     void (**LINK_jpegfragment_callback)(uint8_t * buff_ptr , uint32_t buff_size);
 
@@ -471,13 +475,15 @@ namespace android {
             }
          
     
-            *(void **)&LINK_cam_conf =
-                ::dlsym(libmmcamera_target, "cam_conf");
+            *(void **)&LINK_launch_cam_conf_thread =
+                ::dlsym(libmmcamera_target, "launch_cam_conf_thread");
+            *(void **)&LINK_release_cam_conf_thread =
+                ::dlsym(libmmcamera_target, "release_cam_conf_thread");
 
-            *(void **)&LINK_cam_frame =
-                ::dlsym(libmmcamera, "cam_frame");
-            *(void **)&LINK_camframe_terminate =
-                ::dlsym(libmmcamera, "camframe_terminate");
+            *(void **)&LINK_launch_camframe_thread =
+                ::dlsym(libmmcamera, "launch_camframe_thread");
+            *(void **)&LINK_release_camframe_thread =
+                ::dlsym(libmmcamera, "release_camframe_thread");
 
 	        *(void **)&LINK_jpeg_encoder_init =
                 ::dlsym(libmmcamera, "jpeg_encoder_init");
@@ -519,15 +525,10 @@ namespace android {
           return FALSE;
               }
 
-          if((pthread_create(&cam_conf_thread,
-                 NULL,
-                 LINK_cam_conf,
-                 NULL))!=0)
-            {
-               LOGE("Config thread creation failed\n");
+          if (LINK_launch_cam_conf_thread()) {
+	      LOGE("launch_cam_conf_thread failed.\n");
                return FALSE;
-            }
-          usleep(500*1000);
+	  }
           LOGV("init camera: initializing camera");
 
 		  if(pipe(handler_request)< 0)
@@ -892,7 +893,7 @@ unsigned char QualcommCameraHardware::native_jpeg_encode (
 #endif
   if ( !LINK_jpeg_encoder_encode(jpegFileName, dimension,  
                             thumbnail_buf, pmemThumbnailfd,
-      main_img_buf, pmemSnapshotfd, cropInfo)) {
+      main_img_buf, pmemSnapshotfd, cropInfo, CAMERA_ENCODING_ROTATE_0)) {
       LOGV("native_jpeg_encode:%d@%s: jpeg_encoder_encode failed.\n", __LINE__, __FILE__);
     return FALSE;
   }
@@ -967,10 +968,10 @@ unsigned char QualcommCameraHardware::native_jpeg_encode (
     if (frame_count ==1) {
               frame_count--;
               lastframe = frames[PREVIEW_FRAMES_NUM-1];
-		pthread_create(&frame_thread,
-                   NULL,
-                   LINK_cam_frame,
-                   &frames[PREVIEW_FRAMES_NUM-1]); 
+	      if (LINK_launch_camframe_thread(&frames[PREVIEW_FRAMES_NUM-1])) {
+		LOGV("launch_camframe_thread failed!\n");
+	        return false;
+	      }
             }
 
         return true;
@@ -1092,18 +1093,10 @@ unsigned char QualcommCameraHardware::native_jpeg_encode (
     if (ioctl(camerafd, MSM_CAM_IOCTL_CTRL_COMMAND, &ctrlCmd) < 0) {
     LOGE("ioctl with CAMERA_EXIT failed\n");
   }
-    if (pthread_join(cam_conf_thread, NULL) != 0) {
-    LOGE("config_thread exit failure!\n");
-    } else {
-  LOGE("pthread_cancel succeeded on conf_thread\n");
-  }
 
-  LINK_camframe_terminate();
+  LINK_release_cam_conf_thread();
 
-    if (pthread_join(frame_thread, NULL) != 0) {
-    LOGE("frame_thread exit failure!\n");
-    } else
-  LOGE("pthread_cancel succeeded on frame_thread\n");
+    LINK_release_camframe_thread();
 
     if (!frame_count) {
       for (cnt = 0; cnt < PREVIEW_FRAMES_NUM-1; ++cnt) {
@@ -1274,7 +1267,7 @@ unsigned char QualcommCameraHardware::native_jpeg_encode (
 
         LOGV("stopPreviewInternal: Freeing preview heap.");
          if (!frame_count) {
-               LINK_camframe_terminate();
+	       LINK_release_camframe_thread();
                for (cnt = 0; cnt < PREVIEW_FRAMES_NUM-1; ++cnt) {
 
                native_unregister_preview_bufs(camerafd,  dimension,frames[cnt].fd, (unsigned char *)frames[cnt].buffer);
@@ -1683,7 +1676,7 @@ unsigned char QualcommCameraHardware::native_jpeg_encode (
 
 		LOGV("stopRecording: Freeing preview heap.");
                if (!frame_count) {
-               LINK_camframe_terminate();
+	       LINK_release_camframe_thread();
                for (cnt = 0; cnt < PREVIEW_FRAMES_NUM-1; ++cnt) {
 
                native_unregister_preview_bufs(camerafd,  dimension,frames[cnt].fd, (unsigned char *)frames[cnt].buffer);
@@ -1832,8 +1825,8 @@ static ssize_t snapshot_offset = 0;
         if (buff_size > remaining) {
             LOGE("receiveJpegPictureFragment: size %d exceeds what "
                  "remains in JPEG heap (%d), truncating",
-                 buff_size,
-                 remaining);
+                 (int) buff_size,
+                 (int) remaining);
             buff_size = remaining;
         }
         memcpy(base + mJpegSize, buff_ptr, buff_size);
