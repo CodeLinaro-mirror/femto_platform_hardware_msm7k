@@ -741,13 +741,17 @@ static status_t do_route_audio_dev_ctrl(uint32_t device,
             return -1;
         }
     }
-    /* TODO
+
+    struct msm_mute_info minfo;
+    minfo.mute = mic_mute;
+    minfo.path = 1; //TX
+
     // mute/unmute tx device
-    if (ioctl(fd, AUDIO_SET_MUTE, &mic_mute)) {
+    if (ioctl(fd, AUDIO_SET_MUTE, &minfo)) {
         LOGE("Cannot mute/unmute tx device\n");
         close(fd);
         return -1;
-    }*/
+    }
     close(fd);
     return NO_ERROR;
 }
