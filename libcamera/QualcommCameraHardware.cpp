@@ -1445,15 +1445,16 @@ unsigned char QualcommCameraHardware::native_jpeg_encode (
 		mCameraRunning = mParameters.getCameraEnabledVal();
 		LOGV(" Camera App is Running %d %s ",mCameraRunning, (mCameraRunning ? "Yes" : "No"));
 
-#ifndef SURF8K
 	
     if ((mCameraRunning == 1) && (mPreviewstatus == 1)) {
+#ifndef SURF8K
       if (mbrightness !=  mParameters.getBrightness()) {
 	     		LOGV(" new brightness value : %d ", mParameters.getBrightness());
 	 		    mbrightness =  mParameters.getBrightness();
 	 	 	    // also validate mbrightness here
 	 		    setBrightness(mbrightness);
 	 	    }
+#endif
 			mZoomValueCurr = mParameters.getZoomValue();
       if (mZoomValuePrev != mZoomValueCurr) {
 				unsigned char ZoomDirectionIn = TRUE;
@@ -1467,7 +1468,6 @@ unsigned char QualcommCameraHardware::native_jpeg_encode (
 				performZoom(ZoomDirectionIn);
 			}
 		}	
-#endif			
 
         LOGV("setParameters: X ");
         return NO_ERROR ;
