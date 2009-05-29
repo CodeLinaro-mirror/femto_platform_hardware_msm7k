@@ -714,6 +714,8 @@ static status_t do_route_audio_dev_ctrl(uint32_t device,
     else if (inCall == false && fd_voice_device >= 0) {
         close(fd_voice_device);
         fd_voice_device = -1;
+        // reset device volume to max, so that audio playback volume is not impacted
+        set_volume_rpc(device, SND_METHOD_VOICE, 1.0);
         LOGE("Closed msm_voice after voice call\n");
     }
 
