@@ -1769,22 +1769,6 @@ static const struct str_map wb_map[] = {
   { NULL, 0 }
 };
 
-static const struct str_map effect_map[] = {
-  { "off", CAMERA_EFFECT_OFF },
-  { "mono", CAMERA_EFFECT_MONO },
-  { "negative", CAMERA_EFFECT_NEGATIVE },
-  { "solarize", CAMERA_EFFECT_SOLARIZE },
-  { "pastel", CAMERA_EFFECT_PASTEL },
-  { "mosaic", CAMERA_EFFECT_MOSAIC },
-  { "resize", CAMERA_EFFECT_RESIZE },
-  { "sepia", CAMERA_EFFECT_SEPIA },
-  { "posterize", CAMERA_EFFECT_POSTERIZE },
-  { "whiteboard", CAMERA_EFFECT_WHITEBOARD },
-  { "blackboard", CAMERA_EFFECT_BLACKBOARD },
-  { "aqua", CAMERA_EFFECT_AQUA },
-  { NULL, 0 }
-};
-
 static const struct str_map antibanding_map[] = {
   { "off", CAMERA_ANTIBANDING_OFF },
   { "50hz", CAMERA_ANTIBANDING_50HZ },
