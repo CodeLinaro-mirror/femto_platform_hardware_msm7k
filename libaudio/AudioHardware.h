@@ -233,6 +233,7 @@ private:
             int SND_DEVICE_BT_EC_OFF;
             int SND_DEVICE_HEADSET;
             int SND_DEVICE_HEADSET_AND_SPEAKER;
+            int m7xsnddriverfd;
 };
 
 // ----------------------------------------------------------------------------
