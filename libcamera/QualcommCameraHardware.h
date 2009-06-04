@@ -72,10 +72,11 @@ public:
 
 	unsigned char native_register_snapshot_bufs(int camfd, void *pDim, int pmemthumbnailfd, int pmemsnapshotfd, unsigned char *thumbnail_buf, unsigned char *main_img_buf);
     unsigned char native_unregister_snapshot_bufs(int camfd,void *pDim,int pmemThumbnailfd, int pmemSnapshotfd, unsigned char *thumbnail_buf, unsigned char *main_img_buf);
-    unsigned char native_get_picture(int camfd);
+    unsigned char native_get_picture(int camfd, struct crop_info_t *cropInfo);
 	unsigned char native_start_snapshot(int camfd);
     unsigned char native_stop_snapshot(int camfd);
-    unsigned char native_jpeg_encode (void *pDim,  int pmemThumbnailfd,   int pmemSnapshotfd,   unsigned char *thumbnail_buf,   unsigned char *main_img_buf);
+    unsigned char native_jpeg_encode (void *pDim,  int pmemThumbnailfd,   int pmemSnapshotfd,   unsigned char *thumbnail_buf,   unsigned char *main_img_buf, void *pCrop);
+
 
 	unsigned char native_set_zoom(int camfd, void *pZm);
 	unsigned char native_get_zoom(int camfd, void *pZm);
