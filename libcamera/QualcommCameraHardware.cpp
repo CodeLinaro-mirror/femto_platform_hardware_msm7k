@@ -151,6 +151,10 @@ static const char* anti_banding_values[] = {
 #define MAX_ANTI_BANDING_VALUES	5
 #define MAX_ZOOM_STEPS 6
 
+#define POST_TAKE_PICTURE '1'
+#define POST_OTHER '2'
+#define POST_CANCEL_PICTURE '3'
+
 static unsigned clp2(unsigned x) {
         x = x - 1;
         x = x | (x >> 1);
@@ -352,11 +356,12 @@ namespace android {
 	 static cam_parm_info_t pZoom;
      struct crop_info_t cropInfo;
      common_crop_t cropInfo_s;
-     pthread_t cam_conf_thread, frame_thread;
+     pthread_t cam_conf_thread, frame_thread , handler_thread;
      static struct msm_frame_t frames[PREVIEW_FRAMES_NUM];
      static cam_ctrl_dimension_t *dimension = NULL;
      static int pmemThumbnailfd = 0, pmemSnapshotfd = 0;
      static unsigned char *thumbnail_buf, *main_img_buf;
+	 static int handler_request[2];
 
     void QualcommCameraHardware::initDefaultParameters()
     {
@@ -404,6 +409,70 @@ namespace android {
     }
 
 #define ROUND_TO_PAGE(x)  (((x)+0xfff)&~0xfff)
+
+
+
+	void * handler_function(void *data)
+
+  {
+       LOGV("Handle the requests coming from the take picture layer");
+       int n;
+       int exit_flag=0;
+       unsigned char request = 0;
+	 do
+	  {
+            LOGV("Waiting for read request");
+		    n = read(handler_request[0], &request, 1);
+          if(n<=0)
+          {
+           LOGV("Read from pipe failed");
+           break;
+          }
+          switch(request)
+          {
+        case POST_TAKE_PICTURE:
+			{
+           LOGV("Read character take picture");
+
+           sp<QualcommCameraHardware> obj=QualcommCameraHardware::getInstance();
+            if (obj!=NULL) {
+                          obj->receiveRawPicture();
+                          }
+            else
+            {
+               LOGV("Object already destroyed");
+               exit_flag  = 1;
+            }
+           break;
+			}
+
+        case POST_OTHER:
+         {
+           LOGV("Support for other handler may be added here in future");
+              exit_flag = 1;
+           break;
+         }
+
+
+        case POST_CANCEL_PICTURE:
+         {
+            LOGV("Read character cancel picture");
+            exit_flag = 1;
+            break;
+         }
+        default:
+         {
+            LOGV("Read character & exit the thread");
+            exit_flag = 1;
+            break;
+         }
+          }
+	  }while(exit_flag != 1);
+
+    LOGV("Picture Handler exiting");
+    close(handler_request[0]);
+    return 0;
+  }
 
 
     bool QualcommCameraHardware::startCameraIfNecessary()
@@ -473,12 +542,31 @@ namespace android {
           return FALSE;
               }
 
-          pthread_create(&cam_conf_thread,
+          if((pthread_create(&cam_conf_thread,
                  NULL,
                  LINK_cam_conf,
-                 NULL);
+                 NULL))!=0)
+            {
+               LOGE("Config thread creation failed\n");
+               return FALSE;
+            }
           usleep(500*1000);
           LOGV("init camera: initializing camera");
+
+		  if(pipe(handler_request)< 0)
+		  {
+             LOGV("pipe creation failed for handler requests\n");
+             return FALSE;
+		  }
+
+		 if((pthread_create(&handler_thread,
+                 NULL,
+                 handler_function,
+                 NULL))!=0)
+               {
+               LOGE("Handler thread creation failed\n");
+               return FALSE;
+               }
 
 	     sp<CameraHardwareInterface> p =
             singleton.promote();
@@ -1222,15 +1310,24 @@ status_t QualcommCameraHardware::autoFocus(autofocus_callback af_cb,
 {
   LOGV("Starting auto focus.");
   Mutex::Autolock l(&mLock);
+
+  if(!mPreviewstatus)
+  {
+    LOGV("The preview has not started yet");
+    return INVALID_OPERATION;
+  }
+  if (mAutoFocusCallback != NULL) {
+    LOGV("Auto focus is already in progress");
+    return mAutoFocusCallback == af_cb ? NO_ERROR : INVALID_OPERATION;
+  }
   
   mAutoFocusCallback = af_cb;
   mAutoFocusCallbackCookie = user;
   //WARNING: RETURNING TRUE  for autofocus callback
   mAutoFocusCallback(TRUE,mAutoFocusCallbackCookie);
-  
+  mAutoFocusCallback = NULL;
   return NO_ERROR;
 }
-
 
 status_t QualcommCameraHardware::takePicture(shutter_callback shutter_cb,
                                              raw_callback raw_cb,
@@ -1242,15 +1339,15 @@ status_t QualcommCameraHardware::takePicture(shutter_callback shutter_cb,
   Mutex::Autolock l(&mLock);
   print_time();
   
-  unsigned char  rc ;
-  
-  
-  if (jpeg_cb !=NULL) {
+  char request = POST_TAKE_PICTURE;
+
+	unsigned char  rc ;
+    {
     Mutex::Autolock lock(&mStateLock);
     while(mCameraState != QCS_IDLE)
       mStateWait.wait(mStateLock);
     mCameraState = QCS_WAITING_JPEG;
-  }
+    }
   stopPreviewInternal();
   
   if (!initRaw(jpeg_cb!=NULL)) {
@@ -1272,8 +1369,7 @@ status_t QualcommCameraHardware::takePicture(shutter_callback shutter_cb,
     LOGE("main:%d start_preview failed!\n", __LINE__);
     return UNKNOWN_ERROR;
   }
-  usleep(100*1000);
-  rc = receiveRawPicture();
+  write(handler_request[1],&request,1);
   
   LOGV("takePicture: X");
   print_time();
@@ -1287,24 +1383,42 @@ status_t QualcommCameraHardware::takePicture(shutter_callback shutter_cb,
 
 status_t QualcommCameraHardware::cancelPicture(
         bool cancel_shutter, bool cancel_raw, bool cancel_jpeg)
-{
-  LOGV("cancelPicture: E cancel_shutter = %d, cancel_raw = %d, cancel_jpeg = %d",
-       cancel_shutter, cancel_raw, cancel_jpeg);
-  Mutex::Autolock l(&mLock);
-  
-  {
-    Mutex::Autolock cbLock(&mCallbackLock);
-    if (cancel_shutter) mShutterCallback = NULL;
-    if (cancel_raw) mRawPictureCallback = NULL;
-    if (cancel_jpeg) mJpegPictureCallback = NULL;
-  }
-  
-  LINK_jpeg_encoder_join();
-  
-  
-  LOGV("cancelPicture: X");
-  return NO_ERROR;
-}
+    {
+        LOGV("cancelPicture: E cancel_shutter = %d, cancel_raw = %d, cancel_jpeg = %d",
+             cancel_shutter, cancel_raw, cancel_jpeg);
+
+            char request = POST_CANCEL_PICTURE;
+
+            Mutex::Autolock l(&mLock);
+            {
+                Mutex::Autolock cbLock(&mCallbackLock);
+                if (cancel_shutter) mShutterCallback = NULL;
+                if (cancel_raw) mRawPictureCallback = NULL;
+                if (cancel_jpeg) mJpegPictureCallback = NULL;
+            }
+
+             {
+              Mutex::Autolock lock(&mStateLock);
+               while(mCameraState != QCS_IDLE)
+                 mStateWait.wait(mStateLock);
+             }
+
+        write(handler_request[1],&request,1);
+
+		if(pthread_join(handler_thread,NULL)!=0)
+		{
+			LOGV("picture handler thread termination failed");
+		}
+		else
+		{
+            LOGV("picture handler thread termination passed");
+		}
+        close(handler_request[1]);
+        LINK_jpeg_encoder_join();
+
+        LOGV("cancelPicture: X");
+        return NO_ERROR;
+    }
 
 status_t QualcommCameraHardware::setParameters(
                                                const CameraParameters& params)
@@ -1394,7 +1508,6 @@ sp<CameraHardwareInterface> QualcommCameraHardware::createInstance()
   
   Mutex::Autolock lock(&singleton_lock);
   if (singleton != 0) {
-
             sp<CameraHardwareInterface> hardware = singleton.promote();
             if (hardware != 0) {
               LOGV("createInstance: X return existing hardware=%p", &(*hardware));
@@ -1645,7 +1758,7 @@ unsigned char  QualcommCameraHardware::receiveRawPicture()
   unsigned char ret = FALSE;
   unsigned char rete = TRUE;
   
-  //   Mutex::Autolock cbLock(&mCallbackLock);
+  Mutex::Autolock cbLock(&mCallbackLock);
   
   int rc;
   notifyShutter();

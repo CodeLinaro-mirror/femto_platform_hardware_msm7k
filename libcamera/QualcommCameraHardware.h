@@ -81,7 +81,7 @@ public:
 	unsigned char native_set_zoom(int camfd, void *pZm);
 	unsigned char native_get_zoom(int camfd, void *pZm);
 
-
+    unsigned char receiveRawPicture(void);
     void receivePreviewFrame(struct msm_frame_t *frame);
     void receiveJpegPicture(void);
     void receiveJpegPictureFragment(
@@ -226,8 +226,6 @@ private:
     void notifyShutter();
 
  
-    unsigned char receiveRawPicture(void);
-
     Mutex mCallbackLock;
 	Mutex mRecordLock;
 	Mutex mRecordFrameLock;
