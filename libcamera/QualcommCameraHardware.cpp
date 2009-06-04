@@ -840,7 +840,6 @@ static struct msm_frame_t  lastframe ;
     
 bool QualcommCameraHardware::initPreview()
 {
-
   LOGV("initPreview: preview size=%dx%d", mPreviewWidth, mPreviewHeight);
   
   int cnt = 0;
@@ -1036,7 +1035,6 @@ void QualcommCameraHardware::release()
                                      (unsigned char *)frames[cnt].buffer);
       LOGV("do_munmap preview buffer %d, fd=%d, prev_buf=0x%x, size=%d\n", 
            cnt, frames[cnt].fd, frames[cnt].buffer,mPreviewFrameSize);
-      rc = hal_munmap(frames[cnt].fd, (unsigned char *)frames[cnt].buffer,mPreviewFrameSize);
       LOGV("do_munmap done with return value %d\n", rc);
       
     }
@@ -1045,10 +1043,9 @@ void QualcommCameraHardware::release()
                                    dimension, 
                                    lastframe.fd, 
                                    (unsigned char *)lastframe.buffer);
-    rc = hal_munmap(lastframe.fd, (unsigned char *)lastframe.buffer,mPreviewFrameSize);
     LOGV("do_munmap done with return value %d\n", rc);
     
-    
+    mPreviewHeap = NULL; 
     frame_count = 1;
   }
   
@@ -1190,6 +1187,15 @@ void QualcommCameraHardware::stopPreviewInternal()
   native_stop_preview(camerafd);
   
   LOGV("stopPreviewInternal: Freeing preview heap.");
+         if (!frame_count) {
+               LINK_camframe_terminate();
+               for (cnt = 0; cnt < PREVIEW_FRAMES_NUM-1; ++cnt) {
+
+               native_unregister_preview_bufs(camerafd,  dimension,frames[cnt].fd, (unsigned char *)frames[cnt].buffer);
+               }
+               native_unregister_preview_bufs(camerafd, dimension,lastframe.fd,(unsigned char *)lastframe.buffer);
+               frame_count = 1;
+         }
   mPreviewHeap = NULL;
   mPreviewCallback = NULL;
   
@@ -1236,7 +1242,7 @@ status_t QualcommCameraHardware::takePicture(shutter_callback shutter_cb,
   Mutex::Autolock l(&mLock);
   print_time();
   
-  int rc ;
+  unsigned char  rc ;
   
   
   if (jpeg_cb !=NULL) {
@@ -1267,10 +1273,15 @@ status_t QualcommCameraHardware::takePicture(shutter_callback shutter_cb,
     return UNKNOWN_ERROR;
   }
   usleep(100*1000);
-  receiveRawPicture();
+  rc = receiveRawPicture();
   
   LOGV("takePicture: X");
   print_time();
+  
+  if(!rc)
+  {
+    LOGE("Take Picture operation failed.");
+  }
   return NO_ERROR;
 }
 
@@ -1554,7 +1565,8 @@ status_t QualcommCameraHardware::startRecording(
 void QualcommCameraHardware::stopRecording() 
 {
   LOGV("stopRecording: E");
-        Mutex::Autolock l(&mLock);		
+  Mutex::Autolock l(&mLock);		
+  int cnt = 0;
         {
           Mutex::Autolock cbLock(&mCallbackLock);
           mRecordingCallback = NULL;
@@ -1570,6 +1582,15 @@ void QualcommCameraHardware::stopRecording()
         native_stop_preview(camerafd);
         
         LOGV("stopRecording: Freeing preview heap.");
+               if (!frame_count) {
+               LINK_camframe_terminate();
+               for (cnt = 0; cnt < PREVIEW_FRAMES_NUM-1; ++cnt) {
+
+               native_unregister_preview_bufs(camerafd,  dimension,frames[cnt].fd, (unsigned char *)frames[cnt].buffer);
+               }
+               native_unregister_preview_bufs(camerafd, dimension,lastframe.fd,(unsigned char *)lastframe.buffer);
+               frame_count = 1;
+              }
 		mPreviewHeap = NULL;
 		mRecordingCallback = NULL;
         LOGV("stopRecording: X");
@@ -1606,27 +1627,29 @@ QualcommCameraHardware::notifyShutter()
   LOGV("notifyShutter: X");
 }
 
-
-
 static ssize_t snapshot_offset = 0;
 
-void
-QualcommCameraHardware::receiveRawPicture()
+unsigned char  QualcommCameraHardware::receiveRawPicture()
 {
   LOGV("receiveRawPicture: E");
   print_time();
   
+  unsigned char errorvalue = FALSE;
+  unsigned char ret = FALSE;
+  unsigned char rete = TRUE;
+  
   //   Mutex::Autolock cbLock(&mCallbackLock);
   
-  int ret,rc,rete;
+  int rc;
   notifyShutter();
   if (mRawPictureCallback != NULL) {
     
-    if(native_get_picture(camerafd, &cropInfo)== FALSE) {
-      LOGE("main:%d getPicture failed!\n", __LINE__);
-      return;
-    }
-    
+   if(( ret=native_get_picture(camerafd, &cropInfo))== FALSE) {
+     LOGE("main:%d getPicture failed!\n", __LINE__);
+     rete = FALSE;
+   }
+   else
+   {
     ssize_t offset = (mRawWidth * mRawHeight  * 1.5 * snapshot_offset);
     
 #if CAPTURE_RAW	
@@ -1638,22 +1661,30 @@ QualcommCameraHardware::receiveRawPicture()
     
     mRawPictureCallback(mRawHeap->mBuffers[offset],
                         mPictureCallbackCookie);
+        }
+    } else 
+    {
+       LOGE("Raw-picture callback was canceled--skipping.");
+       ret = FALSE;
+       rete = FALSE;
+    }
     
-  } else LOGV("Raw-picture callback was canceled--skipping.");
-  
   
   // : PASSINT THE RAW IMAGE TO JPEG ENCODE ENGINE        
   
-  if (mJpegPictureCallback != NULL) {
+  if (mJpegPictureCallback != NULL && ret) {
     
     mJpegSize = 0;
     
-    if (!(native_jpeg_encode(dimension, pmemThumbnailfd, pmemSnapshotfd,thumbnail_buf,main_img_buf, &cropInfo_s))) {
+      errorvalue = native_jpeg_encode(dimension, pmemThumbnailfd, pmemSnapshotfd,thumbnail_buf,main_img_buf, &cropInfo_s);
+      if (!errorvalue) {
       LOGE("jpeg encoding failed\n");
+      rete = FALSE;
     }
   }
-  if (mJpegPictureCallback == NULL) {
-    LOGV("JPEG callback was cancelled--not encoding image.");
+
+ if ((mJpegPictureCallback == NULL) || !errorvalue || !ret || (mRawPictureCallback == NULL)) {
+    LOGE("JPEG callback was cancelled--not encoding image.");
     // We need to keep the raw heap around until the JPEG is fully
     // encoded, because the JPEG encode uses the raw image contained in
     // that heap.
@@ -1672,9 +1703,19 @@ QualcommCameraHardware::receiveRawPicture()
       pict_count++;
     }
     mRawHeap = NULL;
+
+   {
+
+       Mutex::Autolock lock(&mStateLock);
+       LOGE(" LOCK ACQUIRED in receive jpegpicture");
+       mCameraState = QCS_IDLE;
+       mStateWait.signal();
+       LOGE(" SIGNALLED QCS_IDLE in receivejpegpicture");
+   }
   }                    
   print_time();
-  LOGV("receiveRawPicture: X");
+  LOGE("receiveRawPicture: X");
+  return rete;
 }
 
 void

@@ -226,7 +226,7 @@ private:
     void notifyShutter();
 
  
-    void receiveRawPicture(void);
+    unsigned char receiveRawPicture(void);
 
     Mutex mCallbackLock;
 	Mutex mRecordLock;
