@@ -1061,6 +1061,73 @@ AudioHardware::AudioStreamInMSM72xx::AudioStreamInMSM72xx() :
 {
 }
 
+// Function to set Preproc parameters
+status_t preprocess_Setparams(int sampleRate)
+{
+  int fd;
+  int ret;
+  int samp_index, enable_mask;
+
+  switch (sampleRate) {
+    case 48000:
+      samp_index = 9;
+      break;
+    case 44100:
+      samp_index = 8;
+      break;
+    case 32000:
+      samp_index = 7;
+      break;
+    case 24000:
+      samp_index = 6;
+      break;
+    case 22050:
+      samp_index = 5;
+      break;
+    case 16000:
+      samp_index = 4;
+      break;
+    case 12000:
+      samp_index = 3;
+      break;
+    case 11025:
+      samp_index = 2;
+      break;
+    case 8000:
+      samp_index = 1;
+      break;
+    default:
+      return -1;
+     break;
+  }
+
+  fd = open("/dev/msm_preproc_ctl", O_RDWR);
+  if (fd < 0) {
+    LOGE("Unable to open msm_preproc_ctl\n");
+    return -1;
+  }
+
+  // Enable AGC
+  ret = ioctl(fd, AUDIO_SET_AGC, &tx_agc_cfg[samp_index]);
+  LOGE ("AUDIO_SET_AGC returned %d", ret);
+
+  ret = ioctl(fd, AUDIO_SET_NS, &ns_cfg[samp_index]);
+  LOGE ("AUDIO_SET_NS returned %d", ret);
+
+  ret = ioctl(fd, AUDIO_SET_TX_IIR, &iir_cfg[samp_index]);
+  LOGE ("AUDIO_SET_TX_IIR returned %d", ret);
+
+  // Enable the Audio Preproc 
+  enable_mask = 7; // 0x01 + 0x02 + 0x04
+
+  ret = ioctl(fd, AUDIO_ENABLE_AUDPRE, &enable_mask);
+  LOGE ("AUDIO_ENABLE_AUDPRE returned %d", ret);
+
+  close(fd);
+
+  return NO_ERROR;
+}
+
 status_t AudioHardware::AudioStreamInMSM72xx::set(
         AudioHardware* hw, int format, int channelCount, uint32_t sampleRate, int audiosourcetype) // VoiceMemo sourcetype
 {
@@ -1075,6 +1142,9 @@ status_t AudioHardware::AudioStreamInMSM72xx::set(
     memset(&gcfg,0,sizeof(gcfg));
 
     status_t status = 0;
+
+    // Set preproc values
+    preprocess_Setparams(sampleRate);
 
     mStreamFormat = format;
 
