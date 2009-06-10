@@ -28,6 +28,7 @@
 
 extern "C" {
 #include <linux/msm_audio.h>
+#include <linux/msm_audio_voicememo.h>
 }
 
 namespace android {
@@ -128,7 +129,8 @@ public:
                                 int channelCount,
                                 uint32_t sampleRate,
                                 status_t *status,
-                                AudioSystem::audio_in_acoustics acoustics);
+                                AudioSystem::audio_in_acoustics acoustics,
+                                int audiosourcetype); // Added AudioSourceType
 
             void        closeOutputStream(AudioStreamOutMSM72xx* out);
             void        closeInputStream(AudioStreamInMSM72xx* in);
@@ -184,14 +186,15 @@ private:
                 status_t    set(AudioHardware* mHardware,
                                 int format,
                                 int channelCount,
-                                uint32_t sampleRate);
+                                uint32_t sampleRate,
+                                int audiosourcetype); // Added Source type
     #ifdef SURF8K
 	virtual size_t      bufferSize() const { return 80; }
     #else
-        virtual size_t      bufferSize() const { return 2048; }
+        virtual size_t      bufferSize() const { return mInputBufferSize; }
     #endif
         virtual int         channelCount() const { return 1; }
-        virtual int         format() const { return AudioSystem::PCM_16_BIT; }
+        virtual int         format() const { return mStreamFormat; }
         virtual uint32_t    sampleRate() { return 8000; }
         virtual status_t    setGain(float gain) { return INVALID_OPERATION; }
         virtual ssize_t     read(void* buffer, ssize_t bytes);
@@ -208,6 +211,8 @@ private:
                 int         mFd;
                 bool        mRecordEnabled;
                 int         mRetryCount;
+		int         mStreamFormat;
+		int         mInputBufferSize;
     };
 
             Mutex       mLock;
