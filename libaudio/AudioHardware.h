@@ -90,6 +90,502 @@ struct msm_audio_stats {
     uint32_t unused[3];
 };
 
+// PreProc
+#define AUDPREPROC_IIR_FILTER_NUM 4
+#define AUDPREPROC_IIR_FILTER_PAN_LEFT   0xFFFF
+#define AUDPREPROC_IIR_FILTER_PAN_BOTH   0x0000
+#define AUDPREPROC_IIR_FILTER_PAN_RIGHT  0x0001
+
+#define AUDPP_CAL_AUDFMT_IIR_FILTER_PAN_LEFT   0xFFFF
+#define AUDPP_CAL_AUDFMT_IIR_FILTER_PAN_BOTH   0x0000
+#define AUDPP_CAL_AUDFMT_IIR_FILTER_PAN_RIGHT  0x0001
+
+#define COEFF(msb,lsb) (lsb), (msb)
+
+// AGC Config
+struct tx_agc {
+ unsigned short  cmd_id;
+ unsigned short  tx_agc_param_mask;
+ unsigned short  tx_agc_enable_flag;
+
+ unsigned short  static_gain;
+ signed short    adaptive_gain_flag;
+ unsigned short  expander_th;
+ unsigned short  expander_slope;
+ unsigned short  compressor_th;
+ unsigned short  compressor_slope;
+
+ unsigned short  param_mask;
+ unsigned short  aig_attackk;
+ unsigned short  aig_leak_down;
+ unsigned short  aig_leak_up;
+ unsigned short  aig_max;
+ unsigned short  aig_min;
+ unsigned short  aig_releasek;
+ unsigned short  aig_leakrate_fast;
+ unsigned short  aig_leakrate_slow;
+ unsigned short  attackk_msw;
+ unsigned short  attackk_lsw;
+ unsigned short  delay;
+ unsigned short  releasek_msw;
+ unsigned short  releasek_lsw;
+ unsigned short  rms_tav;
+};
+
+// Default values for the AGG
+struct tx_agc tx_agc_cfg[] = {
+ {
+  0,0,0,0,0,0,0,0,0,
+  0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+ },
+
+ /* for sampling rate 8 khz */
+ {
+  0,0,0,0x2000,0,0x0780,0xFF9A,0x1B0C,0xF333,
+  0,0xffee,0x7f69,0x8097,0x7f65,0x200a,0xfff9,
+  0x0020,0x0004,0x0000,0xc273,0x0018,0x0000,0xffee,0x01ec
+ },
+
+/* for sampling rate 11.025 khz */
+ {
+  0,0,0,0x2000,0,0x0780,0xFF9A,0x1B0C,0xF333,
+  0,0xffee,0x7f69,0x8097,0x7f65,0x200a,0xfff9,
+  0x0020,0x0004,0x0000,0xd1b1,0x0018,0x0000,0xfff3,0x01ec
+ },
+
+/* for sampling rate 12 khz */
+ {
+  0,0,0,0,0,0,0,0,0,
+  0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+ },
+
+/* for sampling rate 16 khz */
+ {
+  0,0,0,0x7F65,0,0x0780,0xFF9A,0x1B0C,0xF333,
+  0,0xfff7,0x7f69,0x8097,0x7f65,0x200a,0xfffc,
+  0x0020,0x0004,0xDF1C,0xE00B,0x0030,0xFFF6,0xFD4B,0x00F6
+ },
+
+/* for sampling rate 22.050 khz */
+ {
+  0,0,0,0x2000,0,0x0780,0xFF9A,0x1B0C,0xF333,
+  0,0xffee,0x7f69,0x8097,0x7f65,0x200a,0xfff9,
+  0x0020,0x0004,0xE7B0,0xDF86,0x0030,0xFFF9,0x762B,0x00F6
+ },
+
+/* for sampling rate 24 khz */
+ {
+  0,0,0,0,0,0,0,0,0,
+  0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+ },
+
+/* for sampling rate 32 khz */
+ {
+  0,0,0,0x2000,0,0x0780,0xFF9A,0x210C,0xF333,
+  0,0xffee,0x7f69,0x8097,0x7f65,0x200a,0xfff9,
+  0x0020,0x0004,0xEEFD,0xCA75,0x0030,0xFFFB,0x7E9B,0x00F6
+ },
+/* 44.1 MHz */
+ {
+  0,0,0,0x2000,0,0x0780,0xFF9A,0x210C,0xF333,
+  0,0xffee,0x7f69,0x8097,0x7f65,0x200a,0xfff9,
+  0x0020,0x0004,0xF38A,0xD708,0x0030,0xFFFC,0xBB10,0x00F6
+ },
+
+/* for sampling rate 48 khz */
+ {
+  0,0,0,0x2000,0,0x0780,0xFF9A,0x210C,0xF333,
+  0,0xffee,0x7f69,0x8097,0x7f65,0x200a,0xfff9,
+  0x0020,0x0004,0xF488,0x1001,0x0030,0xFFFC,0xFF10,0x00F6
+ },
+};
+
+// Noise Suppressor
+struct ns {
+ unsigned short  cmd_id;
+ unsigned short  ec_mode_new;
+ unsigned short  dens_gamma_n;
+ unsigned short  dens_nfe_block_size;
+ unsigned short  dens_limit_ns;
+ unsigned short  dens_limit_ns_d;
+ unsigned short  wb_gamma_e;
+ unsigned short  wb_gamma_n;
+};
+
+// Default values for the Noise Sippressor config.
+struct ns ns_cfg[] = {
+/* when Disabled the ns  */
+ {
+  0,0,0,0,0,0,0,0
+ },
+
+/* for sampling rate 8 khz */
+ {
+  0,0,0x01E6,0x0190,0x287A,0x287A,0x0001,0x0008
+ },
+
+/* for sampling rate 11.025 khz */
+ {
+  0,0,0,0,0,0,0,0
+ },
+
+/* for sampling rate 12 khz */
+ {
+  0,0,0,0,0,0,0,0
+ },
+
+/* for sampling rate 16 khz */
+ {
+  0,0,0x01E6,0x0190,0x287A,0x287A,0x0001,0x0008
+ },
+
+/* for sampling rate 22.050 khz */
+ {
+  0,0,0,0,0,0,0,0
+ },
+
+/* for sampling rate 24 khz */
+ {
+  0,0,0,0,0,0,0,0
+ },
+
+/* for sampling rate 32 khz */
+ {
+  0,0,0,0,0,0,0,0
+ },
+
+/* for sampling rate 44.1 khz */
+ {
+  0,0,0,0,0,0,0,0
+ },
+
+/* for sampling rate 48 khz */
+ {
+  0,0,0,0,0,0,0,0
+ },
+};
+
+// IIR Config
+struct tx_iir {
+ unsigned short  cmd_id;
+ unsigned short  active_flag;
+ unsigned short  num_bands;
+ unsigned short  numerator_coeff_b0_filter0_lsw;
+ unsigned short  numerator_coeff_b0_filter0_msw;
+ unsigned short  numerator_coeff_b1_filter0_lsw;
+ unsigned short  numerator_coeff_b1_filter0_msw;
+ unsigned short  numerator_coeff_b2_filter0_lsw;
+ unsigned short  numerator_coeff_b2_filter0_msw;
+ unsigned short  numerator_coeff_b0_filter1_lsw;
+ unsigned short  numerator_coeff_b0_filter1_msw;
+ unsigned short  numerator_coeff_b1_filter1_lsw;
+ unsigned short  numerator_coeff_b1_filter1_msw;
+ unsigned short  numerator_coeff_b2_filter1_lsw;
+ unsigned short  numerator_coeff_b2_filter1_msw;
+ unsigned short  numerator_coeff_b0_filter2_lsw;
+ unsigned short  numerator_coeff_b0_filter2_msw;
+ unsigned short  numerator_coeff_b1_filter2_lsw;
+ unsigned short  numerator_coeff_b1_filter2_msw;
+ unsigned short  numerator_coeff_b2_filter2_lsw;
+ unsigned short  numerator_coeff_b2_filter2_msw;
+ unsigned short  numerator_coeff_b0_filter3_lsw;
+ unsigned short  numerator_coeff_b0_filter3_msw;
+ unsigned short  numerator_coeff_b1_filter3_lsw;
+ unsigned short  numerator_coeff_b1_filter3_msw;
+ unsigned short  numerator_coeff_b2_filter3_lsw;
+ unsigned short  numerator_coeff_b2_filter3_msw;
+ unsigned short  denominator_coeff_a0_filter0_lsw;
+ unsigned short  denominator_coeff_a0_filter0_msw;
+ unsigned short  denominator_coeff_a1_filter0_lsw;
+ unsigned short  denominator_coeff_a1_filter0_msw;
+ unsigned short  denominator_coeff_a0_filter1_lsw;
+ unsigned short  denominator_coeff_a0_filter1_msw;
+ unsigned short  denominator_coeff_a1_filter1_lsw;
+ unsigned short  denominator_coeff_a1_filter1_msw;
+ unsigned short  denominator_coeff_a0_filter2_lsw;
+ unsigned short  denominator_coeff_a0_filter2_msw;
+ unsigned short  denominator_coeff_a1_filter2_lsw;
+ unsigned short  denominator_coeff_a1_filter2_msw;
+ unsigned short  denominator_coeff_a0_filter3_lsw;
+ unsigned short  denominator_coeff_a0_filter3_msw;
+ unsigned short  denominator_coeff_a1_filter3_lsw;
+ unsigned short  denominator_coeff_a1_filter3_msw;
+
+ unsigned short  shift_factor_filter0;
+ unsigned short  shift_factor_filter1;
+ unsigned short  shift_factor_filter2;
+ unsigned short  shift_factor_filter3;
+
+ unsigned short  channel_selected0;
+ unsigned short  channel_selected1;
+ unsigned short  channel_selected2;
+ unsigned short  channel_selected3;
+
+};
+
+// Default Values for IIR
+struct tx_iir iir_cfg[] = {
+/* When disabling IIR */
+ {
+  0,0,
+  0x0,
+/* Band NCoeff  */
+  0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+  0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+  0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+  0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
+/* Band MCoeff  */
+  0x0, 0x0, 0x0, 0x0,
+  0x0, 0x0, 0x0, 0x0,
+  0x0, 0x0, 0x0, 0x0,
+  0x0, 0x0, 0x0, 0x0,
+/* Shift factor */
+  0x0,
+  0x0,
+  0x0,
+  0x0,
+/* channel selection */
+  0x0,
+  0x0,
+  0x0,
+  0x0,
+},
+
+/* for sampling rate 8 khz */
+{
+ 0,0,
+ AUDPREPROC_IIR_FILTER_NUM,
+/* Band NCoeff  */
+ COEFF(0x4068, 0x1d6f), COEFF(0x8218, 0x5c25), COEFF(0x3d9f, 0x1f28),
+ COEFF(0x4119, 0x47df), COEFF(0x8436, 0x5aef), COEFF(0x3b24, 0xe51b),
+ COEFF(0x41ca, 0x6229), COEFF(0x875b, 0xea73), COEFF(0x3816, 0x3449),
+ COEFF(0x44bc, 0x5515), COEFF(0x9a00, 0xbf27), COEFF(0x2b12, 0x2f1e),
+/* Band MCoeff  */
+ COEFF(0x8218, 0x5c25), COEFF(0x3e07, 0x3cf0),
+ COEFF(0x8436, 0x5aef), COEFF(0x3c3e, 0x2d37),
+ COEFF(0x875b, 0xea73), COEFF(0x39e0, 0x9695),
+ COEFF(0x9a00, 0xbf27), COEFF(0x2fce, 0x8435),
+/* Shift factor */
+ 0x0002,
+ 0x0002,
+ 0x0002,
+ 0x0002,
+/* channel selection */
+ AUDPREPROC_IIR_FILTER_PAN_LEFT,
+ AUDPREPROC_IIR_FILTER_PAN_RIGHT,
+ AUDPREPROC_IIR_FILTER_PAN_BOTH,
+ AUDPREPROC_IIR_FILTER_PAN_BOTH
+},
+
+/* for sampling rate 11.025 khz */
+{
+ 0,0,
+ AUDPREPROC_IIR_FILTER_NUM,
+/* Band NCoeff  */
+ COEFF(0x4068, 0x1d6f), COEFF(0x8218, 0x5c25), COEFF(0x3d9f, 0x1f28),
+ COEFF(0x4119, 0x47df), COEFF(0x8436, 0x5aef), COEFF(0x3b24, 0xe51b),
+ COEFF(0x41ca, 0x6229), COEFF(0x875b, 0xea73), COEFF(0x3816, 0x3449),
+ COEFF(0x44bc, 0x5515), COEFF(0x9a00, 0xbf27), COEFF(0x2b12, 0x2f1e),
+/* Band MCoeff  */
+ COEFF(0x8218, 0x5c25), COEFF(0x3e07, 0x3cf0),
+ COEFF(0x8436, 0x5aef), COEFF(0x3c3e, 0x2d37),
+ COEFF(0x875b, 0xea73), COEFF(0x39e0, 0x9695),
+ COEFF(0x9a00, 0xbf27), COEFF(0x2fce, 0x8435),
+/* Shift factor */
+ 0x0002,
+ 0x0002,
+ 0x0002,
+ 0x0002,
+/* channel selection */
+ AUDPREPROC_IIR_FILTER_PAN_LEFT,
+ AUDPREPROC_IIR_FILTER_PAN_RIGHT,
+ AUDPREPROC_IIR_FILTER_PAN_BOTH,
+ AUDPREPROC_IIR_FILTER_PAN_BOTH
+},
+
+/* for sampling rate 12 khz */
+{
+ 0,0,
+ AUDPREPROC_IIR_FILTER_NUM,
+/* Band NCoeff  */
+ COEFF(0x4068, 0x1d6f), COEFF(0x8218, 0x5c25), COEFF(0x3d9f, 0x1f28),
+ COEFF(0x4119, 0x47df), COEFF(0x8436, 0x5aef), COEFF(0x3b24, 0xe51b),
+ COEFF(0x41ca, 0x6229), COEFF(0x875b, 0xea73), COEFF(0x3816, 0x3449),
+ COEFF(0x44bc, 0x5515), COEFF(0x9a00, 0xbf27), COEFF(0x2b12, 0x2f1e),
+/* Band MCoeff  */
+ COEFF(0x8218, 0x5c25), COEFF(0x3e07, 0x3cf0),
+ COEFF(0x8436, 0x5aef), COEFF(0x3c3e, 0x2d37),
+ COEFF(0x875b, 0xea73), COEFF(0x39e0, 0x9695),
+ COEFF(0x9a00, 0xbf27), COEFF(0x2fce, 0x8435),
+/* Shift factor */
+ 0x0002,
+ 0x0002,
+ 0x0002,
+ 0x0002,
+/* channel selection */
+ AUDPREPROC_IIR_FILTER_PAN_LEFT,
+ AUDPREPROC_IIR_FILTER_PAN_RIGHT,
+ AUDPREPROC_IIR_FILTER_PAN_BOTH,
+ AUDPREPROC_IIR_FILTER_PAN_BOTH
+},
+
+/* for sampling rate 16 khz */
+{
+ 0,0,
+AUDPREPROC_IIR_FILTER_NUM,
+/* Band NCoeff  */
+ COEFF(0x4068, 0x1d6f), COEFF(0x8218, 0x5c25), COEFF(0x3d9f, 0x1f28),
+ COEFF(0x4119, 0x47df), COEFF(0x8436, 0x5aef), COEFF(0x3b24, 0xe51b),
+ COEFF(0x41ca, 0x6229), COEFF(0x875b, 0xea73), COEFF(0x3816, 0x3449),
+ COEFF(0x44bc, 0x5515), COEFF(0x9a00, 0xbf27), COEFF(0x2b12, 0x2f1e),
+/* Band MCoeff  */
+ COEFF(0x8218, 0x5c25), COEFF(0x3e07, 0x3cf0),
+ COEFF(0x8436, 0x5aef), COEFF(0x3c3e, 0x2d37),
+ COEFF(0x875b, 0xea73), COEFF(0x39e0, 0x9695),
+ COEFF(0x9a00, 0xbf27), COEFF(0x2fce, 0x8435),
+/* Shift factor */
+ 0x0002,
+ 0x0002,
+ 0x0002,
+ 0x0002,
+/* channel selection */
+ AUDPREPROC_IIR_FILTER_PAN_LEFT,
+ AUDPREPROC_IIR_FILTER_PAN_RIGHT,
+ AUDPREPROC_IIR_FILTER_PAN_BOTH,
+ AUDPREPROC_IIR_FILTER_PAN_BOTH
+},
+
+/* for sampling rate 22.050 khz */
+{
+ 0,0,
+ AUDPREPROC_IIR_FILTER_NUM,
+/* Band NCoeff  */
+ COEFF(0x4068, 0x1d6f), COEFF(0x8218, 0x5c25), COEFF(0x3d9f, 0x1f28),
+ COEFF(0x4119, 0x47df), COEFF(0x8436, 0x5aef), COEFF(0x3b24, 0xe51b),
+ COEFF(0x41ca, 0x6229), COEFF(0x875b, 0xea73), COEFF(0x3816, 0x3449),
+ COEFF(0x44bc, 0x5515), COEFF(0x9a00, 0xbf27), COEFF(0x2b12, 0x2f1e),
+/* Band MCoeff  */
+ COEFF(0x8218, 0x5c25), COEFF(0x3e07, 0x3cf0),
+ COEFF(0x8436, 0x5aef), COEFF(0x3c3e, 0x2d37),
+ COEFF(0x875b, 0xea73), COEFF(0x39e0, 0x9695),
+ COEFF(0x9a00, 0xbf27), COEFF(0x2fce, 0x8435),
+/* Shift factor */
+ 0x0002,
+ 0x0002,
+ 0x0002,
+ 0x0002,
+/* channel selection */
+ AUDPREPROC_IIR_FILTER_PAN_LEFT,
+ AUDPREPROC_IIR_FILTER_PAN_RIGHT,
+ AUDPREPROC_IIR_FILTER_PAN_BOTH,
+ AUDPREPROC_IIR_FILTER_PAN_BOTH
+},
+/* for sampling rate 24 khz */
+{
+ 0,0,
+ AUDPREPROC_IIR_FILTER_NUM,
+/* Band NCoeff  */
+ COEFF(0x4068, 0x1d6f), COEFF(0x8218, 0x5c25), COEFF(0x3d9f, 0x1f28),
+ COEFF(0x4119, 0x47df), COEFF(0x8436, 0x5aef), COEFF(0x3b24, 0xe51b),
+ COEFF(0x41ca, 0x6229), COEFF(0x875b, 0xea73), COEFF(0x3816, 0x3449),
+ COEFF(0x44bc, 0x5515), COEFF(0x9a00, 0xbf27), COEFF(0x2b12, 0x2f1e),
+/* Band MCoeff  */
+ COEFF(0x8218, 0x5c25), COEFF(0x3e07, 0x3cf0),
+ COEFF(0x8436, 0x5aef), COEFF(0x3c3e, 0x2d37),
+ COEFF(0x875b, 0xea73), COEFF(0x39e0, 0x9695),
+ COEFF(0x9a00, 0xbf27), COEFF(0x2fce, 0x8435),
+/* Shift factor */
+ 0x0002,
+ 0x0002,
+ 0x0002,
+ 0x0002,
+/* channel selection */
+ AUDPREPROC_IIR_FILTER_PAN_LEFT,
+ AUDPREPROC_IIR_FILTER_PAN_RIGHT,
+ AUDPREPROC_IIR_FILTER_PAN_BOTH,
+ AUDPREPROC_IIR_FILTER_PAN_BOTH
+},
+
+/* for sampling rate 32 khz */
+{
+ 0,0,
+ AUDPREPROC_IIR_FILTER_NUM,
+/* Band NCoeff  */
+ COEFF(0x4068, 0x1d6f), COEFF(0x8218, 0x5c25), COEFF(0x3d9f, 0x1f28),
+ COEFF(0x4119, 0x47df), COEFF(0x8436, 0x5aef), COEFF(0x3b24, 0xe51b),
+ COEFF(0x41ca, 0x6229), COEFF(0x875b, 0xea73), COEFF(0x3816, 0x3449),
+ COEFF(0x44bc, 0x5515), COEFF(0x9a00, 0xbf27), COEFF(0x2b12, 0x2f1e),
+/* Band MCoeff  */
+ COEFF(0x8218, 0x5c25), COEFF(0x3e07, 0x3cf0),
+ COEFF(0x8436, 0x5aef), COEFF(0x3c3e, 0x2d37),
+ COEFF(0x875b, 0xea73), COEFF(0x39e0, 0x9695),
+ COEFF(0x9a00, 0xbf27), COEFF(0x2fce, 0x8435),
+/* Shift factor */
+ 0x0002,
+ 0x0002,
+ 0x0002,
+ 0x0002,
+/* channel selection */
+ AUDPREPROC_IIR_FILTER_PAN_LEFT,
+ AUDPREPROC_IIR_FILTER_PAN_RIGHT,
+ AUDPREPROC_IIR_FILTER_PAN_BOTH,
+ AUDPREPROC_IIR_FILTER_PAN_BOTH
+},
+
+/* for sampling rate 44.1 khz */
+{
+ 0,0,
+ AUDPREPROC_IIR_FILTER_NUM,
+/* Band NCoeff  */
+ COEFF(0x4068, 0x1d6f), COEFF(0x8218, 0x5c25), COEFF(0x3d9f, 0x1f28),
+ COEFF(0x4119, 0x47df), COEFF(0x8436, 0x5aef), COEFF(0x3b24, 0xe51b),
+ COEFF(0x41ca, 0x6229), COEFF(0x875b, 0xea73), COEFF(0x3816, 0x3449),
+ COEFF(0x44bc, 0x5515), COEFF(0x9a00, 0xbf27), COEFF(0x2b12, 0x2f1e),
+/* Band MCoeff  */
+ COEFF(0x8218, 0x5c25), COEFF(0x3e07, 0x3cf0),
+ COEFF(0x8436, 0x5aef), COEFF(0x3c3e, 0x2d37),
+ COEFF(0x875b, 0xea73), COEFF(0x39e0, 0x9695),
+ COEFF(0x9a00, 0xbf27), COEFF(0x2fce, 0x8435),
+/* Shift factor */
+ 0x0002,
+ 0x0002,
+ 0x0002,
+ 0x0002,
+/* channel selection */
+ AUDPREPROC_IIR_FILTER_PAN_LEFT,
+ AUDPREPROC_IIR_FILTER_PAN_RIGHT,
+ AUDPREPROC_IIR_FILTER_PAN_BOTH,
+ AUDPREPROC_IIR_FILTER_PAN_BOTH
+},
+
+/* for sampling rate 48 khz */
+{
+ 0,0,
+ AUDPREPROC_IIR_FILTER_NUM,
+/* Band NCoeff  */
+ COEFF(0x4068, 0x1d6f), COEFF(0x8218, 0x5c25), COEFF(0x3d9f, 0x1f28),
+ COEFF(0x4119, 0x47df), COEFF(0x8436, 0x5aef), COEFF(0x3b24, 0xe51b),
+ COEFF(0x41ca, 0x6229), COEFF(0x875b, 0xea73), COEFF(0x3816, 0x3449),
+ COEFF(0x44bc, 0x5515), COEFF(0x9a00, 0xbf27), COEFF(0x2b12, 0x2f1e),
+/* Band MCoeff  */
+ COEFF(0x8218, 0x5c25), COEFF(0x3e07, 0x3cf0),
+ COEFF(0x8436, 0x5aef), COEFF(0x3c3e, 0x2d37),
+ COEFF(0x875b, 0xea73), COEFF(0x39e0, 0x9695),
+ COEFF(0x9a00, 0xbf27), COEFF(0x2fce, 0x8435),
+/* Shift factor */
+ 0x0002,
+ 0x0002,
+ 0x0002,
+ 0x0002,
+/* channel selection */
+ AUDPREPROC_IIR_FILTER_PAN_LEFT,
+ AUDPREPROC_IIR_FILTER_PAN_RIGHT,
+ AUDPREPROC_IIR_FILTER_PAN_BOTH,
+ AUDPREPROC_IIR_FILTER_PAN_BOTH
+},
+
+};
+
 #define CODEC_TYPE_PCM 0
 
 // ----------------------------------------------------------------------------
