@@ -1193,8 +1193,6 @@ status_t AudioHardware::AudioStreamInMSM72xx::set(
     }
     else if (mStreamFormat == AudioSystem::FORMAT_AMR_IETF)
     {
-      LOGE("We are in the AudioSystem::FORMAT_AMR_IETF");
-
       // open vocie memo input device
       status = ::open(VOICE_MEMO_DEVICE, O_RDWR);
       if (status < 0) {
@@ -1212,10 +1210,10 @@ status_t AudioHardware::AudioStreamInMSM72xx::set(
 
       mInputBufferSize = 2048; //config.buffer_size;
 
-      LOGE("The Config buffer size is %d", config.buffer_size);
-      LOGE("The Config buffer count is %d", config.buffer_count);
-      LOGE("The Config Channel count is %d", config.channel_count);
-      LOGE("The Config Sample rate is %d", config.sample_rate);
+      LOGI("The Config buffer size is %d", config.buffer_size);
+      LOGI("The Config buffer count is %d", config.buffer_count);
+      LOGI("The Config Channel count is %d", config.channel_count);
+      LOGI("The Config Sample rate is %d", config.sample_rate);
 
       // setting the values that we want
       switch(audiosourcetype)
@@ -1259,15 +1257,15 @@ status_t AudioHardware::AudioStreamInMSM72xx::set(
 		    goto  Error; 	
 	    }	
 
-	    LOGE("After set rec_type = 0x%8x\n",gcfg.rec_type);	
-	    LOGE("After set rec_interval_ms = 0x%8x\n",gcfg.rec_interval_ms);	
-	    LOGE("After set auto_stop_ms = 0x%8x\n",gcfg.auto_stop_ms);	
-	    LOGE("After set capability = 0x%8x\n",gcfg.capability);	
-	    LOGE("After set max_rate = 0x%8x\n",gcfg.max_rate);	
-	    LOGE("After set min_rate = 0x%8x\n",gcfg.min_rate);	
-	    LOGE("After set frame_format = 0x%8x\n",gcfg.frame_format);	
-	    LOGE("After set dtx_enable = 0x%8x\n",gcfg.dtx_enable);	
-	    LOGE("After set data_req_ms = 0x%8x\n",gcfg.data_req_ms);	
+	    LOGI("After set rec_type = 0x%8x\n",gcfg.rec_type);	
+	    LOGI("After set rec_interval_ms = 0x%8x\n",gcfg.rec_interval_ms);	
+	    LOGI("After set auto_stop_ms = 0x%8x\n",gcfg.auto_stop_ms);	
+	    LOGI("After set capability = 0x%8x\n",gcfg.capability);	
+	    LOGI("After set max_rate = 0x%8x\n",gcfg.max_rate);	
+	    LOGI("After set min_rate = 0x%8x\n",gcfg.min_rate);	
+	    LOGI("After set frame_format = 0x%8x\n",gcfg.frame_format);	
+	    LOGI("After set dtx_enable = 0x%8x\n",gcfg.dtx_enable);	
+	    LOGI("After set data_req_ms = 0x%8x\n",gcfg.data_req_ms);	
 	  }
 
     mHardware = hw;
@@ -1324,11 +1322,9 @@ ssize_t AudioHardware::AudioStreamInMSM72xx::read( void* buffer, ssize_t bytes)
     while (count) {
         ssize_t bytesRead = ::read(mFd, p, count);
         if (bytesRead >= 0) {
-	    LOGE("Number of Bytes read = %d", bytesRead);
             count -= bytesRead;
             p += bytesRead;
 	    bytes += bytesRead;
-	    LOGE("Total Number of Bytes read = %d", bytes);
 
             // Ensure that the minimum buffer that can be sent is checked for 320 bytes
 	    if ((mStreamFormat == AudioSystem::FORMAT_AMR_IETF) && (count < 320))
@@ -1343,7 +1339,6 @@ ssize_t AudioHardware::AudioStreamInMSM72xx::read( void* buffer, ssize_t bytes)
         }
     }
 
-    LOGE("Total Number of Bytes read final return = %d", bytes);
     return bytes;
 }
 
