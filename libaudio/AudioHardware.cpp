@@ -91,6 +91,7 @@ static int cur_tx_device = 0;
 #define PCM_OUT_DEVICE "/dev/msm_pcm_out"
 #define PCM_IN_DEVICE "/dev/msm_pcm_in"
 #define PCM_CTL_DEVICE "/dev/msm_pcm_ctl"
+#define VOICE_MEMO_DEVICE "/dev/msm_voicememo"
 #endif
 
 // ----------------------------------------------------------------------------
@@ -203,7 +204,8 @@ void AudioHardware::closeOutputStream(AudioStreamOutMSM72xx* out) {
 }
 
 AudioStreamIn* AudioHardware::openInputStream(
-        int format, int channelCount, uint32_t sampleRate, status_t *status, AudioSystem::audio_in_acoustics acoustics)
+        int format, int channelCount, uint32_t sampleRate, status_t *status,  AudioSystem::audio_in_acoustics acoustics, 
+        int audiosourcetype)
 {
     Mutex::Autolock lock(mLock);
 
@@ -211,7 +213,7 @@ AudioStreamIn* AudioHardware::openInputStream(
     if (mInput) return 0;
 
     AudioStreamInMSM72xx* in = new AudioStreamInMSM72xx();
-    if (in->set(this, format, channelCount, sampleRate) != NO_ERROR) {
+    if (in->set(this, format, channelCount, sampleRate, audiosourcetype) != NO_ERROR) {
         delete in;
         return 0;
     }
@@ -1067,16 +1069,25 @@ AudioHardware::AudioStreamInMSM72xx::AudioStreamInMSM72xx() :
 }
 
 status_t AudioHardware::AudioStreamInMSM72xx::set(
-        AudioHardware* hw, int format, int channelCount, uint32_t sampleRate)
+        AudioHardware* hw, int format, int channelCount, uint32_t sampleRate, int audiosourcetype)
 {
-    LOGV("AudioStreamInMSM72xx::set(%d, %d, %u)", format, channelCount, sampleRate);
+    LOGV("AudioStreamInMSM72xx::set(%d, %d, %u, %d)", format, channelCount, sampleRate, audiosourcetype);
     if (mFd >= 0) {
         LOGE("Audio record already open");
         return -EPERM;
     }
 
+    struct msm_audio_config config;
+    struct msm_audio_voicememo_config gcfg;
+    memset(&gcfg,0,sizeof(gcfg));
+
+    status_t status = 0;
+
+    mStreamFormat = format;
+
+    if (mStreamFormat == AudioSystem::PCM_16_BIT) {
     // open audio input device
-    status_t status = ::open(PCM_IN_DEVICE, O_RDWR);
+      status = ::open(PCM_IN_DEVICE, O_RDWR);
     if (status < 0) {
         LOGE("Cannot open pcm device for read");
         goto Error;
@@ -1085,7 +1096,7 @@ status_t AudioHardware::AudioStreamInMSM72xx::set(
 
     // configuration
     LOGV("get config");
-    struct msm_audio_config config;
+
     status = ioctl(mFd, AUDIO_GET_CONFIG, &config);
     if (status < 0) {
         LOGE("Cannot read config");
@@ -1093,6 +1104,7 @@ status_t AudioHardware::AudioStreamInMSM72xx::set(
     }
 
     LOGV("set config");
+      mInputBufferSize = config.buffer_size;
     config.channel_count = channelCount;
     config.sample_rate = sampleRate;
     config.buffer_size = bufferSize();
@@ -1114,6 +1126,122 @@ status_t AudioHardware::AudioStreamInMSM72xx::set(
     LOGV("buffer_count: %u", config.buffer_count);
     LOGV("channel_count: %u", config.channel_count);
     LOGV("sample_rate: %u", config.sample_rate);
+    }
+    else if ( (mStreamFormat == AudioSystem::FORMAT_AMR_IETF) ||
+              (mStreamFormat == AudioSystem::FORMAT_EVRC) ||
+              (mStreamFormat == AudioSystem::FORMAT_QCELP))
+    {
+      LOGE("The voicememo driver that is configured for codec %d", mStreamFormat);
+
+#ifndef SURF8K
+      // open vocie memo input device
+      status = ::open(VOICE_MEMO_DEVICE, O_RDWR);
+      if (status < 0) {
+          LOGE("Cannot open Voice Memo device for read");
+          goto Error;
+      }
+#else
+      LOGE("Voicememo driver is not supported on 8K. Hence returning error");
+      status = -1;
+      goto Error;
+#endif
+      mFd = status;
+
+      /* Config param */
+      if(ioctl(mFd, AUDIO_GET_CONFIG, &config))
+      {
+        LOGE(" Error getting buf config param AUDIO_GET_CONFIG \n");
+        goto  Error;
+      }
+
+      mInputBufferSize = 2048; //config.buffer_size;
+
+      LOGE("The Config buffer size is %d", config.buffer_size);
+      LOGE("The Config buffer count is %d", config.buffer_count);
+      LOGE("The Config Channel count is %d", config.channel_count);
+      LOGE("The Config Sample rate is %d", config.sample_rate);
+
+      // setting the values that we want
+      switch(audiosourcetype)
+      {
+        case AudioSystem::MIC_INPUT:
+          gcfg.rec_type = RPC_VOC_REC_REVERSE; // (RPC_VOC_REC_REVERSE only)
+          break;
+
+        case AudioSystem::VOICE_Rx:
+          gcfg.rec_type = RPC_VOC_REC_FORWARD; // (RPC_VOC_REC_FORWARD only)
+          break;
+
+        case AudioSystem::VOICE_Tx_Rx:
+          gcfg.rec_type = RPC_VOC_REC_BOTH; // (RPC_VOC_REC_BOTH)
+          break;
+
+        default:
+          break;
+      }
+
+      gcfg.rec_interval_ms = 0; // AV sync
+      gcfg.auto_stop_ms = 0;
+
+      switch (mStreamFormat)
+      {
+        case AudioSystem::FORMAT_AMR_IETF:
+        {
+          gcfg.capability = RPC_VOC_CAP_AMR; // RPC_VOC_CAP_AMR (64)
+          gcfg.max_rate = RPC_VOC_AMR_RATE_1220; // Max rate (Fixed frame)
+          gcfg.min_rate = RPC_VOC_AMR_RATE_1220; // Min rate (Fixed frame length)
+          gcfg.frame_format = RPC_VOC_PB_AMR; // RPC_VOC_PB_AMR
+          break;
+        }
+
+        case AudioSystem::FORMAT_EVRC:
+        {
+          gcfg.capability = RPC_VOC_CAP_IS127;
+          gcfg.max_rate = RPC_VOC_1_RATE; // Max rate (Fixed frame)
+          gcfg.min_rate = RPC_VOC_1_RATE; // Min rate (Fixed frame length)
+          gcfg.frame_format = RPC_VOC_PB_NATIVE_QCP;
+          break;
+        }
+
+        case AudioSystem::FORMAT_QCELP:
+        {
+          gcfg.capability = RPC_VOC_CAP_IS733; // RPC_VOC_CAP_AMR (64)
+          gcfg.max_rate = RPC_VOC_1_RATE; // Max rate (Fixed frame)
+          gcfg.min_rate = RPC_VOC_1_RATE; // Min rate (Fixed frame length)
+          gcfg.frame_format = RPC_VOC_PB_NATIVE_QCP;
+          break;
+        }
+
+        default:
+        break;
+      }
+
+      gcfg.dtx_enable = 0;
+      gcfg.data_req_ms = 200;
+
+      /* Set Via  config param */
+      if (ioctl(mFd, AUDIO_SET_VOICEMEMO_CONFIG, &gcfg))
+      {
+        LOGE("Error: AUDIO_SET_VOICEMEMO_CONFIG failed\n");
+        goto  Error;
+      }
+
+      if (ioctl(mFd, AUDIO_GET_VOICEMEMO_CONFIG, &gcfg))
+      {
+        LOGE("Error: AUDIO_GET_VOICEMEMO_CONFIG failed\n");
+        goto  Error;
+      }
+
+      LOGE("After set rec_type = 0x%8x\n",gcfg.rec_type);
+      LOGE("After set rec_interval_ms = 0x%8x\n",gcfg.rec_interval_ms);
+      LOGE("After set auto_stop_ms = 0x%8x\n",gcfg.auto_stop_ms);
+      LOGE("After set capability = 0x%8x\n",gcfg.capability);
+      LOGE("After set max_rate = 0x%8x\n",gcfg.max_rate);
+      LOGE("After set min_rate = 0x%8x\n",gcfg.min_rate);
+      LOGE("After set frame_format = 0x%8x\n",gcfg.frame_format);
+      LOGE("After set dtx_enable = 0x%8x\n",gcfg.dtx_enable);
+      LOGE("After set data_req_ms = 0x%8x\n",gcfg.data_req_ms);
+    }
 
     mHardware = hw;
     mRecordEnabled = false;
@@ -1153,11 +1281,59 @@ ssize_t AudioHardware::AudioStreamInMSM72xx::read( void* buffer, ssize_t bytes)
         mRecordEnabled = 1;
     }
 
+    if (mStreamFormat == AudioSystem::FORMAT_AMR_IETF)
+    {
+      if (bytes < 320) // This is the minimum buffer size that needs to be passed to kernel driver.
+      {
+        LOGI("Error, the buffer size passed is not compatible %d", bytes);
+        return -1;
+      }
+    }
+    else if (mStreamFormat == AudioSystem::FORMAT_EVRC)
+    {
+      if (bytes < 230)
+      {
+        LOGI("Error, the buffer size passed is not compatible %d", bytes);
+        return -1;
+      }
+    }
+    else if (mStreamFormat == AudioSystem::FORMAT_QCELP)
+    {
+      if (bytes < 350)
+      {
+        LOGI("Error, the buffer size passed is not compatible %d", bytes);
+        return -1;
+      }
+    }
+
+    // Resetting the bytes value, to return the appropriate read value
+    bytes = 0;
+
     while (count) {
         ssize_t bytesRead = ::read(mFd, p, count);
         if (bytesRead >= 0) {
+          LOGV("Number of Bytes read = %d", bytesRead);
             count -= bytesRead;
             p += bytesRead;
+          bytes += bytesRead;
+          LOGV("Total Number of Bytes read = %d", bytes);
+
+          // Ensure that the minimum buffer that can be sent is checked for 320 bytes
+          if ((mStreamFormat == AudioSystem::FORMAT_AMR_IETF) && (count < 320))
+          {
+            LOGI("The buffer passed to driver for read %d, is less than the min 320 bytes, breaking loop", count);
+            break;
+          }
+          else if ((mStreamFormat == AudioSystem::FORMAT_EVRC) && (count < 230))
+          {
+            LOGI("The buffer passed to driver for read %d, is less than the min 230 bytes, breaking loop", count);
+            break;
+          }
+          else if ((mStreamFormat == AudioSystem::FORMAT_QCELP) && (count < 350))
+          {
+            LOGI("The buffer passed to driver for read %d, is less than the min 350 bytes, breaking loop", count);
+            break;
+          }
         } else {
             if (errno != EAGAIN) return bytesRead;
             mRetryCount++;
