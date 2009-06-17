@@ -158,7 +158,11 @@ private:
                                 uint32_t sampleRate);
         virtual uint32_t    sampleRate() const { return 44100; }
         // must be 32-bit aligned - driver only seems to like 4800
+    #ifdef SURF8K
+        virtual size_t      bufferSize() const { return 4096; }
+    #else
         virtual size_t      bufferSize() const { return 4800; }
+    #endif
         virtual int         channelCount() const { return 2; }
         virtual int         format() const { return AudioSystem::PCM_16_BIT; }
 		
@@ -228,16 +232,8 @@ private:
 
             msm_snd_endpoint *mSndEndpoints;
             int mNumSndEndpoints;
-            
      friend class AudioStreamInMSM72xx;
 
-            int SND_DEVICE_CURRENT;
-            int SND_DEVICE_HANDSET;
-            int SND_DEVICE_SPEAKER;            
-            int SND_DEVICE_BT;
-            int SND_DEVICE_BT_EC_OFF;
-            int SND_DEVICE_HEADSET;
-            int SND_DEVICE_HEADSET_AND_SPEAKER;
             int m7xsnddriverfd;
 };
 

@@ -66,23 +66,6 @@ static uint32_t SND_DEVICE_IN_S_SADC_OUT_SPEAKER_PHONE=-1;
 
 #ifdef SURF8K
 static int fd_voice_device = -1;
-static int cur_rx_device = 0;
-static int cur_tx_device = 0;
-
-// 8K device ids (needs to be exposed in msm_audio.h)
-#define HANDSET_MIC			0x01
-#define HANDSET_SPKR			0x02
-#define HEADSET_MIC			0x03
-#define HEADSET_SPKR_MONO		0x04
-#define HEADSET_SPKR_STEREO		0x05
-#define SPKR_PHONE_MIC			0x06
-#define SPKR_PHONE_MONO			0x07
-#define SPKR_PHONE_STEREO		0x08
-#define BT_SCO_MIC			0x09
-#define BT_SCO_SPKR			0x0A
-#define BT_A2DP_SPKR			0x0B
-#define TTY_HEADSET_MIC			0x0C
-#define TTY_HEADSET_SPKR		0x0D
 
 #define PCM_OUT_DEVICE "/dev/msm_pcm"
 #define PCM_IN_DEVICE "/dev/msm_pcm_in"
@@ -141,10 +124,10 @@ AudioHardware::AudioHardware() :
     }
     else LOGE("Could not open MSM SND driver.");
 #else
-    SND_DEVICE_HEADSET=0x05;
-    SND_DEVICE_HANDSET=0x02;
-    SND_DEVICE_BT=0x0A;
-    SND_DEVICE_SPEAKER=0x08;
+    SND_DEVICE_HEADSET=HEADSET_SPKR_STEREO;
+    SND_DEVICE_HANDSET=HANDSET_SPKR;
+    SND_DEVICE_BT=BT_SCO_SPKR;
+    SND_DEVICE_SPEAKER=SPKR_PHONE_STEREO;
     mInit = true;
 #endif  // SURF8K
 }
@@ -702,7 +685,7 @@ static status_t do_route_audio_rpc(int m7xsnddriverfd, uint32_t device,
 static status_t do_route_audio_dev_ctrl(uint32_t device,
                                         bool inCall, bool mic_mute)
 {
-    int fd = 0;
+    int fd = 0,cur_rx_device = 0,cur_tx_device = 0;
 
     if (inCall == true && fd_voice_device == -1) {
         fd_voice_device = open("/dev/msm_voice", O_RDWR);
@@ -721,7 +704,6 @@ static status_t do_route_audio_dev_ctrl(uint32_t device,
         LOGE("Closed msm_voice after voice call\n");
     }
 
-    // hack -- kernel needs to put these in include file
     LOGE("Switching audio device to ");
     if (device == SND_DEVICE_HEADSET) {
         cur_rx_device = HEADSET_SPKR_STEREO;
@@ -737,11 +719,17 @@ static status_t do_route_audio_dev_ctrl(uint32_t device,
         cur_rx_device = HANDSET_SPKR;
         cur_tx_device = HANDSET_MIC;
         LOGE("handset\n");
-    } 
+    }
     else if (device == SND_DEVICE_SPEAKER) {
         cur_rx_device = SPKR_PHONE_STEREO;
         cur_tx_device = SPKR_PHONE_MIC;
         LOGE("speakerphone\n");
+    }
+    else if (device == SND_DEVICE_HEADSET_AND_SPEAKER) {
+        //till msm_audio.h exposes combo device, route to headset
+        cur_rx_device = HEADSET_SPKR_STEREO;
+        cur_tx_device = HEADSET_MIC;
+        LOGE("stereo headset\n");
     }
     else if (device == SND_DEVICE_CURRENT) {
         LOGE("current device\n");
@@ -751,6 +739,7 @@ static status_t do_route_audio_dev_ctrl(uint32_t device,
         LOGE("Cannot open msm_audio_dev_ctrl\n");
         return -1;
     }
+
     // switch rx device
     LOGE("Switching rx device");
     if (device != SND_DEVICE_CURRENT && ioctl(fd, AUDIO_SWITCH_DEVICE, &cur_rx_device)) {
@@ -758,14 +747,13 @@ static status_t do_route_audio_dev_ctrl(uint32_t device,
         close(fd);
         return -1;
     }
-    // switch tx device (only if required)
-    if (inCall==true || mic_mute==false) {  
-        LOGE("Switching tx device");
-        if (ioctl(fd, AUDIO_SWITCH_DEVICE, &cur_tx_device)) {
-            LOGE("Cannot switch tx audio device\n");
-            close(fd);
-            return -1;
-        }
+
+    //switching tx device
+    LOGE("Switching tx device");
+    if (device != SND_DEVICE_CURRENT && ioctl(fd, AUDIO_SWITCH_DEVICE, &cur_tx_device)) {
+        LOGE("Cannot switch tx audio device\n");
+        close(fd);
+        return -1;
     }
 
     struct msm_mute_info minfo;
