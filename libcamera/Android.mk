@@ -1,6 +1,6 @@
 ifeq ($(strip $(BOARD_USES_QCOM_HARDWARE)), true)
 
-# When zero we link against libmmcamera; when 1, we dlopen libmmcamera.
+# When zero we link against libqcamera; when 1, we dlopen libqcamera.
 DLOPEN_LIBMMCAMERA:=1
 
 ifneq ($(BUILD_TINY_ANDROID),true)
@@ -49,7 +49,7 @@ endif
 LOCAL_SHARED_LIBRARIES:= libutils libui liblog
 
 ifneq ($(DLOPEN_LIBMMCAMERA),1)
-LOCAL_SHARED_LIBRARIES+= libmmcamera libmmcamera_target
+LOCAL_SHARED_LIBRARIES+= libqcamera
 else
 LOCAL_SHARED_LIBRARIES+= libdl
 endif

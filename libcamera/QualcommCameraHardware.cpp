@@ -19,7 +19,7 @@
 // -- replace Condition::wait with Condition::waitRelative
 // -- use read/write locks
 
-// #define LOG_NDEBUG 0
+//#define LOG_NDEBUG 0
 #define LOG_TAG "QualcommCameraHardware"
 #include <utils/Log.h>
 #include <utils/threads.h>
@@ -46,6 +46,14 @@
 
 
 #define PRINT_TIME 0
+
+#define THUMBNAIL_WIDTH   192
+#define THUMBNAIL_HEIGHT  144
+#define PICTURE_WIDTH     1280
+#define PICTURE_HEIGHT    960
+
+#define THUMBNAIL_BUFFER_SIZE   (THUMBNAIL_WIDTH * THUMBNAIL_HEIGHT * 3/2)
+#define SNAPSHOT_BUFFER_SIZE    (PICTURE_WIDTH * PICTURE_HEIGHT * 3/2)
 
 extern "C" {
 
@@ -206,7 +214,7 @@ static inline void print_time()
                                 const unsigned char* snapshotbuf, int snapshotfd, common_crop_t *cropInfo) ;
 
     void (**LINK_camframe_callback)(
-        struct msm_frame_t * frame);
+        struct msm_frame * frame);
 
     void (*LINK_camframe_terminate)(
         void);
@@ -226,7 +234,7 @@ namespace android {
 
     static Mutex singleton_lock;
 
-    static void mm_camframe_callback(struct msm_frame_t * frame);
+    static void mm_camframe_callback(struct msm_frame * frame);
     static void receivejpegfragment_callback(uint8_t * buff_ptr ,uint32_t buff_size);
     static void receivejpeg_callback(void);
     static unsigned char *hal_mmap (uint32_t size, int *pmemFd);
@@ -327,10 +335,10 @@ namespace android {
 
      static int camerafd;
      static cam_parm_info_t pZoom;
-     struct crop_info_t cropInfo;
+     struct crop_info cropInfo;
      common_crop_t cropInfo_s;
      pthread_t cam_conf_thread, frame_thread , handler_thread;
-     static struct msm_frame_t frames[PREVIEW_FRAMES_NUM];
+     static struct msm_frame frames[PREVIEW_FRAMES_NUM];
      static cam_ctrl_dimension_t *dimension = NULL;
      static int pmemThumbnailfd = 0, pmemSnapshotfd = 0;
      static unsigned char *thumbnail_buf, *main_img_buf;
@@ -471,58 +479,51 @@ namespace android {
 
  #if DLOPEN_LIBMMCAMERA == 1
 
-            LOGV("loading libmmcamera");
-            libmmcamera = ::dlopen("libmmcamera.so", RTLD_NOW);
-            if (!libmmcamera) {
-                LOGE("FATAL ERROR: could not dlopen libmmcamera.so: %s", dlerror());
+            LOGV("loading libqcamera");
+            libqcamera = ::dlopen("libqcamera.so", RTLD_NOW);
+            if (!libqcamera) {
+                LOGE("FATAL ERROR: could not dlopen libqcamera.so: %s", dlerror());
                 return FALSE;
             }
-
-			libmmcamera_target = ::dlopen("libmm-qcamera-tgt.so", RTLD_NOW);
-            if (!libmmcamera_target) {
-                LOGE("FATAL ERROR: could not dlopen libmm-qcamera-tgt.so: %s", dlerror());
-                return FALSE;
-            }
-
 
             *(void **)&LINK_cam_conf =
-                ::dlsym(libmmcamera_target, "cam_conf");
+                ::dlsym(libqcamera, "cam_conf");
 
             *(void **)&LINK_cam_frame =
-                ::dlsym(libmmcamera, "cam_frame");
+                ::dlsym(libqcamera, "cam_frame");
             *(void **)&LINK_camframe_terminate =
-                ::dlsym(libmmcamera, "camframe_terminate");
+                ::dlsym(libqcamera, "camframe_terminate");
 
 	        *(void **)&LINK_jpeg_encoder_init =
-                ::dlsym(libmmcamera, "jpeg_encoder_init");
+                ::dlsym(libqcamera, "jpeg_encoder_init");
 
 	        *(void **)&LINK_jpeg_encoder_encode =
-                ::dlsym(libmmcamera, "jpeg_encoder_encode");
+                ::dlsym(libqcamera, "jpeg_encoder_encode");
 
 			*(void **)&LINK_jpeg_encoder_join =
-                ::dlsym(libmmcamera, "jpeg_encoder_join");
+                ::dlsym(libqcamera, "jpeg_encoder_join");
 
             *(void **)&LINK_camframe_callback =
-                ::dlsym(libmmcamera, "camframe_callback");
+                ::dlsym(libqcamera, "camframe_callback");
 
             *LINK_camframe_callback = mm_camframe_callback;
 
             *(void **)&LINK_jpegfragment_callback =
-                ::dlsym(libmmcamera, "jpegfragment_callback");
+                ::dlsym(libqcamera, "jpegfragment_callback");
 
             *LINK_jpegfragment_callback = receivejpegfragment_callback;
 
             *(void **)&LINK_jpeg_callback =
-                ::dlsym(libmmcamera, "jpeg_callback");
+                ::dlsym(libqcamera, "jpeg_callback");
 
             *LINK_jpeg_callback = receivejpeg_callback;
 
 				*(void**)&LINK_jpeg_encoder_setMainImageQuality =
-					::dlsym(libmmcamera, "jpeg_encoder_setMainImageQuality");
+					::dlsym(libqcamera, "jpeg_encoder_setMainImageQuality");
 
  #endif // DLOPEN_LIBMMCAMERA == 1
 
-          camerafd = open(MSM_CAMERA, O_RDWR);
+          camerafd = open(MSM_CAMERA_CONTROL, O_RDWR);
     if (camerafd < 0) {
           LOGE("interface_init: msm_camera opened failed!\n");
            return FALSE;
@@ -607,7 +608,7 @@ namespace android {
   {
     unsigned char rc = TRUE;
     int ioctlRetVal;
-    struct msm_ctrl_cmd_t ctrlCmd;
+    struct msm_ctrl_cmd ctrlCmd;
 
     cam_ctrl_dimension_t *pDimension = (cam_ctrl_dimension_t *)pDim;
 
@@ -615,6 +616,7 @@ namespace android {
     ctrlCmd.timeout_ms = 200000;
     ctrlCmd.length     = sizeof(cam_ctrl_dimension_t);
     ctrlCmd.value      = pDimension;
+    ctrlCmd.resp_fd    = camfd;
 
 
     if((ioctlRetVal = ioctl(camfd, MSM_CAM_IOCTL_CTRL_COMMAND, &ctrlCmd)) < 0) {
@@ -639,18 +641,18 @@ namespace android {
                                              int height,
                                              int pmempreviewfd,
                                              unsigned char *prev_buf,
-                                             enum msm_pmem_t type,
+                                             int pmem_type,
                                              unsigned char unregister,
                                              unsigned char active)
   {
     uint32_t y_size;
-    struct msm_pmem_info_t pmemBuf;
+    struct msm_pmem_info pmemBuf;
     uint32_t ioctl_cmd;
     int ioctlRetVal;
 
     y_size    = width * height;
 
-    pmemBuf.type     = type;
+    pmemBuf.type     = pmem_type;
     pmemBuf.fd       = pmempreviewfd;
     pmemBuf.vaddr    = prev_buf;
     pmemBuf.y_off    = 0;
@@ -676,7 +678,7 @@ namespace android {
   unsigned char QualcommCameraHardware::native_register_preview_bufs(
                                                                int camfd,
                                                                void *pDim,
-                                                               struct msm_frame_t *frame,
+                                                               struct msm_frame *frame,
                                                                unsigned char active)
   {
   cam_ctrl_dimension_t *dimension = (cam_ctrl_dimension_t *)pDim;
@@ -718,12 +720,13 @@ unsigned char QualcommCameraHardware::native_unregister_preview_bufs(
 unsigned char QualcommCameraHardware::native_start_preview(int camfd)
 {
   int ioctlRetVal = TRUE;
-	struct msm_ctrl_cmd_t ctrlCmd;
+	struct msm_ctrl_cmd ctrlCmd;
 
 	ctrlCmd.timeout_ms = 200000;
 	ctrlCmd.type       = CAMERA_START_PREVIEW;
 	ctrlCmd.length     = 0;
 	ctrlCmd.value      = NULL;
+  ctrlCmd.resp_fd    = camfd;
 
   ioctlRetVal = ioctl(camfd, MSM_CAM_IOCTL_CTRL_COMMAND, &ctrlCmd);
   if(ioctlRetVal < 0) {
@@ -802,16 +805,17 @@ unsigned char QualcommCameraHardware::native_unregister_snapshot_bufs(
 
 
 
-unsigned char QualcommCameraHardware::native_get_picture (int camfd, struct crop_info_t *cropInfo)
+unsigned char QualcommCameraHardware::native_get_picture (int camfd, struct crop_info *cropInfo)
 {
   int ioctlRetVal = TRUE;
-	struct msm_ctrl_cmd_t ctrlCmd;
+	struct msm_ctrl_cmd ctrlCmd;
 
-  struct crop_info_t *pCrop = (struct crop_info_t *)cropInfo;
+  struct crop_info *pCrop = (struct crop_info *)cropInfo;
 
   ctrlCmd.timeout_ms = 50000;
   ctrlCmd.length     = pCrop->len;
   ctrlCmd.value      = pCrop->info;
+  ctrlCmd.resp_fd    = camfd;
 
   if((ioctlRetVal = ioctl(camfd, MSM_CAM_IOCTL_GET_PICTURE, &ctrlCmd)) < 0) {
       LOGE("native_get_picture: MSM_CAM_IOCTL_GET_PICTURE failed... ioctl return value is %d \n", ioctlRetVal);
@@ -826,11 +830,12 @@ unsigned char QualcommCameraHardware::native_get_picture (int camfd, struct crop
 unsigned char QualcommCameraHardware::native_stop_preview (int camfd)
 {
   int ioctlRetVal = TRUE;
-	struct msm_ctrl_cmd_t ctrlCmd;
+	struct msm_ctrl_cmd ctrlCmd;
 	ctrlCmd.timeout_ms = 5000;
 	ctrlCmd.type       = CAMERA_STOP_PREVIEW;
 	ctrlCmd.length     = 0;
 	ctrlCmd.value      = NULL;
+  ctrlCmd.resp_fd    = camfd;
 
   if((ioctlRetVal = ioctl(camfd, MSM_CAM_IOCTL_CTRL_COMMAND, &ctrlCmd)) < 0) {
       LOGE("native_stop_preview: ioctl failed. ioctl return value is %d \n", ioctlRetVal);
@@ -845,12 +850,13 @@ unsigned char QualcommCameraHardware::native_stop_preview (int camfd)
 unsigned char QualcommCameraHardware::native_start_snapshot (int camfd)
 {
   int ioctlRetVal;
-	struct msm_ctrl_cmd_t ctrlCmd;
+	struct msm_ctrl_cmd ctrlCmd;
 
 	ctrlCmd.timeout_ms = 5000;
 	ctrlCmd.type       = CAMERA_START_SNAPSHOT;
 	ctrlCmd.length     = 0;
 	ctrlCmd.value      = NULL;
+  ctrlCmd.resp_fd    = camfd;
 
   if((ioctlRetVal = ioctl(camfd, MSM_CAM_IOCTL_CTRL_COMMAND, &ctrlCmd)) < 0) {
       LOGE("native_start_snapshot: ioctl failed. ioctl return value is %d \n", ioctlRetVal);
@@ -864,12 +870,13 @@ unsigned char QualcommCameraHardware::native_start_snapshot (int camfd)
 unsigned char QualcommCameraHardware::native_stop_snapshot (int camfd)
 {
   int ioctlRetVal;
-	struct msm_ctrl_cmd_t ctrlCmd;
+	struct msm_ctrl_cmd ctrlCmd;
 
 	ctrlCmd.timeout_ms = 5000;
 	ctrlCmd.type       = CAMERA_STOP_SNAPSHOT;
 	ctrlCmd.length     = 0;
 	ctrlCmd.value      = NULL;
+  ctrlCmd.resp_fd    = camfd;
 
   if((ioctlRetVal = ioctl(camfd, MSM_CAM_IOCTL_CTRL_COMMAND, &ctrlCmd)) < 0) {
       LOGE("native_stop_snapshot: ioctl failed. ioctl return value is %d \n", ioctlRetVal);
@@ -915,7 +922,7 @@ unsigned char QualcommCameraHardware::native_jpeg_encode (
 
 
 static int frame_count = 1;
-static struct msm_frame_t  lastframe ;
+static struct msm_frame  lastframe ;
 
 bool QualcommCameraHardware::initPreview()
 {
@@ -1082,7 +1089,7 @@ void QualcommCameraHardware::release()
   Mutex::Autolock l(&mLock);
 
   int cnt , rc;
-  struct msm_ctrl_cmd_t ctrlCmd;
+  struct msm_ctrl_cmd ctrlCmd;
 
   Mutex::Autolock singletonLock(&singleton_lock);
 
@@ -1093,6 +1100,7 @@ void QualcommCameraHardware::release()
   ctrlCmd.length = 0;
   ctrlCmd.value = NULL;
   ctrlCmd.type = (uint16_t)CAMERA_EXIT;
+  ctrlCmd.resp_fd = camerafd;
   if (ioctl(camerafd, MSM_CAM_IOCTL_CTRL_COMMAND, &ctrlCmd) < 0) {
     LOGE("ioctl with CAMERA_EXIT failed\n");
   }
@@ -1154,16 +1162,10 @@ void QualcommCameraHardware::release()
 
 
 #if DLOPEN_LIBMMCAMERA
-  if (libmmcamera) {
-    unsigned ref = ::dlclose(libmmcamera);
-    LOGV("dlclose(libmmcamera) refcount %d", ref);
+  if (libqcamera) {
+    unsigned ref = ::dlclose(libqcamera);
+    LOGV("dlclose(libqcamera) refcount %d", ref);
   }
-
-  if (libmmcamera_target) {
-    unsigned ref = ::dlclose(libmmcamera_target);
-    LOGV("dlclose(libmmcamera_target) refcount %d", ref);
-  }
-
 
 #endif
 
@@ -1601,7 +1603,7 @@ static void dump_to_file(const char *fname,
 static ssize_t previewframe_offset = 0;
 static int dcount = 0;
 
-void QualcommCameraHardware::receivePreviewFrame(struct msm_frame_t *frame)
+void QualcommCameraHardware::receivePreviewFrame(struct msm_frame *frame)
 {
   Mutex::Autolock cbLock(&mCallbackLock);
 
@@ -1967,12 +1969,13 @@ void  QualcommCameraHardware::setSensorPreviewEffect(int camfd, const char* effe
 {
    LOGV("In setSensorPreviewEffect ... ");
    int ioctlRetVal = TRUE, effectsValue = 1;
-   struct msm_ctrl_cmd_t ctrlCmd;
+   struct msm_ctrl_cmd ctrlCmd;
 
    ctrlCmd.timeout_ms = 5000;
    ctrlCmd.type       = CAMERA_SET_PARM_EFFECT;
    ctrlCmd.length     = sizeof(uint32_t);
    ctrlCmd.value      = NULL;
+	 ctrlCmd.resp_fd = camfd;
    for (int i=1; i<MAX_COLOR_EFFECTS; i++) {
      if (! strcmp(color_effects[i], effect)) {
        LOGV("In setSensorPreviewEffect ..., color effect match : %s : %d ", effect, i);
@@ -1997,12 +2000,13 @@ void  QualcommCameraHardware::setSensorPreviewEffect(int camfd, const char* effe
 void QualcommCameraHardware::setSensorWBLighting(int camfd, const char* lighting)
 {
   int ioctlRetVal = TRUE, lightingValue = 1;
-  struct msm_ctrl_cmd_t ctrlCmd;
+  struct msm_ctrl_cmd ctrlCmd;
 
   ctrlCmd.timeout_ms = 5000;
   ctrlCmd.type		= CAMERA_SET_PARM_WB;
   ctrlCmd.length	= sizeof(uint32_t);
   ctrlCmd.value      = NULL;
+  ctrlCmd.resp_fd = camfd;
   for (int i = 1; i < MAX_WBLIGHTING_EFFECTS; i++) {
     if (! strcmp(wb_lighting[i], lighting)) {
       LOGV("In setSensorWBLighting : Match : %s : %d ", lighting, i);
@@ -2026,11 +2030,12 @@ void QualcommCameraHardware::setSensorWBLighting(int camfd, const char* lighting
 void  QualcommCameraHardware::setAntiBanding(int camfd, const char* antibanding)
 {
   int ioctlRetVal = TRUE, antibandvalue = 0;
-  struct msm_ctrl_cmd_t ctrlCmd;
+  struct msm_ctrl_cmd ctrlCmd;
 
   ctrlCmd.timeout_ms = 5000;
   ctrlCmd.type       = CAMERA_SET_PARM_ANTIBANDING;
   ctrlCmd.length     = sizeof(int32_t);
+  ctrlCmd.resp_fd = camfd;
 
   for (int i=0; i<MAX_ANTI_BANDING_VALUES; i++) {
     if (! strcmp(anti_banding_values[i], antibanding)) {
@@ -2049,12 +2054,13 @@ void  QualcommCameraHardware::setAntiBanding(int camfd, const char* antibanding)
 void QualcommCameraHardware::setBrightness(int brightness)
 {
 	int ioctlRetVal = TRUE;
-	struct msm_ctrl_cmd_t ctrlCmd;
+	struct msm_ctrl_cmd ctrlCmd;
 	LOGV("In setBrightness ...,  :  %d ", brightness);
 	ctrlCmd.timeout_ms = 5000;
 	ctrlCmd.type       = CAMERA_SET_PARM_BRIGHTNESS;
 	ctrlCmd.length     = sizeof(int);
 	ctrlCmd.value      = (void *)&brightness;
+  ctrlCmd.resp_fd = camerafd;
 
 	if((ioctlRetVal = ioctl(camerafd, MSM_CAM_IOCTL_CTRL_COMMAND, &ctrlCmd)) < 0) {
           LOGV("setBrightness : ioctl failed. ioctl return value is %d \n", ioctlRetVal);
@@ -2064,7 +2070,7 @@ unsigned char QualcommCameraHardware::native_get_zoom(int camfd, void *pZm)
 {
   unsigned char rc = TRUE;
   int ioctlRetVal;
-  struct msm_ctrl_cmd_t ctrlCmd;
+  struct msm_ctrl_cmd ctrlCmd;
 
   cam_parm_info_t *pZoom = (cam_parm_info_t *)pZm;
 
@@ -2072,6 +2078,7 @@ unsigned char QualcommCameraHardware::native_get_zoom(int camfd, void *pZm)
   ctrlCmd.timeout_ms = 200000;
   ctrlCmd.length	 = sizeof(cam_parm_info_t);
   ctrlCmd.value	 = pZoom;
+  ctrlCmd.resp_fd = camfd;
 
   if((ioctlRetVal = ioctl(camfd, MSM_CAM_IOCTL_CTRL_COMMAND, &ctrlCmd)) < 0) {
     LOGE("native_get_zoom: ioctl failed... ioctl return value is %d \n", ioctlRetVal);
@@ -2092,7 +2099,7 @@ unsigned char QualcommCameraHardware::native_set_zoom(int camfd, void *pZm)
 {
   unsigned char rc = TRUE;
   int ioctlRetVal;
-  struct msm_ctrl_cmd_t ctrlCmd;
+  struct msm_ctrl_cmd ctrlCmd;
 
   int32_t *pZoom = (int32_t *)pZm;
 
@@ -2100,6 +2107,7 @@ unsigned char QualcommCameraHardware::native_set_zoom(int camfd, void *pZm)
   ctrlCmd.timeout_ms = 200000;
   ctrlCmd.length	 = sizeof(int32_t);
   ctrlCmd.value	 = pZoom;
+  ctrlCmd.resp_fd = camfd;
 
   /*
   // Promote the singleton to make sure that we do not get destroyed
@@ -2799,7 +2807,7 @@ status_t QualcommCameraHardware::MemPool::dump(int fd, const Vector<String16>& a
         return NO_ERROR;
 }
 
-static void mm_camframe_callback(struct msm_frame_t * frame)
+static void mm_camframe_callback(struct msm_frame * frame)
 {
   sp<QualcommCameraHardware> obj = QualcommCameraHardware::getInstance();
   if (obj != 0) {
