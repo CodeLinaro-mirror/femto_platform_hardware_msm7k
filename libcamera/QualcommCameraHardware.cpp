@@ -137,10 +137,6 @@ static const char* color_effects[] = {
 #define MAX_COLOR_EFFECTS 13
 #define MAX_WBLIGHTING_EFFECTS 9
 
-static ssize_t previewframe_offset = 0;
-static int dcount = 0;
-static int first_frame_done = 0;
-
 static const char* anti_banding_values[] = {
 	"off",	//CAMERA_ANTIBANDING_OFF, as defined in qcamera/common/camera.h
 	"60hz",	//CAMERA_ANTIBANDING_60HZ,
@@ -931,6 +927,8 @@ bool QualcommCameraHardware::initPreview()
   LOGV("initPreview: preview size=%dx%d", mPreviewWidth, mPreviewHeight);
 
   int cnt = 0;
+
+  // Init the SF buffers
   mPreviewFrameSize = mPreviewWidth * mPreviewHeight * 3/2;
   mPreviewHeap =
     new PreviewPmemPool(kRawFrameHeaderSize +
@@ -939,24 +937,26 @@ bool QualcommCameraHardware::initPreview()
                         mPreviewFrameSize,
                         kRawFrameHeaderSize,
                         "preview");
-  first_frame_done = 0;
-  previewframe_offset = 0;
 
   dimension->picture_width		= PICTURE_WIDTH;
   dimension->picture_height		= PICTURE_HEIGHT;
-  if((native_set_dimension(camerafd, dimension) == TRUE)&&(frame_count)) {
+    if(native_set_dimension(camerafd, dimension) == TRUE) {
+      LOGI("hal display_width = %d height = %d\n",
+           (int)dimension->display_width, (int)dimension->display_height);
+    frame_size= (clp2(dimension->display_width * dimension->display_height *3/2));
     unsigned char activeBuffer;
-    for (cnt = 0; cnt < PREVIEW_FRAMES_NUM; cnt++) {
-      frames[cnt].fd = 0;
-      frames[cnt].buffer = (unsigned long)hal_mmap(mPreviewFrameSize, &(frames[cnt].fd));
-      frames[cnt].y_off = 0;
-      frames[cnt].cbcr_off =
-        dimension->display_width * dimension->display_height;
 
+    for (cnt = 0; cnt < PREVIEW_FRAMES_NUM; cnt++) {
+              frames[cnt].fd = mPreviewHeap->mHeapnew[cnt]->heapID();
+              frames[cnt].buffer = (unsigned long)mPreviewHeap->mHeapnew[cnt]->base();
+              LOGE("hal_mmap #%d start = %x end = %x", (int)cnt, (int)frames[cnt].buffer,
+                   (int)(frames[cnt].buffer + frame_size - 1));
+
+              frames[cnt].y_off = 0;
+              frames[cnt].cbcr_off = dimension->display_width * dimension->display_height;
       if (frames[cnt].buffer == 0) {
         LOGV("main: malloc failed!\n");
         return 0;
-
 
       }
 
@@ -968,8 +968,7 @@ bool QualcommCameraHardware::initPreview()
       frames[cnt].path = MSM_FRAME_ENC;
 
       LOGV("do_mmap pbuf = 0x%x, pmem_fd = %d, active = %d\n",
-           frames[cnt].buffer, frames[cnt].fd,
-           activeBuffer);
+           (unsigned int)frames[cnt].buffer, frames[cnt].fd, activeBuffer);
       native_register_preview_bufs(camerafd,
                                    dimension,
                                    &frames[cnt],
@@ -1038,15 +1037,16 @@ void QualcommCameraHardware::deinitPreview()
         thumbnail_buf = hal_mmap(THUMBNAIL_BUFFER_SIZE,
                                         &pmemThumbnailfd);
 
-            LOGV("do_mmap thumbnail pbuf = 0x%x, pmem_fd = %d \n",
-                    thumbnail_buf, pmemThumbnailfd);
+            LOGV("do_mmap thumbnail pbuf = 0x%x, pmem_fd = %d\n",
+                    (unsigned int)thumbnail_buf, pmemThumbnailfd);
+
             if (thumbnail_buf == NULL)
               LOGE("cannot allocate thumbnail memory");
 
 	        main_img_buf = (unsigned char *)mRawHeap->mHeap->base();
             pmemSnapshotfd = mRawHeap->mHeap->getHeapID();
 
-            LOGV("do_mmap snapshot pbuf = 0x%x, pmem_fd = %d\n", main_img_buf, pmemSnapshotfd);
+            LOGV("do_mmap snapshot pbuf = 0x%x, pmem_fd = %d\n", (unsigned int)main_img_buf, pmemSnapshotfd);
             if (main_img_buf == NULL)
               LOGE("cannot allocate main memory");
 
@@ -1122,7 +1122,7 @@ void QualcommCameraHardware::release()
                                      frames[cnt].fd,
                                      (unsigned char *)frames[cnt].buffer);
       LOGV("do_munmap preview buffer %d, fd=%d, prev_buf=0x%x, size=%d\n",
-           cnt, frames[cnt].fd, frames[cnt].buffer,mPreviewFrameSize);
+            cnt, frames[cnt].fd, (unsigned int)frames[cnt].buffer,frame_size);
       LOGV("do_munmap done with return value %d\n", rc);
 
     }
@@ -1194,6 +1194,12 @@ sp<IMemoryHeap> QualcommCameraHardware::getPreviewHeap() const
   return mPreviewHeap != NULL ? mPreviewHeap->mHeap : NULL;
 }
 
+sp<IMemoryHeap> QualcommCameraHardware::getPreviewHeapnew(int i) const
+{
+  LOGV("getPreviewHeap");
+  return mPreviewHeap != NULL ? mPreviewHeap->mHeapnew[i] : NULL;
+}
+
 status_t QualcommCameraHardware::startPreview(preview_callback cb,
                                               void* user)
     {
@@ -1238,7 +1244,6 @@ status_t QualcommCameraHardware::startPreview(preview_callback cb,
 		}
 #endif
         LOGV("waiting for QCS_PREVIEW_IN_PROGRESS");
-
 
         LOGV("startPreview X");
         return NO_ERROR;
@@ -1590,6 +1595,7 @@ static void dump_to_file(const char *fname,
 
 static ssize_t previewframe_offset = 0;
 static int dcount = 0;
+
 void QualcommCameraHardware::receivePreviewFrame(struct msm_frame_t *frame)
 {
   Mutex::Autolock cbLock(&mCallbackLock);
@@ -1597,42 +1603,28 @@ void QualcommCameraHardware::receivePreviewFrame(struct msm_frame_t *frame)
   if (mPreviewCallback == NULL)
   return;
 
-  // Find the offset within the heap of the current buffer.
-
-  ssize_t offset = (mPreviewWidth * mPreviewHeight * 1.5*previewframe_offset);
-
-  memcpy((uint8_t *)mPreviewHeap->mHeap->base() + offset, (uint8_t *)frame->buffer, mPreviewWidth * mPreviewHeight * 1.5);
+        if ((unsigned int)mPreviewHeap->mHeapnew[previewframe_offset]->base() !=
+                        (unsigned int)frame->buffer)
+            for (previewframe_offset = 0; previewframe_offset < 4; previewframe_offset++) {
+                if ((unsigned int)mPreviewHeap->mHeapnew[previewframe_offset]->base() ==
+                    (unsigned int)frame->buffer)
+                    break;
+            }
+       
   if (mPreviewCallback != NULL) {
     mPreviewCallback(mPreviewHeap->mBuffers[previewframe_offset],
-                     mPreviewCallbackCookie);
+                             previewframe_offset, mPreviewCallbackCookie);
+
   }
 
 
-  if(mRecordingCallback != NULL)
-  {
-    // LOGE ("\n Issue Buffer for recording");
-    if (previewframe_offset == 0 && first_frame_done == 0)
-    {
-      first_frame_done =  1;
-      mReleaseRecordingFrame = FALSE;
-      LOGE ("\n Virtual address in HAL layer %x FD %d",(uint8_t *)mPreviewHeap->mHeap->base() + offset,mPreviewHeap->mHeap->getHeapID());
-      mRecordingCallback(mPreviewHeap->mBuffers[previewframe_offset],
+    if (mRecordingCallback != NULL) {
+               mReleaseRecordingFrame = FALSE;
+               mRecordingCallback(mPreviewHeap->mBuffers[previewframe_offset],
                          mRecordingCallbackCookie);
     }
-    else if (first_frame_done == 1)
-    {
-      mReleaseRecordingFrame = FALSE;
-      mRecordingCallback(mPreviewHeap->mBuffers[previewframe_offset],
-                         mRecordingCallbackCookie);
-    }
-    else
-    {
-      mReleaseRecordingFrame = TRUE;
-    }
-  }
-
-  previewframe_offset++;
-  previewframe_offset%=4;
+        previewframe_offset--;
+        previewframe_offset &= 3;
 
   if (mRecordingCallback != NULL) {
     //	 Mutex::Autolock rLock(&mRecordFrameLock);
@@ -1778,7 +1770,7 @@ unsigned char  QualcommCameraHardware::receiveRawPicture()
                  (uint8_t *)main_img_buf , mRawWidth * mRawHeight * 1.5 );
 #endif
 
-    LOGV("I am in receivesnapshot frames%d",snapshot_offset);
+    LOGV("I am in receivesnapshot frames%d",(int)snapshot_offset);
 
     mRawPictureCallback(mRawHeap->mBuffers[offset],
                         mPictureCallbackCookie);
@@ -2536,10 +2528,25 @@ void QualcommCameraHardware::MemPool::completeInitialization()
   }
 }
 
+void QualcommCameraHardware::MemPool::completeInitializationnew()
+{
+LOGD("QualcommCameraHardware::MemPool::completeInitializationnew");
+
+    if (mFrameSize > 0) {
+        mBuffers = new sp<MemoryBase>[mNumBuffers];
+        for (int i = 0; i < mNumBuffers; i++) {
+LOGI("SFbufs: i = %d mBufferSize = %d mFrameOffset = %d mFrameSize = %d\n", i, mBufferSize, mFrameOffset, mFrameSize);
+            mBuffers[i] = new
+                MemoryBase(mHeapnew[i], 0, mFrameSize);
+        }
+    }
+}
+
 QualcommCameraHardware::AshmemPool::AshmemPool(int buffer_size, int num_buffers,
                                                int frame_size,
                                                int frame_offset,
                                                const char *name) :
+
   QualcommCameraHardware::MemPool(buffer_size,
                                   num_buffers,
                                   frame_size,
@@ -2549,7 +2556,7 @@ QualcommCameraHardware::AshmemPool::AshmemPool(int buffer_size, int num_buffers,
   LOGV("constructing MemPool %s backed by ashmem: "
        "%d frames @ %d bytes, offset %d, "
        "buffer size %d",
-                 mName,
+       mName,
        num_buffers, frame_size, frame_offset, buffer_size);
 
   int page_mask = getpagesize() - 1;
@@ -2566,7 +2573,8 @@ QualcommCameraHardware::PmemPool::PmemPool(const char *pmem_pool,
                                            int buffer_size, int num_buffers,
                                            int frame_size,
                                            int frame_offset,
-                                           const char *name) :
+                                           const char *name,
+                                           int flag) :
   QualcommCameraHardware::MemPool(buffer_size,
                                   num_buffers,
                                   frame_size,
@@ -2579,11 +2587,13 @@ QualcommCameraHardware::PmemPool::PmemPool(const char *pmem_pool,
        pmem_pool, num_buffers, frame_size, frame_offset,
        buffer_size);
 
+  ptypeflag = flag;
+
   // Make a new mmap'ed heap that can be shared across processes.
 
   mAlignedSize = clp2(buffer_size * num_buffers);
 
-  sp<MemoryHeapBase> masterHeap =
+  sp<MemoryHeapBase> masterHeap = 
     new MemoryHeapBase(pmem_pool, mAlignedSize, 0);
   sp<MemoryHeapPmem> pmemHeap = new MemoryHeapPmem(masterHeap, 0);
   if (pmemHeap->getHeapID() >= 0) {
@@ -2603,7 +2613,7 @@ QualcommCameraHardware::PmemPool::PmemPool(const char *pmem_pool,
 
     LOGE("pmem pool %s ioctl(PMEM_GET_SIZE) is %ld",
          pmem_pool,
-                 mSize.len);
+         mSize.len);
 
     completeInitialization();
   } else LOGE("pmem pool %s error: could not create master heap!",
@@ -2611,6 +2621,76 @@ QualcommCameraHardware::PmemPool::PmemPool(const char *pmem_pool,
 }
 
 
+QualcommCameraHardware::PmemPool::PmemPool(const char *pmem_pool,
+                                           int buffer_size, int num_buffers,
+                                           int frame_size,
+                                           int frame_offset,
+                                           const char *name) :
+  QualcommCameraHardware::MemPool(buffer_size,
+                                  num_buffers,
+                                  frame_size,
+                                  frame_offset,
+                                  name)
+{
+  // Create separate heaps for each buffer
+
+  sp<MemoryHeapBase> masterHeap;
+  sp<MemoryHeapPmem> pmemHeap;
+
+  ptypeflag = 0;
+
+  buffer_size = clp2(buffer_size);
+  for (int i = 0; i < num_buffers; i++) {
+    masterHeap = new MemoryHeapBase(pmem_pool, buffer_size, 0);
+    pmemHeap = new MemoryHeapPmem(masterHeap, 0);
+    LOGE("pmemheap: id = %d base = %x", (int)pmemHeap->getHeapID(), (unsigned int)pmemHeap->base());
+    if (pmemHeap->getHeapID() >= 0) {
+      pmemHeap->slap();
+      masterHeap.clear();
+      mHeapnew[i] = pmemHeap;
+      pmemHeap.clear();
+
+      mFd = mHeapnew[i]->getHeapID();
+      if (::ioctl(mFd, PMEM_GET_SIZE, &mSize)) {
+        LOGE("pmem pool %s ioctl(PMEM_GET_SIZE) error %s (%d)",
+             pmem_pool,
+             ::strerror(errno), errno);
+        mHeapnew[i].clear();
+        return;
+      }
+
+      LOGE("pmem pool %s ioctl(PMEM_GET_SIZE) is %ld",
+           pmem_pool,
+           mSize.len);
+    }
+    else {
+      LOGE("pmem pool %s error: could not create master heap!", pmem_pool);
+    }
+  }
+  completeInitializationnew();
+}
+
+
+
+QualcommCameraHardware::PreviewPmemPool::PreviewPmemPool(
+                                                         int buffer_size, int num_buffers,
+                                                         int frame_size,
+                                                         int frame_offset,
+                                                         const char *name,
+                                                         int flag) :
+  QualcommCameraHardware::PmemPool("/dev/pmem_adsp",
+                                   buffer_size,
+                                   num_buffers,
+                                   frame_size,
+                                   frame_offset,
+                                   name,
+                                   flag)
+{
+  LOGV("constructing PreviewPmemPool");
+  if (initialized()) {
+    //NOTE : SOME PREVIEWPMEMPOOL SPECIFIC CODE MAY BE ADDED
+  }
+}
 
 QualcommCameraHardware::PreviewPmemPool::PreviewPmemPool(
                                                          int buffer_size, int num_buffers,
@@ -2624,6 +2704,7 @@ QualcommCameraHardware::PreviewPmemPool::PreviewPmemPool(
                                    frame_offset,
                                    name)
 {
+  LOGD("QualcommCameraHardware::PreviewPmemPool::PreviewPmemPool");
   LOGV("constructing PreviewPmemPool");
   if (initialized()) {
     //NOTE : SOME PREVIEWPMEMPOOL SPECIFIC CODE MAY BE ADDED
@@ -2634,9 +2715,7 @@ QualcommCameraHardware::PreviewPmemPool::~PreviewPmemPool()
 {
   LOGV("destroying PreviewPmemPool");
   if(initialized()) {
-    void *base = mHeap->base();
     LOGV("destroying PreviewPmemPool");
-
   }
 }
 
@@ -2651,7 +2730,7 @@ QualcommCameraHardware::RawPmemPool::RawPmemPool(
                                    num_buffers,
                                    frame_size,
                                    frame_offset,
-                                   name)
+                                         name, 1)
 {
   LOGV("constructing RawPmemPool");
 
@@ -2666,10 +2745,7 @@ QualcommCameraHardware::RawPmemPool::~RawPmemPool()
 {
   LOGV("destroying RawPmemPool");
   if(initialized()) {
-    void *base = mHeap->base();
-    LOGV("releasing RawPmemPool memory %p",
-         base);
-
+    LOGV("releasing RawPmemPool memory");
   }
 }
 
@@ -2678,8 +2754,9 @@ QualcommCameraHardware::MemPool::~MemPool()
       LOGV("destroying MemPool %s", mName);
       if (mFrameSize > 0)
             delete [] mBuffers;
-      mHeap.clear();
-      LOGV("destroying MemPool %s completed", mName);
+        if (mHeap != NULL)
+          mHeap.clear();
+        LOGV("destroying MemPool %s completed", mName);
     }
 
 status_t QualcommCameraHardware::MemPool::dump(int fd, const Vector<String16>& args) const
