@@ -326,9 +326,23 @@ namespace android {
 
         LOGV("constructor X");
     }
-  /*
+
+     static int camerafd;
+     static cam_parm_info_t pZoom;
+     struct crop_info_t cropInfo;
+     common_crop_t cropInfo_s;
+     pthread_t cam_conf_thread, frame_thread , handler_thread;
+     static struct msm_frame_t frames[PREVIEW_FRAMES_NUM];
+     static cam_ctrl_dimension_t *dimension = NULL;
+     static int pmemThumbnailfd = 0, pmemSnapshotfd = 0;
+     static unsigned char *thumbnail_buf, *main_img_buf;
+     static int handler_request[2];
+     void QualcommCameraHardware::initDefaultParameters()
+    {
+        CameraParameters p;
+
         // List supported picture size values
-        p.set("picture-size-values", "2048x1536,1600x1200,1024x768");
+        p.set("picture-size-values", "XGA,SVGA,VGA,QVGA,QCIF");
 
         // List supported antibanding values
         p.set("antibanding-values",
@@ -346,27 +360,11 @@ namespace android {
         // List of whitebalance values
         p.set("whitebalance-values",
               "auto,incandescent,fluorescent,daylight,cloudy");
-  */
 
-     static int camerafd;
-	 static cam_parm_info_t pZoom;
-     struct crop_info_t cropInfo;
-     common_crop_t cropInfo_s;
-     pthread_t cam_conf_thread, frame_thread , handler_thread;
-     static struct msm_frame_t frames[PREVIEW_FRAMES_NUM];
-     static cam_ctrl_dimension_t *dimension = NULL;
-     static int pmemThumbnailfd = 0, pmemSnapshotfd = 0;
-     static unsigned char *thumbnail_buf, *main_img_buf;
-	 static int handler_request[2];
+    /**********INITIALIZING CAMERA DIMENSIONS********/
 
-    void QualcommCameraHardware::initDefaultParameters()
-    {
-        CameraParameters p;
-
-	/**********INITIALIZING CAMERA DIMENSIONS********/
-
-	   preview_size_type* ps = &preview_sizes[DEFAULT_PREVIEW_SETTING];
-	   p.setPreviewSize(ps->width, ps->height);
+       preview_size_type* ps = &preview_sizes[DEFAULT_PREVIEW_SETTING];
+       p.setPreviewSize(ps->width, ps->height);
 
            /*
            // List of ISO values
@@ -376,7 +374,7 @@ namespace android {
        dimension = (cam_ctrl_dimension_t *)malloc(sizeof(cam_ctrl_dimension_t));
        if (!dimension) {
        LOGE("main: malloc failed!\n");
-	   return ;
+       return ;
                                }
        memset(dimension, 0, sizeof(cam_ctrl_dimension_t));
        memset(&cropInfo_s, 0, sizeof(common_crop_t));
