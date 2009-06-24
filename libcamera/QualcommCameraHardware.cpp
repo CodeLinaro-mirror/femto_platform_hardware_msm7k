@@ -2458,12 +2458,12 @@ void QualcommCameraHardware::performZoom(unsigned char ZoomDir)
 {
   if (mZoomInitialised == FALSE) {
     native_get_zoom(camerafd, (void *)&pZoom);
-    /*
+
     pZoom.current_value = CAMERA_DEF_ZOOM;
     pZoom.step_value    = CAMERA_ZOOM_STEP;
     pZoom.maximum_value = CAMERA_MAX_ZOOM;
     pZoom.minimum_value = CAMERA_MIN_ZOOM;
-    */
+
     if (pZoom.maximum_value != 0) {
       mZoomInitialised = TRUE;
       pZoom.step_value = (int) (pZoom.maximum_value/MAX_ZOOM_STEPS);
