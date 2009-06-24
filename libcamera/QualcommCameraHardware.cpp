@@ -119,7 +119,7 @@ static const char* wb_lighting[] = {
 
 static const char* color_effects[] = {
 			"minus1", // to match camera_effect_t
-			"none", //CAMERA_EFFECT_OFF = 1,  /* This list must match aeecamera.h */
+         "off", //CAMERA_EFFECT_OFF = 1,  /* This list must match aeecamera.h */
 			"b/w", //CAMERA_EFFECT_MONO,
 			"negative", //CAMERA_EFFECT_NEGATIVE,
 			"solarize", //CAMERA_EFFECT_SOLARIZE,
@@ -127,7 +127,7 @@ static const char* color_effects[] = {
 			"mosaic", //CAMERA_EFFECT_MOSAIC,
 			"resize", //CAMERA_EFFECT_RESIZE,
 			"sepia", //CAMERA_EFFECT_SEPIA,
-			"postersize", //CAMERA_EFFECT_POSTERIZE,
+         "posterize", //CAMERA_EFFECT_POSTERIZE,
 			"whiteboard", //CAMERA_EFFECT_WHITEBOARD,
 			"blackboard", //CAMERA_EFFECT_BLACKBOARD,
 			"aqua", //CAMERA_EFFECT_AQUA,
@@ -349,9 +349,8 @@ namespace android {
               "off,50hz,60hz,auto");
 
         // List supported effects:
-        p.set("effect-values",
-              "off,mono,negative,solarize,sepia,posterize,whiteboard,"\
-              "blackboard,aqua");
+        p.set("effect-values", "off,b/w,negative,solarize,pastel,mosaic,resize,sepia,posterize,whiteboard,"\
+                       "blackboard,aqua");
 
         // List supported exposure-offset:
         p.set("exposure-offset-values",
@@ -390,7 +389,7 @@ namespace android {
 
        p.setPictureSize(dimension->picture_width, dimension->picture_height );
        // Set default values
-       p.set("effect", "none");
+       p.set("effect", "off");
        p.set("whitebalance", "auto");
        p.set("antibanding", "off");
        p.set("luma-adaptation", "18");
@@ -1240,6 +1239,10 @@ status_t QualcommCameraHardware::startPreview(preview_callback cb,
 			setSensorWBLighting(camerafd, mParameters.getWBLighting());
 			setAntiBanding(camerafd, mParameters.getAntiBanding());
 		}
+#else
+    if (mCameraRunning == 1) {
+         setSensorPreviewEffect(camerafd, mParameters.getEffect());
+      }
 #endif
         LOGV("waiting for QCS_PREVIEW_IN_PROGRESS");
 
