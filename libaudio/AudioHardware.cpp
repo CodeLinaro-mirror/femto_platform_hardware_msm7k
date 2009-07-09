@@ -985,7 +985,11 @@ ssize_t AudioHardware::AudioStreamOutMSM72xx::write(const void* buffer, size_t b
         LOGV("sample_rate: %u", config.sample_rate);
 
         // fill 2 buffers before AUDIO_START
+#ifndef SURF8K 
         mStartCount = 2;
+#else
+        ioctl(mFd, AUDIO_START, 0);
+#endif
         mHardware->mStandby = false;
     }
 
@@ -1002,11 +1006,13 @@ ssize_t AudioHardware::AudioStreamOutMSM72xx::write(const void* buffer, size_t b
     }
 
     // start audio after we fill 2 buffers
+#ifndef SURF8K 
     if (mStartCount) {
         if (--mStartCount == 0) {
             ioctl(mFd, AUDIO_START, 0);
         }
     }
+#endif
     return bytes;
 
 Error:
