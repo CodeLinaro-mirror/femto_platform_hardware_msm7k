@@ -108,7 +108,7 @@ static const char* wb_lighting[] = {
 			"auto",         //CAMERA_WB_AUTO = 1,  /* This list must match aeecamera.h */
 			"custom",       //CAMERA_WB_CUSTOM,
 			"incandescent", //CAMERA_WB_INCANDESCENT,
-			"florescent",   //CAMERA_WB_FLUORESCENT,
+         "fluorescent",   //CAMERA_WB_FLUORESCENT,
 			"daylight",     //CAMERA_WB_DAYLIGHT,
 			"cloudy",       //CAMERA_WB_CLOUDY_DAYLIGHT,
 			"twilight",     //CAMERA_WB_TWILIGHT,
@@ -358,7 +358,7 @@ namespace android {
 
         // List of whitebalance values
         p.set("whitebalance-values",
-              "auto,incandescent,fluorescent,daylight,cloudy");
+              "auto,custom,incandescent,fluorescent,daylight,cloudy,twilight,shade");
 
     /**********INITIALIZING CAMERA DIMENSIONS********/
 
@@ -1233,17 +1233,14 @@ status_t QualcommCameraHardware::startPreview(preview_callback cb,
 	}
 		mCameraRunning = mParameters.getCameraEnabledVal();
 		LOGV(" Camera App is Running %d %s ",mCameraRunning, (mCameraRunning ? "Yes" : "No"));
-#ifndef SURF8K
-    if (mCameraRunning == 1) {
-			setSensorPreviewEffect(camerafd, mParameters.getEffect());
-			setSensorWBLighting(camerafd, mParameters.getWBLighting());
-			setAntiBanding(camerafd, mParameters.getAntiBanding());
-		}
-#else
-    if (mCameraRunning == 1) {
+
+      if (mCameraRunning == 1) {
          setSensorPreviewEffect(camerafd, mParameters.getEffect());
-      }
+         setSensorWBLighting(camerafd, mParameters.getWBLighting());
+#ifndef SURF8K
+         setAntiBanding(camerafd, mParameters.getAntiBanding());
 #endif
+		}
         LOGV("waiting for QCS_PREVIEW_IN_PROGRESS");
 
         LOGV("startPreview X");
