@@ -638,10 +638,7 @@ status_t AudioHardware::setMasterVolume(float v)
     Mutex::Autolock lock(mLock);
     LOGE("Set master volume to %f.\n", v);
 #ifdef SURF8K
-    set_volume_rpc(SND_DEVICE_HANDSET, SND_METHOD_VOICE, v);
-    set_volume_rpc(SND_DEVICE_SPEAKER, SND_METHOD_VOICE, v);
-    set_volume_rpc(SND_DEVICE_BT,      SND_METHOD_VOICE, v);
-    set_volume_rpc(SND_DEVICE_HEADSET, SND_METHOD_VOICE, v);
+    set_volume_rpc(SND_DEVICE_CURRENT, SND_METHOD_VOICE, v);
 #else
     set_volume_rpc(m7xsnddriverfd, SND_DEVICE_HANDSET, SND_METHOD_VOICE, v);
     set_volume_rpc(m7xsnddriverfd, SND_DEVICE_SPEAKER, SND_METHOD_VOICE, v);
@@ -708,7 +705,7 @@ static status_t do_route_audio_dev_ctrl(uint32_t device,
         close(fd_voice_device);
         fd_voice_device = -1;
         // reset device volume to max, so that audio playback volume is not impacted
-        set_volume_rpc(device, SND_METHOD_VOICE, 1.0);
+        set_volume_rpc(SND_DEVICE_CURRENT, SND_METHOD_VOICE, 1.0);
         LOGE("Closed msm_voice after voice call\n");
     }
 
