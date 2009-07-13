@@ -215,7 +215,8 @@ private:
 	 void  setSensorWBLighting(int, const char*);
      void  setAntiBanding(int, const char*); 
 	 void  setBrightness(int);
-     void  performZoom(unsigned char);
+    void  performZoom(unsigned char);
+    void  initZoom();
     
     //THE STATE MACHINE REMOVED FROM HAL
 	//RETAINING THE STATE ENUM STRUCTURE and mStatelock mutex IF 
