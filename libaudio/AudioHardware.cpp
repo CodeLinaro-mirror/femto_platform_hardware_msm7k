@@ -66,6 +66,9 @@ static uint32_t SND_DEVICE_HEADSET=-1;
 static uint32_t SND_DEVICE_HEADSET_AND_SPEAKER=-1;
 static uint32_t SND_DEVICE_IN_S_SADC_OUT_HANDSET=-1;
 static uint32_t SND_DEVICE_IN_S_SADC_OUT_SPEAKER_PHONE=-1;
+static uint32_t SND_DEVICE_TTY_HEADSET=-1;
+static uint32_t SND_DEVICE_TTY_HCO=-1;
+static uint32_t SND_DEVICE_TTY_VCO=-1;
 
 #ifdef SURF8K
 static int fd_voice_device = -1;
@@ -121,6 +124,9 @@ AudioHardware::AudioHardware() :
                 CHECK_FOR(HEADSET_AND_SPEAKER);
                 CHECK_FOR(IN_S_SADC_OUT_HANDSET);
                 CHECK_FOR(IN_S_SADC_OUT_SPEAKER_PHONE);
+                CHECK_FOR(TTY_HEADSET);
+                CHECK_FOR(TTY_HCO);
+                CHECK_FOR(TTY_VCO);
 #undef CHECK_FOR
             }
         }
@@ -133,6 +139,9 @@ AudioHardware::AudioHardware() :
     SND_DEVICE_BT=BT_SCO_SPKR;
     SND_DEVICE_SPEAKER=SPKR_PHONE_STEREO;
     SND_DEVICE_HEADSET_AND_SPEAKER=HEADSET_STEREO_PLUS_SPKR_STEREO_RX;
+    SND_DEVICE_TTY_HEADSET=TTY_HEADSET_SPKR;
+    SND_DEVICE_TTY_HCO=HANDSET_SPKR;
+    SND_DEVICE_TTY_VCO=TTY_HEADSET_SPKR;
     mInit = true;
 #endif  // SURF8K
 }
@@ -810,6 +819,21 @@ static status_t do_route_audio_dev_ctrl(uint32_t device,
         cur_tx_device = HEADSET_MIC;
         LOGE("stereo headset and stereo speaker\n");
     }
+    else if (device == SND_DEVICE_TTY_HEADSET) {
+        cur_rx_device = TTY_HEADSET_SPKR;
+        cur_tx_device = TTY_HEADSET_MIC;
+        LOGE("TTY headset in FULL mode\n");
+    }
+    else if (device == SND_DEVICE_TTY_VCO) {
+        cur_rx_device = TTY_HEADSET_SPKR;
+        cur_tx_device = HANDSET_MIC;
+        LOGE("TTY headset in VCO mode\n");
+    }
+    else if (device == SND_DEVICE_TTY_HCO) {
+        cur_rx_device = HANDSET_SPKR;
+        cur_tx_device = TTY_HEADSET_MIC;
+        LOGE("TTY headset in HCO mode\n");
+    }
     else if (device == SND_DEVICE_CURRENT) {
         LOGE("current device\n");
     }
@@ -921,6 +945,18 @@ status_t AudioHardware::doRouting()
         LOGE("Routing audio to Speakerphone with DualMike enabled\n");
         ret = doAudioRouteOrMute(SND_DEVICE_IN_S_SADC_OUT_SPEAKER_PHONE);
         msm72xx_enable_audpp(ADRC_ENABLE | EQ_ENABLE | IIR_ENABLE);
+    } else if (routes & AudioSystem::ROUTE_TTY_DEVICE_FULL) {
+        LOGE("Routing audio to TTY device in FULL mode\n");
+        ret = doAudioRouteOrMute(SND_DEVICE_TTY_HEADSET);
+        msm72xx_enable_audpp(ADRC_DISABLE | EQ_DISABLE | RX_IIR_DISABLE);
+    } else if (routes & AudioSystem::ROUTE_TTY_DEVICE_HCO) {
+        LOGE("Routing audio to TTY device in HCO mode\n");
+        ret = doAudioRouteOrMute(SND_DEVICE_TTY_HCO);
+        msm72xx_enable_audpp(ADRC_DISABLE | EQ_DISABLE | RX_IIR_DISABLE);
+    } else if (routes & AudioSystem::ROUTE_TTY_DEVICE_VCO) {
+        LOGE("Routing audio to TTY device in VCO mode\n");
+        ret = doAudioRouteOrMute(SND_DEVICE_TTY_VCO);
+        msm72xx_enable_audpp(ADRC_DISABLE | EQ_DISABLE | RX_IIR_DISABLE);
     } else {
         LOGI("Cannot route audio to unknown device\n");
     }
