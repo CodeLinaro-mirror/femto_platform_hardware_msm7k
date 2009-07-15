@@ -638,10 +638,7 @@ status_t AudioHardware::setMasterVolume(float v)
     Mutex::Autolock lock(mLock);
     LOGE("Set master volume to %f.\n", v);
 #ifdef SURF8K
-    set_volume_rpc(SND_DEVICE_HANDSET, SND_METHOD_VOICE, v);
-    set_volume_rpc(SND_DEVICE_SPEAKER, SND_METHOD_VOICE, v);
-    set_volume_rpc(SND_DEVICE_BT,      SND_METHOD_VOICE, v);
-    set_volume_rpc(SND_DEVICE_HEADSET, SND_METHOD_VOICE, v);
+    set_volume_rpc(SND_DEVICE_CURRENT, SND_METHOD_VOICE, v);
 #else
     set_volume_rpc(m7xsnddriverfd, SND_DEVICE_HANDSET, SND_METHOD_VOICE, v);
     set_volume_rpc(m7xsnddriverfd, SND_DEVICE_SPEAKER, SND_METHOD_VOICE, v);
@@ -672,6 +669,14 @@ static status_t do_route_audio_rpc(int m7xsnddriverfd, uint32_t device,
     struct msm_snd_device_config args;
     args.device = device;
     args.ear_mute = ear_mute ? SND_MUTE_MUTED : SND_MUTE_UNMUTED;
+    if((device != SND_DEVICE_CURRENT) && (!mic_mute)) {
+        //Explicitly mute the mic to release DSP resources
+        args.mic_mute = SND_MUTE_MUTED;
+        if (ioctl(m7xsnddriverfd, SND_SET_DEVICE, &args) < 0) {
+            LOGE("snd_set_device error.");
+            return -EIO;
+        }
+    }
     args.mic_mute = mic_mute ? SND_MUTE_MUTED : SND_MUTE_UNMUTED;
     if (ioctl(m7xsnddriverfd, SND_SET_DEVICE, &args) < 0) {
         LOGE("snd_set_device error.");
@@ -700,7 +705,7 @@ static status_t do_route_audio_dev_ctrl(uint32_t device,
         close(fd_voice_device);
         fd_voice_device = -1;
         // reset device volume to max, so that audio playback volume is not impacted
-        set_volume_rpc(device, SND_METHOD_VOICE, 1.0);
+        set_volume_rpc(SND_DEVICE_CURRENT, SND_METHOD_VOICE, 1.0);
         LOGE("Closed msm_voice after voice call\n");
     }
 
@@ -977,7 +982,11 @@ ssize_t AudioHardware::AudioStreamOutMSM72xx::write(const void* buffer, size_t b
         LOGV("sample_rate: %u", config.sample_rate);
 
         // fill 2 buffers before AUDIO_START
+#ifndef SURF8K 
         mStartCount = 2;
+#else
+        ioctl(mFd, AUDIO_START, 0);
+#endif
         mHardware->mStandby = false;
     }
 
@@ -994,11 +1003,13 @@ ssize_t AudioHardware::AudioStreamOutMSM72xx::write(const void* buffer, size_t b
     }
 
     // start audio after we fill 2 buffers
+#ifndef SURF8K 
     if (mStartCount) {
         if (--mStartCount == 0) {
             ioctl(mFd, AUDIO_START, 0);
         }
     }
+#endif
     return bytes;
 
 Error:

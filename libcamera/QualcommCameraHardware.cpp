@@ -108,7 +108,7 @@ static const char* wb_lighting[] = {
 			"auto",         //CAMERA_WB_AUTO = 1,  /* This list must match aeecamera.h */
 			"custom",       //CAMERA_WB_CUSTOM,
 			"incandescent", //CAMERA_WB_INCANDESCENT,
-			"florescent",   //CAMERA_WB_FLUORESCENT,
+         "fluorescent",   //CAMERA_WB_FLUORESCENT,
 			"daylight",     //CAMERA_WB_DAYLIGHT,
 			"cloudy",       //CAMERA_WB_CLOUDY_DAYLIGHT,
 			"twilight",     //CAMERA_WB_TWILIGHT,
@@ -119,7 +119,7 @@ static const char* wb_lighting[] = {
 
 static const char* color_effects[] = {
 			"minus1", // to match camera_effect_t
-			"none", //CAMERA_EFFECT_OFF = 1,  /* This list must match aeecamera.h */
+         "off", //CAMERA_EFFECT_OFF = 1,  /* This list must match aeecamera.h */
 			"b/w", //CAMERA_EFFECT_MONO,
 			"negative", //CAMERA_EFFECT_NEGATIVE,
 			"solarize", //CAMERA_EFFECT_SOLARIZE,
@@ -127,7 +127,7 @@ static const char* color_effects[] = {
 			"mosaic", //CAMERA_EFFECT_MOSAIC,
 			"resize", //CAMERA_EFFECT_RESIZE,
 			"sepia", //CAMERA_EFFECT_SEPIA,
-			"postersize", //CAMERA_EFFECT_POSTERIZE,
+         "posterize", //CAMERA_EFFECT_POSTERIZE,
 			"whiteboard", //CAMERA_EFFECT_WHITEBOARD,
 			"blackboard", //CAMERA_EFFECT_BLACKBOARD,
 			"aqua", //CAMERA_EFFECT_AQUA,
@@ -349,9 +349,8 @@ namespace android {
               "off,50hz,60hz,auto");
 
         // List supported effects:
-        p.set("effect-values",
-              "off,mono,negative,solarize,sepia,posterize,whiteboard,"\
-              "blackboard,aqua");
+        p.set("effect-values", "off,b/w,negative,solarize,pastel,mosaic,resize,sepia,posterize,whiteboard,"\
+                       "blackboard,aqua");
 
         // List supported exposure-offset:
         p.set("exposure-offset-values",
@@ -359,7 +358,7 @@ namespace android {
 
         // List of whitebalance values
         p.set("whitebalance-values",
-              "auto,incandescent,fluorescent,daylight,cloudy");
+              "auto,custom,incandescent,fluorescent,daylight,cloudy,twilight,shade");
 
     /**********INITIALIZING CAMERA DIMENSIONS********/
 
@@ -390,7 +389,7 @@ namespace android {
 
        p.setPictureSize(dimension->picture_width, dimension->picture_height );
        // Set default values
-       p.set("effect", "none");
+       p.set("effect", "off");
        p.set("whitebalance", "auto");
        p.set("antibanding", "off");
        p.set("luma-adaptation", "18");
@@ -1234,13 +1233,14 @@ status_t QualcommCameraHardware::startPreview(preview_callback cb,
 	}
 		mCameraRunning = mParameters.getCameraEnabledVal();
 		LOGV(" Camera App is Running %d %s ",mCameraRunning, (mCameraRunning ? "Yes" : "No"));
+
+      if (mCameraRunning == 1) {
+         setSensorPreviewEffect(camerafd, mParameters.getEffect());
+         setSensorWBLighting(camerafd, mParameters.getWBLighting());
 #ifndef SURF8K
-    if (mCameraRunning == 1) {
-			setSensorPreviewEffect(camerafd, mParameters.getEffect());
-			setSensorWBLighting(camerafd, mParameters.getWBLighting());
-			setAntiBanding(camerafd, mParameters.getAntiBanding());
-		}
+         setAntiBanding(camerafd, mParameters.getAntiBanding());
 #endif
+		}
         LOGV("waiting for QCS_PREVIEW_IN_PROGRESS");
 
         LOGV("startPreview X");
@@ -1460,32 +1460,41 @@ status_t QualcommCameraHardware::setParameters(
   LOGV(" Camera App is Running %d %s ",mCameraRunning, (mCameraRunning ? "Yes" : "No"));
 
 
-  if (mCameraRunning == 1) {
+    if (mCameraRunning == 1) {
 #ifndef SURF8K
-    if (mbrightness !=  mParameters.getBrightness()) {
-      LOGV(" new brightness value : %d ", mParameters.getBrightness());
-      mbrightness =  mParameters.getBrightness();
-      // also validate mbrightness here
-      setBrightness(mbrightness);
-
-    }
+        if (mbrightness !=  mParameters.getBrightness()) {
+            LOGV(" new brightness value : %d ", mParameters.getBrightness());
+            mbrightness =  mParameters.getBrightness();
+            // also validate mbrightness here
+            setBrightness(mbrightness);
+        }
 #endif
-			mZoomValueCurr = mParameters.getZoomValue();
-      if (mZoomValuePrev != mZoomValueCurr) {
-				unsigned char ZoomDirectionIn = TRUE;
-        if (mZoomValuePrev > mZoomValueCurr) {
-					ZoomDirectionIn = FALSE;
-        } else {
-					ZoomDirectionIn = TRUE;
-				}
-				LOGV(" New ZOOM value : %2.2f Direction = %s ", mZoomValueCurr, (ZoomDirectionIn ? "ZoomIn" : "ZoomOut"));
-				mZoomValuePrev = mZoomValueCurr;
-				performZoom(ZoomDirectionIn);
-			}
-		}
+        // Init Zoom parameters , first time
+        if (mZoomInitialised == FALSE)
+            initZoom();
 
-  LOGV("setParameters: X ");
-  return NO_ERROR ;
+        mZoomValueCurr = mParameters.getZoomValue();
+        if (mZoomValuePrev != mZoomValueCurr) {
+            unsigned char ZoomDirectionIn = TRUE;
+            if (mZoomValuePrev > mZoomValueCurr) {
+                ZoomDirectionIn = FALSE;
+            } else {
+                ZoomDirectionIn = TRUE;
+            }
+            LOGV(" New ZOOM value : %2.2f Direction = %s ", mZoomValueCurr, (ZoomDirectionIn ? "ZoomIn" : "ZoomOut"));
+            while (mZoomValuePrev != mZoomValueCurr)
+            {
+                LOGV("in hal zoom prev = %f curr = %f ", mZoomValuePrev, mZoomValueCurr);
+                if(ZoomDirectionIn)
+                    mZoomValuePrev += ((float)CAMERA_ZOOM_STEP/(float)MAX_ZOOM_STEPS);
+                else
+                    mZoomValuePrev -= ((float)CAMERA_ZOOM_STEP/(float)MAX_ZOOM_STEPS);
+                performZoom(ZoomDirectionIn);
+            }
+        }
+    }
+    LOGV("setParameters: X ");
+    return NO_ERROR ;
 }
 
 CameraParameters QualcommCameraHardware::getParameters() const
@@ -2453,24 +2462,36 @@ unsigned char QualcommCameraHardware::native_set_zoom(int camfd, void *pZm)
 
 }
 
+void QualcommCameraHardware::initZoom()
+{
+    LOGV("in initZoom E");
+    if (mZoomInitialised == FALSE) {
+        mZoomValuePrev = mParameters.getZoomValue();
+        LOGV("in initZoom :  mZoomValuePrev = %f ", mZoomValuePrev);
+
+        native_get_zoom(camerafd, (void *)&pZoom);
+
+        int stepsWithPrevZoom = (int) (mZoomValuePrev - 1)*2;
+        pZoom.current_value = CAMERA_DEF_ZOOM;
+        pZoom.step_value    = CAMERA_ZOOM_STEP;
+        pZoom.maximum_value = CAMERA_MAX_ZOOM;
+        pZoom.minimum_value = CAMERA_MIN_ZOOM;
+
+        if (pZoom.maximum_value != 0) {
+            mZoomInitialised = TRUE;
+            pZoom.step_value = (int) (pZoom.maximum_value/MAX_ZOOM_STEPS);
+            if( pZoom.step_value > 3 )
+                pZoom.step_value = 3;
+        }
+    if(stepsWithPrevZoom > 0)
+        pZoom.current_value = stepsWithPrevZoom * pZoom.step_value;
+    }
+    LOGV("in initZoom X");
+}
+
 
 void QualcommCameraHardware::performZoom(unsigned char ZoomDir)
 {
-  if (mZoomInitialised == FALSE) {
-    native_get_zoom(camerafd, (void *)&pZoom);
-    /*
-    pZoom.current_value = CAMERA_DEF_ZOOM;
-    pZoom.step_value    = CAMERA_ZOOM_STEP;
-    pZoom.maximum_value = CAMERA_MAX_ZOOM;
-    pZoom.minimum_value = CAMERA_MIN_ZOOM;
-    */
-    if (pZoom.maximum_value != 0) {
-      mZoomInitialised = TRUE;
-      pZoom.step_value = (int) (pZoom.maximum_value/MAX_ZOOM_STEPS);
-      if( pZoom.step_value > 3 )
-        pZoom.step_value = 3;
-    }
-  }
   if (ZoomDir) {
     LOGV(" performZoom :: Got Zoom value of %ld %ld %ld Zoom In", pZoom.current_value,
          pZoom.step_value, pZoom.maximum_value);

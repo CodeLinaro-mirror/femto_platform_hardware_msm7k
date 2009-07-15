@@ -192,11 +192,7 @@ private:
                                 int channelCount,
                                 uint32_t sampleRate,
                                 int audiosourcetype);
-    #ifdef SURF8K
-	virtual size_t      bufferSize() const { return 80; }
-    #else
         virtual size_t      bufferSize() const { return mInputBufferSize; }
-    #endif
         virtual int         channelCount() const { return 1; }
         virtual int         format() const { return mStreamFormat; }
         virtual uint32_t    sampleRate() { return 8000; }
