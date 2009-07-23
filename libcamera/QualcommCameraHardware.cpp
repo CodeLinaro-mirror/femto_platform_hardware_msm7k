@@ -1463,6 +1463,7 @@ unsigned char QualcommCameraHardware::native_jpeg_encode (
             stopPreviewInternal();
      
         if (!initRaw(jpeg_cb!=NULL)) {
+            mCameraState = QCS_IDLE;
             LOGE("initRaw failed.  Not taking picture.");
             return UNKNOWN_ERROR;
         }
