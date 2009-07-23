@@ -247,7 +247,6 @@ namespace android {
 
 	  /* to make it page size aligned */
 	  size = (size + 4095) & (~4095);
-     size=clp2(size);
 	  LOGV("do_mmap: pmem mmap size:%ld\n",size);
 
 	  ret = mmap(NULL,
@@ -271,7 +270,6 @@ namespace android {
 	  int rc;
 
 	  size = (size + 4095) & (~4095);
-     size = clp2(size);
 	  LOGV("munmapped size = %d, virt_addr = 0x%x\n",
 			   size, (uint32_t)addr);
 
@@ -940,7 +938,7 @@ bool QualcommCameraHardware::initPreview()
     if(native_set_dimension(camerafd, dimension) == TRUE) {
       LOGI("hal display_width = %d height = %d\n",
            (int)dimension->display_width, (int)dimension->display_height);
-    frame_size= (clp2(dimension->display_width * dimension->display_height *3/2));
+    frame_size= (dimension->display_width * dimension->display_height *3/2);
     unsigned char activeBuffer;
 
     for (cnt = 0; cnt < PREVIEW_FRAMES_NUM; cnt++) {
@@ -2609,8 +2607,7 @@ QualcommCameraHardware::PmemPool::PmemPool(const char *pmem_pool,
   ptypeflag = flag;
 
   // Make a new mmap'ed heap that can be shared across processes.
-
-  mAlignedSize = clp2(buffer_size * num_buffers);
+    mAlignedSize = (buffer_size * num_buffers);
 
   sp<MemoryHeapBase> masterHeap = 
     new MemoryHeapBase(pmem_pool, mAlignedSize, 0);
@@ -2658,7 +2655,6 @@ QualcommCameraHardware::PmemPool::PmemPool(const char *pmem_pool,
 
   ptypeflag = 0;
 
-  buffer_size = clp2(buffer_size);
   for (int i = 0; i < num_buffers; i++) {
     masterHeap = new MemoryHeapBase(pmem_pool, buffer_size, 0);
     pmemHeap = new MemoryHeapPmem(masterHeap, 0);
