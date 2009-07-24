@@ -81,7 +81,7 @@ static int fd_voice_device = -1;
 
 AudioHardware::AudioHardware() :
     mInit(false), mStandby(false), mOutputStandby(true),
-    mMicMute(true), mBluetoothNrec(true), mBluetoothId(0), mOutput(0),
+    mMicMute(false), mBluetoothNrec(true), mBluetoothId(0), mOutput(0),
     mInput(0), mSndEndpoints(NULL)
 {
     if (get_audpp_filter() == 0)
@@ -1258,7 +1258,6 @@ AudioHardware::AudioStreamInMSM72xx::~AudioStreamInMSM72xx()
 {
     LOGV("AudioHardware::closeRecord");
     if (mFd < 0) return;
-    mHardware->checkMicMute();
     ::close(mFd);
     mRecordEnabled = false;
     mHardware->closeInputStream(this);
