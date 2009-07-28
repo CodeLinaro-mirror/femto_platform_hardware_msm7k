@@ -36,27 +36,10 @@ namespace android {
 // ----------------------------------------------------------------------------
 // Kernel driver interface
 //
-
-#define AUDIO_IOCTL_MAGIC 'a'
-
-#define AUDIO_START        _IOW(AUDIO_IOCTL_MAGIC, 0, unsigned)
-#define AUDIO_STOP         _IOW(AUDIO_IOCTL_MAGIC, 1, unsigned)
-#define AUDIO_FLUSH        _IOW(AUDIO_IOCTL_MAGIC, 2, unsigned)
-#define AUDIO_GET_CONFIG   _IOR(AUDIO_IOCTL_MAGIC, 3, unsigned)
-#define AUDIO_SET_CONFIG   _IOW(AUDIO_IOCTL_MAGIC, 4, unsigned)
-#define AUDIO_GET_STATS    _IOR(AUDIO_IOCTL_MAGIC, 5, unsigned)
-#define AUDIO_ENABLE_AUDPP _IOW(AUDIO_IOCTL_MAGIC, 6, unsigned)
-#define AUDIO_SET_ADRC     _IOW(AUDIO_IOCTL_MAGIC, 7, unsigned)
-#define AUDIO_SET_EQ       _IOW(AUDIO_IOCTL_MAGIC, 8, unsigned)
-#define AUDIO_SET_RX_IIR   _IOW(AUDIO_IOCTL_MAGIC, 9, unsigned)
-
 #define EQ_MAX_BAND_NUM	12
 
-#define ADRC_ENABLE  0x0001
 #define ADRC_DISABLE 0x0000
-#define EQ_ENABLE    0x0002
 #define EQ_DISABLE   0x0000
-#define IIR_ENABLE   0x0004
 #define IIR_DISABLE  0x0000
 
 struct eq_filter_type {
@@ -74,20 +57,6 @@ struct eqalizer {
 struct rx_iir_filter {
     uint16_t num_bands;
     uint16_t iir_params[48];
-};
-
-struct msm_audio_config {
-    uint32_t buffer_size;
-    uint32_t buffer_count;
-    uint32_t channel_count;
-    uint32_t sample_rate;
-    uint32_t codec_type;
-    uint32_t unused[3];
-};
-
-struct msm_audio_stats {
-    uint32_t out_bytes;
-    uint32_t unused[3];
 };
 
 #define CODEC_TYPE_PCM 0

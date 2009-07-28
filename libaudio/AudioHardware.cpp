@@ -969,7 +969,7 @@ ssize_t AudioHardware::AudioStreamOutMSM72xx::write(const void* buffer, size_t b
         config.sample_rate = sampleRate();
         config.buffer_size = bufferSize();
         config.buffer_count = 2;
-        config.codec_type = CODEC_TYPE_PCM;
+        config.type = CODEC_TYPE_PCM;
         status = ioctl(mFd, AUDIO_SET_CONFIG, &config);
         if (status < 0) {
             LOGE("Cannot set config");
@@ -1108,7 +1108,7 @@ status_t AudioHardware::AudioStreamInMSM72xx::set(
     config.sample_rate = sampleRate;
     config.buffer_size = bufferSize();
     config.buffer_count = 2;
-    config.codec_type = CODEC_TYPE_PCM;
+    config.type = CODEC_TYPE_PCM;
     status = ioctl(mFd, AUDIO_SET_CONFIG, &config);
     if (status < 0) {
         LOGE("Cannot set config");
