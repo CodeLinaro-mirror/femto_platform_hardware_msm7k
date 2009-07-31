@@ -64,8 +64,8 @@ public:
     
 
     unsigned char native_set_dimension (int camfd, void *pDim);
-	void reg_unreg_buf(int camfd,int width,int height,int pmempreviewfd,unsigned char *prev_buf,enum msm_pmem_t type,unsigned char unregister,unsigned char active);
-    unsigned char native_register_preview_bufs(int camfd, void *pDim, struct msm_frame_t *frame,unsigned char active);
+	void reg_unreg_buf(int camfd,int width,int height,int pmempreviewfd,unsigned char *prev_buf,int pmem_type,unsigned char unregister,unsigned char active);
+    unsigned char native_register_preview_bufs(int camfd, void *pDim, struct msm_frame *frame,unsigned char active);
 	unsigned char native_unregister_preview_bufs(int camfd,void *pDim, int pmempreviewfd, unsigned char *prev_buf);
     
 	unsigned char native_start_preview(int camfd);
@@ -73,7 +73,7 @@ public:
 
 	unsigned char native_register_snapshot_bufs(int camfd, void *pDim, int pmemthumbnailfd, int pmemsnapshotfd, unsigned char *thumbnail_buf, unsigned char *main_img_buf);
     unsigned char native_unregister_snapshot_bufs(int camfd,void *pDim,int pmemThumbnailfd, int pmemSnapshotfd, unsigned char *thumbnail_buf, unsigned char *main_img_buf);
-    unsigned char native_get_picture(int camfd, struct crop_info_t *cropInfo);
+    unsigned char native_get_picture(int camfd, struct crop_info *cropInfo);
 	unsigned char native_start_snapshot(int camfd);
     unsigned char native_stop_snapshot(int camfd);
     unsigned char native_jpeg_encode (void *pDim,  int pmemThumbnailfd,   int pmemSnapshotfd,   unsigned char *thumbnail_buf,   unsigned char *main_img_buf, void *pCrop);
@@ -83,7 +83,7 @@ public:
 	unsigned char native_get_zoom(int camfd, void *pZm);
 
     unsigned char receiveRawPicture(void);
-    void receivePreviewFrame(struct msm_frame_t *frame);
+    void receivePreviewFrame(struct msm_frame *frame);
     void receiveJpegPicture(void);
     void receiveJpegPictureFragment(
         uint8_t * buff_ptr , uint32_t buff_size);
@@ -275,8 +275,7 @@ private:
 	bool 				mPreviewstatus;	
 
 #if DLOPEN_LIBMMCAMERA == 1
-    void *libmmcamera;
-    void *libmmcamera_target;
+    void *libqcamera;
 #endif
 };
 
