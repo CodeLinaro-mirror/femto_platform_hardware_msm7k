@@ -17,7 +17,7 @@
 
 #include <math.h>
 
-// #define LOG_NDEBUG 0
+//#define LOG_NDEBUG 0
 #define LOG_TAG "AudioHardwareMSMQSD"
 #include <utils/Log.h>
 #include <utils/String8.h>
@@ -31,13 +31,16 @@
 #include <fcntl.h>
 
 // hardware specific functions
+#include <media/AudioRecord.h>
 
 #include "AudioHardware.h"
-
 #define LOG_SND_RPC 0  // Set to 1 to log sound RPC's
 
 namespace android {
 
+const uint32_t AudioHardware::inputSamplingRates[] = {
+        8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000
+};
 /* When this macro is non-zero, we initialize playback and recording
  * only once--when we construct the AudioHardwareMSM72xx class--and 
  * deinitialize them in this class' destructor.  When the macro is 
@@ -80,12 +83,13 @@ static int fd_voice_device = -1;
 // ----------------------------------------------------------------------------
 
 AudioHardware::AudioHardware() :
-    mInit(false), mStandby(false), mOutputStandby(true),
-    mMicMute(false), mBluetoothNrec(true), mBluetoothId(0), mOutput(0),
-    mInput(0), mSndEndpoints(NULL)
-{
-    if (get_audpp_filter() == 0)
-        audpp_filter_inited = true;
+    mInit(false), mMicMute(true), mBluetoothNrec(true), mBluetoothId(0),
+    mOutput(0), mInput(0), mSndEndpoints(NULL)
+  {
+
+   if (get_audpp_filter() == 0) {
+	   audpp_filter_inited = true;
+   }
 
 #if INIT_AUDIO_ONCE
     if (msm72xx_init_record()) {
@@ -163,13 +167,21 @@ AudioStreamOut* AudioHardware::openOutputStream(
     Mutex::Autolock lock(mLock);
 
     // only one output stream allowed
-    if (mOutput) return 0;
-
+    if (mOutput) {
+        if (status) {
+            *status = INVALID_OPERATION;
+        }
+        return 0;
+    }
+    
     // create new output stream
     AudioStreamOutMSM72xx* out = new AudioStreamOutMSM72xx();
-    if (out->set(this, format, channelCount, sampleRate) == NO_ERROR) {
+    status_t lStatus = out->set(this, format, channelCount, sampleRate);
+    if (status) {
+        *status = lStatus;
+    }
+    if (lStatus == NO_ERROR) {
         mOutput = out;
-        standby_nosync();
     } else {
         delete out;
     }
@@ -187,21 +199,35 @@ void AudioHardware::closeOutputStream(AudioStreamOutMSM72xx* out) {
 }
 
 AudioStreamIn* AudioHardware::openInputStream(
-        int format, int channelCount, uint32_t sampleRate, status_t *status,  AudioSystem::audio_in_acoustics acoustics, 
-        int audiosourcetype)
+        int inputSource, int format, int channelCount, uint32_t sampleRate,
+        status_t *status, AudioSystem::audio_in_acoustics acoustic_flags)
 {
-    Mutex::Autolock lock(mLock);
-
+    mLock.lock();
     // input stream already open?
-    if (mInput) return 0;
+    if (mInput) {
+        if (status) {
+            *status = INVALID_OPERATION;
+        }
+        mLock.unlock();
+        return 0;
+    }
+
+    LOGE("The Input Source received is %d", inputSource);
 
     AudioStreamInMSM72xx* in = new AudioStreamInMSM72xx();
-    if (in->set(this, format, channelCount, sampleRate, audiosourcetype) != NO_ERROR) {
+    status_t lStatus = in->set(this, inputSource, format, channelCount, sampleRate, acoustic_flags);
+    if (status) {
+        *status = lStatus;
+    }
+    if (lStatus != NO_ERROR) {
+        mLock.unlock();
         delete in;
         return 0;
     }
 
     mInput = in;
+    mLock.unlock();
+
     return mInput;
 }
 
@@ -215,30 +241,13 @@ void AudioHardware::closeInputStream(AudioStreamInMSM72xx* in) {
     }
 }
 
-// always call this with mutex held
-status_t AudioHardware::standby_nosync()
+bool AudioHardware::checkOutputStandby()
 {
-    if (mStandby == false) {
-        LOGE("Going to standby");
-        mStandby = true;
-        return mOutput->standby();
-    }
-    return NO_ERROR;
-}
+    if (mOutput)
+        if (!mOutput->checkStandby())
+            return false;
 
-// always call with mutex held
-status_t AudioHardware::checkStandby()
-{
-    // don't go into standby if audio is active
-    if (!mOutputStandby) return NO_ERROR;
-    return standby_nosync();
-}
-
-status_t AudioHardware::standby()
-{
-    Mutex::Autolock lock(mLock);
-    mOutputStandby = true;
-    return checkStandby();
+    return true;
 }
 
 status_t AudioHardware::setMicMute(bool state)
@@ -267,11 +276,41 @@ status_t AudioHardware::setParameter(const char *key, const char *value)
 {
     LOGV("%s key = %s value = %s\n", __FUNCTION__, key, value);
 
-    if (key == NULL || value == NULL) {
+ if (key == NULL || value == NULL) {
         LOGE("%s called with null argument, ignoring (key = %s, value = %s",
              __FUNCTION__, key, value);
         return BAD_VALUE;
     }
+
+    const char BT_NREC_KEY[] = "bt_headset_nrec";
+    const char BT_NAME_KEY[] = "bt_headset_name";
+    const char BT_NREC_VALUE_ON[] = "on";
+
+    if (!strncmp(key, BT_NREC_KEY, sizeof(BT_NREC_KEY))) {
+        if (!strncmp(value, BT_NREC_VALUE_ON, sizeof(BT_NREC_VALUE_ON))) {
+            mBluetoothNrec = true;
+        } else {
+            mBluetoothNrec = false;
+            LOGI("Turning noise reduction and echo cancellation off for BT "
+                 "headset");
+        }
+        doRouting();
+    } else if (!strncmp(key, BT_NAME_KEY, sizeof(BT_NAME_KEY))) {
+        mBluetoothId = 0;
+        for (int i = 0; i < mNumSndEndpoints; i++) {
+            if (!strcasecmp(value, mSndEndpoints[i].name)) {
+                mBluetoothId = mSndEndpoints[i].id;
+                LOGI("Using custom acoustic parameters for %s", value);
+                break;
+            }
+        }
+        if (mBluetoothId == 0) {
+            LOGI("Using default acoustic parameters "
+                 "(%s not in acoustic database)", value);
+            doRouting();
+        }
+    }
+
     return NO_ERROR;
 }
 
@@ -552,10 +591,41 @@ static int msm72xx_enable_audpp(uint16_t enable_mask)
     return 0;
 }
 
+static unsigned calculate_audpre_table_index(unsigned index)
+{
+    switch (index) {
+        case 48000:    return SAMP_RATE_INDX_48000;
+        case 44100:    return SAMP_RATE_INDX_44100;
+        case 32000:    return SAMP_RATE_INDX_32000;
+        case 24000:    return SAMP_RATE_INDX_24000;
+        case 22050:    return SAMP_RATE_INDX_22050;
+        case 16000:    return SAMP_RATE_INDX_16000;
+        case 12000:    return SAMP_RATE_INDX_12000;
+        case 11025:    return SAMP_RATE_INDX_11025;
+        case 8000:    return SAMP_RATE_INDX_8000;
+        default:     return -1;
+    }
+}
+
+size_t AudioHardware::getInputBufferSize(uint32_t sampleRate, int format, int channelCount)
+{
+    if (checkInputSampleRate(sampleRate) != NO_ERROR) {
+        LOGW("getInputBufferSize bad sampling rate: %d", sampleRate);
+        return 0;
+    }
+
+    if (channelCount < 1 || channelCount > 2) {
+        LOGW("getInputBufferSize bad channel count: %d", channelCount);
+        return 0;
+    }
+
+    return 2048*channelCount;
+}
+
 #ifdef SURF8K
 static status_t set_volume_rpc(uint32_t device,
                                uint32_t method,
-                               float v)
+                               uint32_t v)
 {
     int fd;
     int volume = 0;
@@ -570,9 +640,8 @@ static status_t set_volume_rpc(uint32_t device,
         return -1;
     }
 
-    volume = lrint(v*100);  // percentage
-    LOGE("Setting device volume to %d \n", volume);
-    if (ioctl(fd, AUDIO_SET_VOLUME, &volume)) {
+    LOGE("Setting device volume to %d \n", v);
+    if (ioctl(fd, AUDIO_SET_VOLUME, &v)) {
         LOGE("Cannot set volume on current device\n");
         close(fd);
         return -1;
@@ -585,15 +654,13 @@ static status_t set_volume_rpc(uint32_t device,
 #ifndef SURF8K
 static status_t set_volume_rpc(int m7xsnddriverfd, uint32_t device,
                                uint32_t method,
-                               float v)
+                               uint32_t v)
 {
-    int volume = 0;
-
-    volume = lrint(v * 5.0);
-    LOGE("Setting in-call volume to %d (available range is 0 to 5)\n", volume);
+    
+    LOGE("Setting in-call volume to %d (available range is 0 to 5)\n", v);
 
 #if LOG_SND_RPC
-    LOGE("rpc_snd_set_volume(%d, %d, %d)\n", device, method, volume);
+    LOGE("rpc_snd_set_volume(%d, %d, %d)\n", device, method, v);
 #endif
 
     if (device == -1UL) return NO_ERROR;
@@ -605,7 +672,7 @@ static status_t set_volume_rpc(int m7xsnddriverfd, uint32_t device,
     struct msm_snd_volume_config args;
     args.device = device;
     args.method = method;
-    args.volume = volume;
+    args.volume = v;
 
     if (ioctl(m7xsnddriverfd, SND_SET_VOLUME, &args) < 0) {
         LOGE("snd_set_volume error.");
@@ -625,10 +692,14 @@ status_t AudioHardware::setVoiceVolume(float v)
         v = 1.0;
     }
 
+    int vol = lrint(v * 5.0);
+    LOGD("setVoiceVolume(%f)\n", v);
+    LOGI("Setting in-call volume to %d (available range is 0 to 5)\n", vol);
+
 #ifdef SURF8K
-    set_volume_rpc(SND_DEVICE_CURRENT, SND_METHOD_VOICE, v);
+    set_volume_rpc(SND_DEVICE_CURRENT, SND_METHOD_VOICE, vol);
 #else
-    set_volume_rpc(m7xsnddriverfd, SND_DEVICE_CURRENT, SND_METHOD_VOICE, v);
+    set_volume_rpc(m7xsnddriverfd, SND_DEVICE_CURRENT, SND_METHOD_VOICE, vol);
 #endif
     return NO_ERROR;
 }
@@ -636,14 +707,17 @@ status_t AudioHardware::setVoiceVolume(float v)
 status_t AudioHardware::setMasterVolume(float v)
 {
     Mutex::Autolock lock(mLock);
-    LOGE("Set master volume to %f.\n", v);
+
+    int vol = ceil(v * 5.0);
+    LOGE("Set master volume to %d.\n", vol);
+
 #ifdef SURF8K
-    set_volume_rpc(SND_DEVICE_CURRENT, SND_METHOD_VOICE, v);
+    set_volume_rpc(SND_DEVICE_CURRENT, SND_METHOD_VOICE, vol);
 #else
-    set_volume_rpc(m7xsnddriverfd, SND_DEVICE_HANDSET, SND_METHOD_VOICE, v);
-    set_volume_rpc(m7xsnddriverfd, SND_DEVICE_SPEAKER, SND_METHOD_VOICE, v);
-    set_volume_rpc(m7xsnddriverfd, SND_DEVICE_BT,      SND_METHOD_VOICE, v);
-    set_volume_rpc(m7xsnddriverfd, SND_DEVICE_HEADSET, SND_METHOD_VOICE, v);
+    set_volume_rpc(m7xsnddriverfd, SND_DEVICE_HANDSET, SND_METHOD_VOICE, vol);
+    set_volume_rpc(m7xsnddriverfd, SND_DEVICE_SPEAKER, SND_METHOD_VOICE, vol);
+    set_volume_rpc(m7xsnddriverfd, SND_DEVICE_BT,      SND_METHOD_VOICE, vol);
+    set_volume_rpc(m7xsnddriverfd, SND_DEVICE_HEADSET, SND_METHOD_VOICE, vol);
 #endif
     // We return an error code here to let the audioflinger do in-software
     // volume on top of the maximum volume that we set through the SND API.
@@ -821,7 +895,7 @@ status_t AudioHardware::doRouting()
     if (routes & AudioSystem::ROUTE_BLUETOOTH_SCO) {
         LOGE("Routing audio to Bluetooth PCM\n");
         ret = doAudioRouteOrMute(SND_DEVICE_BT);
-        msm72xx_enable_audpp(ADRC_DISABLE | EQ_DISABLE | IIR_DISABLE);
+        msm72xx_enable_audpp(ADRC_DISABLE | EQ_DISABLE | RX_IIR_DISABLE);
     } else if ((routes & AudioSystem::ROUTE_HEADSET) &&
                (routes & AudioSystem::ROUTE_SPEAKER)) {
         LOGE("Routing audio to Wired Headset and Speaker\n");
@@ -830,11 +904,11 @@ status_t AudioHardware::doRouting()
     } else if (routes & AudioSystem::ROUTE_HEADSET) {
         LOGE("Routing audio to Wired Headset\n");
         ret = doAudioRouteOrMute(SND_DEVICE_HEADSET);
-        msm72xx_enable_audpp(ADRC_DISABLE | EQ_DISABLE | IIR_DISABLE);
+        msm72xx_enable_audpp(ADRC_DISABLE | EQ_DISABLE | RX_IIR_DISABLE);
     } else if (routes & AudioSystem::ROUTE_EARPIECE) {
         LOGE("Routing audio to Handset\n");
         ret = doAudioRouteOrMute(SND_DEVICE_HANDSET);
-        msm72xx_enable_audpp(ADRC_DISABLE | EQ_DISABLE | IIR_DISABLE);
+        msm72xx_enable_audpp(ADRC_DISABLE | EQ_DISABLE | RX_IIR_DISABLE);
     } else if (routes & AudioSystem::ROUTE_SPEAKER) {
         LOGE("Routing audio to Speakerphone\n");
         ret = doAudioRouteOrMute(SND_DEVICE_SPEAKER);
@@ -850,9 +924,6 @@ status_t AudioHardware::doRouting()
     } else {
         LOGI("Cannot route audio to unknown device\n");
     }
-
-    // check for standby
-    checkStandby();
 
     return ret;
 }
@@ -875,10 +946,6 @@ status_t AudioHardware::dumpInternals(int fd, const Vector<String16>& args)
     result.append("AudioHardware::dumpInternals\n");
     snprintf(buffer, SIZE, "\tmInit: %s\n", mInit? "true": "false");
     result.append(buffer);
-    snprintf(buffer, SIZE, "\tmStandby: %s\n", mStandby? "true": "false");
-    result.append(buffer);
-    snprintf(buffer, SIZE, "\tmOutputStandby: %s\n", mOutputStandby? "true": "false");
-    result.append(buffer);
     snprintf(buffer, SIZE, "\tmMicMute: %s\n", mMicMute? "true": "false");
     result.append(buffer);
     snprintf(buffer, SIZE, "\tmBluetoothNrec: %s\n", mBluetoothNrec? "true": "false");
@@ -899,6 +966,16 @@ status_t AudioHardware::dump(int fd, const Vector<String16>& args)
         mOutput->dump(fd, args);
     }
     return NO_ERROR;
+}
+
+status_t AudioHardware::checkInputSampleRate(uint32_t sampleRate)
+{
+    for (uint32_t i = 0; i < sizeof(inputSamplingRates)/sizeof(uint32_t); i++) {
+        if (sampleRate == inputSamplingRates[i]) {
+            return NO_ERROR;
+        } 
+    }
+    return BAD_VALUE;
 }
 
 // ----------------------------------------------------------------------------
@@ -929,9 +1006,7 @@ status_t AudioHardware::AudioStreamOutMSM72xx::set(
 
 AudioHardware::AudioStreamOutMSM72xx::~AudioStreamOutMSM72xx()
 {
-    if (!mHardware->mStandby) {
         if (mFd > 0) close(mFd);
-    }
     mHardware->closeOutputStream(this);
 }
 
@@ -942,8 +1017,7 @@ ssize_t AudioHardware::AudioStreamOutMSM72xx::write(const void* buffer, size_t b
     size_t count = bytes;
     const uint8_t* p = static_cast<const uint8_t*>(buffer);
 
-    mHardware->mOutputStandby = false;
-    if (mHardware->mStandby) {
+    if (mStandby) {
 
         // open driver
         LOGV("open driver");
@@ -983,11 +1057,11 @@ ssize_t AudioHardware::AudioStreamOutMSM72xx::write(const void* buffer, size_t b
 
         // fill 2 buffers before AUDIO_START
 #ifndef SURF8K 
-        mStartCount = 2;
+        mStartCount = AUDIO_HW_NUM_OUT_BUF;
 #else
         ioctl(mFd, AUDIO_START, 0);
 #endif
-        mHardware->mStandby = false;
+        mStandby = false;
     }
 
     while (count) {
@@ -1018,7 +1092,7 @@ Error:
         mFd = -1;
     }
     // Simulate audio output timing in case of error
-    usleep(bytes * 1000000 / sizeof(int16_t) / channelCount() / sampleRate());
+    usleep(bytes * 1000000 / frameSize() / sampleRate());
 
     return status;
 }
@@ -1026,13 +1100,15 @@ Error:
 status_t AudioHardware::AudioStreamOutMSM72xx::standby()
 {
     status_t status = NO_ERROR;
-    if (mFd > 0) {
+    if (!mStandby && mFd > 0) {
         ::close(mFd);
         mFd = -1;
     }
-    mHardware->mStandby = true;
+    mStandby = true;
     return status;
 }
+
+
 
 status_t AudioHardware::AudioStreamOutMSM72xx::dump(int fd, const Vector<String16>& args)
 {
@@ -1060,18 +1136,26 @@ status_t AudioHardware::AudioStreamOutMSM72xx::dump(int fd, const Vector<String1
     return NO_ERROR;
 }
 
+bool AudioHardware::AudioStreamOutMSM72xx::checkStandby()
+{
+    return mStandby;
+}
+
 // ----------------------------------------------------------------------------
 
 AudioHardware::AudioStreamInMSM72xx::AudioStreamInMSM72xx() :
-    mHardware(0), mFd(-1), mRecordEnabled(false), mRetryCount(0)
+    mHardware(0), mFd(-1), mState(AUDIO_INPUT_CLOSED), mRetryCount(0),
+    mFormat(AUDIO_HW_IN_FORMAT), mChannelCount(AUDIO_HW_IN_CHANNELS), 
+    mSampleRate(AUDIO_HW_IN_SAMPLERATE), mInputSource(-1), mBufferSize(AUDIO_HW_IN_BUFFERSIZE),
+    mAcoustics((AudioSystem::audio_in_acoustics)0)
 {
 }
 
 status_t AudioHardware::AudioStreamInMSM72xx::set(
-        AudioHardware* hw, int format, int channelCount, uint32_t sampleRate, int audiosourcetype)
+        AudioHardware* hw, int inputSource, int format, int channelCount, uint32_t sampleRate, AudioSystem::audio_in_acoustics acoustic_flags)
 {
-    LOGV("AudioStreamInMSM72xx::set(%d, %d, %u, %d)", format, channelCount, sampleRate, audiosourcetype);
-    if (mFd >= 0) {
+    LOGV("AudioStreamInMSM72xx::set(%d, %d, %u)", format, channelCount, sampleRate);
+    if (mFd >= 0) { 
         LOGE("Audio record already open");
         return -EPERM;
     }
@@ -1082,9 +1166,10 @@ status_t AudioHardware::AudioStreamInMSM72xx::set(
 
     status_t status = 0;
 
-    mStreamFormat = format;
+    mFormat = format;
+	  mInputSource = inputSource;
 
-    if (mStreamFormat == AudioSystem::PCM_16_BIT) {
+    if (mFormat == AudioSystem::PCM_16_BIT) {
     // open audio input device
       status = ::open(PCM_IN_DEVICE, O_RDWR);
     if (status < 0) {
@@ -1103,7 +1188,6 @@ status_t AudioHardware::AudioStreamInMSM72xx::set(
     }
 
     LOGV("set config");
-      mInputBufferSize = config.buffer_size;
     config.channel_count = channelCount;
     config.sample_rate = sampleRate;
     config.buffer_size = bufferSize();
@@ -1121,16 +1205,20 @@ status_t AudioHardware::AudioStreamInMSM72xx::set(
         LOGE("Cannot read config");
         goto Error;
     }
-    LOGV("buffer_size: %u", config.buffer_size);
-    LOGV("buffer_count: %u", config.buffer_count);
-    LOGV("channel_count: %u", config.channel_count);
-    LOGV("sample_rate: %u", config.sample_rate);
+      LOGV("buffer_size: %u", config.buffer_size);
+      LOGV("buffer_count: %u", config.buffer_count);
+      LOGV("channel_count: %u", config.channel_count);
+      LOGV("sample_rate: %u", config.sample_rate);
+
+      mChannelCount = config.channel_count;
+      mSampleRate = config.sample_rate;
+      mBufferSize = config.buffer_size;
     }
-    else if ( (mStreamFormat == AudioSystem::FORMAT_AMR_IETF) ||
-              (mStreamFormat == AudioSystem::FORMAT_EVRC) ||
-              (mStreamFormat == AudioSystem::FORMAT_QCELP))
+    else if ( (mFormat == AudioSystem::FORMAT_AMR_IETF) ||
+              (mFormat == AudioSystem::FORMAT_EVRC) ||
+              (mFormat == AudioSystem::FORMAT_QCELP))
     {
-      LOGE("The voicememo driver that is configured for codec %d", mStreamFormat);
+      LOGE("The voicememo driver that is configured for codec %d", mFormat);
 
 #ifndef SURF8K
       // open vocie memo input device
@@ -1153,25 +1241,28 @@ status_t AudioHardware::AudioStreamInMSM72xx::set(
         goto  Error;
       }
 
-      mInputBufferSize = 2048; //config.buffer_size;
-
       LOGE("The Config buffer size is %d", config.buffer_size);
       LOGE("The Config buffer count is %d", config.buffer_count);
       LOGE("The Config Channel count is %d", config.channel_count);
       LOGE("The Config Sample rate is %d", config.sample_rate);
 
+      mChannelCount = config.channel_count;
+      mSampleRate = config.sample_rate;
+      mBufferSize = 2048;
+
       // setting the values that we want
-      switch(audiosourcetype)
+      switch(mInputSource)
       {
-        case AudioSystem::MIC_INPUT:
+        case AudioRecord::MIC_INPUT:
+        case AudioRecord::VOICE_UPLINK_INPUT:
           gcfg.rec_type = RPC_VOC_REC_REVERSE; // (RPC_VOC_REC_REVERSE only)
           break;
 
-        case AudioSystem::VOICE_Rx:
+        case AudioRecord::VOICE_DOWNLINK_INPUT:
           gcfg.rec_type = RPC_VOC_REC_FORWARD; // (RPC_VOC_REC_FORWARD only)
           break;
 
-        case AudioSystem::VOICE_Tx_Rx:
+        case AudioRecord::VOICE_CALL_INPUT:
           gcfg.rec_type = RPC_VOC_REC_BOTH; // (RPC_VOC_REC_BOTH)
           break;
 
@@ -1182,7 +1273,7 @@ status_t AudioHardware::AudioStreamInMSM72xx::set(
       gcfg.rec_interval_ms = 0; // AV sync
       gcfg.auto_stop_ms = 0;
 
-      switch (mStreamFormat)
+      switch (mFormat)
       {
         case AudioSystem::FORMAT_AMR_IETF:
         {
@@ -1243,7 +1334,7 @@ status_t AudioHardware::AudioStreamInMSM72xx::set(
     }
 
     mHardware = hw;
-    mRecordEnabled = false;
+    mState = AUDIO_INPUT_OPENED;
     return NO_ERROR;
 
 Error:
@@ -1257,29 +1348,36 @@ Error:
 AudioHardware::AudioStreamInMSM72xx::~AudioStreamInMSM72xx()
 {
     LOGV("AudioHardware::closeRecord");
-    if (mFd < 0) return;
-    ::close(mFd);
-    mRecordEnabled = false;
-    mHardware->closeInputStream(this);
+    if (mHardware) {
+        standby();
+        mHardware->closeInputStream(this);
+    }
 }
 
 ssize_t AudioHardware::AudioStreamInMSM72xx::read( void* buffer, ssize_t bytes)
 {
     LOGV("AudioStreamInMSM72xx::read(%p, %u)", buffer, bytes);
-    if (mFd < 0) return NO_INIT;
+    if (!mHardware) return -1;
 
     size_t count = bytes;
     uint8_t* p = static_cast<uint8_t*>(buffer);
 
-    if (!mRecordEnabled) {
+    if (mState < AUDIO_INPUT_OPENED) {
+        Mutex::Autolock lock(mHardware->mLock);
+        if (set(mHardware, mInputSource, mFormat, mChannelCount, mSampleRate, mAcoustics) != NO_ERROR) {
+            return -1;
+        }
+    }
+
+    if (mState < AUDIO_INPUT_STARTED) {
         if (ioctl(mFd, AUDIO_START, 0)) {
             LOGE("Error starting record");
             return -1;
         }
-        mRecordEnabled = 1;
+        mState = AUDIO_INPUT_STARTED;
     }
 
-    if (mStreamFormat == AudioSystem::FORMAT_AMR_IETF)
+    if (mFormat == AudioSystem::FORMAT_AMR_IETF)
     {
       if (bytes < 320) // This is the minimum buffer size that needs to be passed to kernel driver.
       {
@@ -1287,7 +1385,7 @@ ssize_t AudioHardware::AudioStreamInMSM72xx::read( void* buffer, ssize_t bytes)
         return -1;
       }
     }
-    else if (mStreamFormat == AudioSystem::FORMAT_EVRC)
+    else if (mFormat == AudioSystem::FORMAT_EVRC)
     {
       if (bytes < 230)
       {
@@ -1295,7 +1393,7 @@ ssize_t AudioHardware::AudioStreamInMSM72xx::read( void* buffer, ssize_t bytes)
         return -1;
       }
     }
-    else if (mStreamFormat == AudioSystem::FORMAT_QCELP)
+    else if (mFormat == AudioSystem::FORMAT_QCELP)
     {
       if (bytes < 350)
       {
@@ -1317,17 +1415,17 @@ ssize_t AudioHardware::AudioStreamInMSM72xx::read( void* buffer, ssize_t bytes)
           LOGV("Total Number of Bytes read = %d", bytes);
 
           // Ensure that the minimum buffer that can be sent is checked for 320 bytes
-          if ((mStreamFormat == AudioSystem::FORMAT_AMR_IETF) && (count < 320))
+          if ((mFormat == AudioSystem::FORMAT_AMR_IETF) && (count < 320))
           {
             LOGI("The buffer passed to driver for read %d, is less than the min 320 bytes, breaking loop", count);
             break;
           }
-          else if ((mStreamFormat == AudioSystem::FORMAT_EVRC) && (count < 230))
+          else if ((mFormat == AudioSystem::FORMAT_EVRC) && (count < 230))
           {
             LOGI("The buffer passed to driver for read %d, is less than the min 230 bytes, breaking loop", count);
             break;
           }
-          else if ((mStreamFormat == AudioSystem::FORMAT_QCELP) && (count < 350))
+          else if ((mFormat == AudioSystem::FORMAT_QCELP) && (count < 350))
           {
             LOGI("The buffer passed to driver for read %d, is less than the min 350 bytes, breaking loop", count);
             break;
@@ -1340,6 +1438,20 @@ ssize_t AudioHardware::AudioStreamInMSM72xx::read( void* buffer, ssize_t bytes)
     }
     return bytes;
 }
+
+status_t AudioHardware::AudioStreamInMSM72xx::standby()
+{
+    if (!mHardware) return -1;
+    if (mState > AUDIO_INPUT_CLOSED) {
+        if (mFd > 0) {
+            ::close(mFd);
+            mFd = -1;
+        }
+        mHardware->checkMicMute();
+        mState = AUDIO_INPUT_CLOSED;
+    }
+    return NO_ERROR;
+} 
 
 status_t AudioHardware::AudioStreamInMSM72xx::dump(int fd, const Vector<String16>& args)
 {
@@ -1359,16 +1471,9 @@ status_t AudioHardware::AudioStreamInMSM72xx::dump(int fd, const Vector<String16
     result.append(buffer);
     snprintf(buffer, SIZE, "\tmFd count: %d\n", mFd);
     result.append(buffer);
-    snprintf(buffer, SIZE, "\tmRecordEnabled: %s\n", mRecordEnabled? "true": "false");
-    result.append(buffer);
     snprintf(buffer, SIZE, "\tmRetryCount: %d\n", mRetryCount);
     result.append(buffer);
     ::write(fd, result.string(), result.size());
-    return NO_ERROR;
-}
-
-status_t AudioHardware::AudioStreamInMSM72xx::standby()
-{
     return NO_ERROR;
 }
 
@@ -1378,4 +1483,4 @@ extern "C" AudioHardwareInterface* createAudioHardware(void) {
     return new AudioHardware();
 }
 
-}; // namespace android
+}; //namespace android

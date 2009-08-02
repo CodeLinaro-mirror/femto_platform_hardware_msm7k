@@ -36,11 +36,25 @@ namespace android {
 // ----------------------------------------------------------------------------
 // Kernel driver interface
 //
+
+#define SAMP_RATE_INDX_8000	0
+#define SAMP_RATE_INDX_11025	1
+#define SAMP_RATE_INDX_12000	2
+#define SAMP_RATE_INDX_16000	3
+#define SAMP_RATE_INDX_22050	4
+#define SAMP_RATE_INDX_24000	5
+#define SAMP_RATE_INDX_32000	6
+#define SAMP_RATE_INDX_44100	7
+#define SAMP_RATE_INDX_48000	8
+
 #define EQ_MAX_BAND_NUM	12
 
+#define ADRC_ENABLE  0x0001
 #define ADRC_DISABLE 0x0000
+#define EQ_ENABLE    0x0002
 #define EQ_DISABLE   0x0000
-#define IIR_DISABLE  0x0000
+#define RX_IIR_ENABLE   0x0004
+#define RX_IIR_DISABLE  0x0000
 
 struct eq_filter_type {
     int16_t gain;
@@ -60,7 +74,14 @@ struct rx_iir_filter {
 };
 
 #define CODEC_TYPE_PCM 0
+#define AUDIO_HW_NUM_OUT_BUF 2  // Number of buffers in audio driver for output
+// TODO: determine actual audio DSP and hardware latency
+#define AUDIO_HW_OUT_LATENCY_MS 0  // Additionnal latency introduced by audio DSP and hardware in ms
 
+#define AUDIO_HW_IN_SAMPLERATE 8000                 // Default audio input sample rate
+#define AUDIO_HW_IN_CHANNELS 1                      // Default audio input number of channels
+#define AUDIO_HW_IN_BUFFERSIZE 2048                 // Default audio input buffer size
+#define AUDIO_HW_IN_FORMAT (AudioSystem::PCM_16_BIT)  // Default audio input sample format
 // ----------------------------------------------------------------------------
 
 
@@ -73,7 +94,6 @@ public:
                         AudioHardware();
     virtual             ~AudioHardware();
     virtual status_t    initCheck();
-    virtual status_t    standby();
 
     virtual status_t    setVoiceVolume(float volume);
     virtual status_t    setMasterVolume(float volume);
@@ -94,15 +114,17 @@ public:
 				                status_t *status=0);
 
     virtual AudioStreamIn* openInputStream(
+                                int inputSource,
                                 int format,
                                 int channelCount,
                                 uint32_t sampleRate,
                                 status_t *status,
-                                AudioSystem::audio_in_acoustics acoustics,
-                                int audiosourcetype);
+                                AudioSystem::audio_in_acoustics acoustics);
 
             void        closeOutputStream(AudioStreamOutMSM72xx* out);
             void        closeInputStream(AudioStreamInMSM72xx* in);
+
+    virtual size_t getInputBufferSize(uint32_t sampleRate, int format, int channelCount);
 
 protected:
     virtual status_t    doRouting();
@@ -110,12 +132,12 @@ protected:
 
 private:
     
-    status_t    standby_nosync();
-    status_t    checkStandby();
     status_t    doAudioRouteOrMute(uint32_t device);
     status_t    setMicMute_nosync(bool state);
     status_t    checkMicMute();
     status_t    dumpInternals(int fd, const Vector<String16>& args);
+    status_t    checkInputSampleRate(uint32_t sampleRate);
+    bool        checkOutputStandby();
 
     class AudioStreamOutMSM72xx : public AudioStreamOut {
     public:
@@ -134,37 +156,43 @@ private:
     #endif
         virtual int         channelCount() const { return 2; }
         virtual int         format() const { return AudioSystem::PCM_16_BIT; }
-		
-		/**
-		 * return the audio hardware driver latency in milli seconds.
-		 */
-		virtual uint32_t	latency() const { return 1; }
-
+        virtual uint32_t    latency() const { return (1000*AUDIO_HW_NUM_OUT_BUF*(bufferSize()/frameSize()))/sampleRate()+AUDIO_HW_OUT_LATENCY_MS; }
         virtual status_t    setVolume(float volume) { return INVALID_OPERATION; }
         virtual ssize_t     write(const void* buffer, size_t bytes);
-                status_t    standby();
+        virtual status_t    standby();
         virtual status_t    dump(int fd, const Vector<String16>& args);
+                  bool          checkStandby();
 
     private:
                 AudioHardware* mHardware;
                 int         mFd;
                 int         mStartCount;
                 int         mRetryCount;
+		bool        mStandby;
     };
 
     class AudioStreamInMSM72xx : public AudioStreamIn {
     public:
+
+        enum input_state {
+            AUDIO_INPUT_CLOSED,
+            AUDIO_INPUT_OPENED,
+            AUDIO_INPUT_STARTED
+        };
+
                             AudioStreamInMSM72xx();
         virtual             ~AudioStreamInMSM72xx();
                 status_t    set(AudioHardware* mHardware,
+                                int inputSource,
                                 int format,
                                 int channelCount,
                                 uint32_t sampleRate,
-                                int audiosourcetype);
-        virtual size_t      bufferSize() const { return mInputBufferSize; }
-        virtual int         channelCount() const { return 1; }
-        virtual int         format() const { return mStreamFormat; }
-        virtual uint32_t    sampleRate() { return 8000; }
+				AudioSystem::audio_in_acoustics acoustics);
+
+        virtual size_t      bufferSize() const { return mBufferSize; }
+        virtual int         channelCount() const { return mChannelCount; }
+        virtual int         format() const { return mFormat; }
+        virtual uint32_t    sampleRate() { return mSampleRate; }
         virtual status_t    setGain(float gain) { return INVALID_OPERATION; }
         virtual ssize_t     read(void* buffer, ssize_t bytes);
         virtual status_t    dump(int fd, const Vector<String16>& args);
@@ -178,17 +206,18 @@ private:
     private:
                 AudioHardware* mHardware;
                 int         mFd;
-                bool        mRecordEnabled;
+		            int 	      mState;
                 int         mRetryCount;
-                int         mStreamFormat;
-                int         mInputBufferSize;
+                int         mFormat;
+                int         mChannelCount;
+                uint32_t    mSampleRate;
+				        int         mInputSource;
+                size_t      mBufferSize;
+                AudioSystem::audio_in_acoustics mAcoustics;
     };
 
             static const uint32_t inputSamplingRates[];
-            Mutex       mLock;
             bool        mInit;
-            bool        mStandby;
-            bool        mOutputStandby;
             bool        mMicMute;
             bool        mBluetoothNrec;
             uint32_t    mBluetoothId;
@@ -197,9 +226,10 @@ private:
 
             msm_snd_endpoint *mSndEndpoints;
             int mNumSndEndpoints;
-     friend class AudioStreamInMSM72xx;
+	    friend class AudioStreamInMSM72xx;
+            int    m7xsnddriverfd;
+            Mutex       mLock;
 
-            int m7xsnddriverfd;
 };
 
 // ----------------------------------------------------------------------------
