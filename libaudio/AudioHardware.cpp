@@ -132,6 +132,7 @@ AudioHardware::AudioHardware() :
     SND_DEVICE_HANDSET=HANDSET_SPKR;
     SND_DEVICE_BT=BT_SCO_SPKR;
     SND_DEVICE_SPEAKER=SPKR_PHONE_STEREO;
+    SND_DEVICE_HEADSET_AND_SPEAKER=HEADSET_STEREO_PLUS_SPKR_STEREO_RX;
     mInit = true;
 #endif  // SURF8K
 }
@@ -805,10 +806,9 @@ static status_t do_route_audio_dev_ctrl(uint32_t device,
         LOGE("speakerphone\n");
     }
     else if (device == SND_DEVICE_HEADSET_AND_SPEAKER) {
-        //till msm_audio.h exposes combo device, route to headset
-        cur_rx_device = HEADSET_SPKR_STEREO;
+        cur_rx_device = HEADSET_STEREO_PLUS_SPKR_STEREO_RX;
         cur_tx_device = HEADSET_MIC;
-        LOGE("stereo headset\n");
+        LOGE("stereo headset and stereo speaker\n");
     }
     else if (device == SND_DEVICE_CURRENT) {
         LOGE("current device\n");
