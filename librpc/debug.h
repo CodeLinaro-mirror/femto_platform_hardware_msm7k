@@ -20,7 +20,15 @@
 #include <stdio.h>
 
 #define LOG_TAG "RPC"
-#include <utils/Log.h>
+//#include <utils/Log.h>
+
+
+#define LOGE(x...)
+
+
+#define LOGI(x)  do { \
+   printf(x);         \
+   } while(0)
 
 #if 1
 #define PRINT(x...) do {                                    \

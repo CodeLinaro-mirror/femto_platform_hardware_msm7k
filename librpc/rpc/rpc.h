@@ -50,4 +50,6 @@ extern "C" {
 }
 #endif
 
+#define RPC_OFFSET (0)
+
 #endif /* RPC_H */
