@@ -88,6 +88,7 @@ public:
     void receiveJpegPictureFragment(
         uint8_t * buff_ptr , uint32_t buff_size);
 	bool        previewEnabled(); 
+   void receiveAfStatus(int8_t);
 	
 
 private:
@@ -213,7 +214,11 @@ private:
     
 	 void  setSensorPreviewEffect(int, const char*);
 	 void  setSensorWBLighting(int, const char*);
-     void  setAntiBanding(int, const char*); 
+    void  setAntiBanding(int, const char*);
+    void  setISOValue(int, const char*);
+    void  setAutoexposureValue(int, const char*);
+    void  setLensshadingValue(int, const char*);
+    int   setAutoFocusValue(int, const char*);
 	 void  setBrightness(int);
     void  performZoom(unsigned char);
     void  initZoom();

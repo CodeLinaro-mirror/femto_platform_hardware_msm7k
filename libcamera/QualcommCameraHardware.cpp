@@ -126,23 +126,19 @@ static const char* wb_lighting[] = {
 };
 
 static const char* color_effects[] = {
-			"minus1", // to match camera_effect_t
-         "off", //CAMERA_EFFECT_OFF = 1,  /* This list must match aeecamera.h */
-			"b/w", //CAMERA_EFFECT_MONO,
-			"negative", //CAMERA_EFFECT_NEGATIVE,
-			"solarize", //CAMERA_EFFECT_SOLARIZE,
-			"pastel", //CAMERA_EFFECT_PASTEL,
-			"mosaic", //CAMERA_EFFECT_MOSAIC,
-			"resize", //CAMERA_EFFECT_RESIZE,
-			"sepia", //CAMERA_EFFECT_SEPIA,
-         "posterize", //CAMERA_EFFECT_POSTERIZE,
-			"whiteboard", //CAMERA_EFFECT_WHITEBOARD,
-			"blackboard", //CAMERA_EFFECT_BLACKBOARD,
-			"aqua", //CAMERA_EFFECT_AQUA,
-			"maxplus" // CAMERA_EFFECT_MAX_PLUS_1
+    "off", //CAMERA_EFFECT_OFF = 1,  /* This list must match aeecamera.h */
+    "mono", //CAMERA_EFFECT_MONO,
+    "negative", //CAMERA_EFFECT_NEGATIVE,
+    "solarize", //CAMERA_EFFECT_SOLARIZE,
+    "sepia", //CAMERA_EFFECT_SEPIA,
+    "posterize", //CAMERA_EFFECT_POSTERIZE,
+    "whiteboard", //CAMERA_EFFECT_WHITEBOARD,
+    "blackboard", //CAMERA_EFFECT_BLACKBOARD,
+    "aqua", //CAMERA_EFFECT_AQUA,
+    "maxplus" // CAMERA_EFFECT_MAX_PLUS_1
 };
 
-#define MAX_COLOR_EFFECTS 13
+#define MAX_COLOR_EFFECTS 10
 #define MAX_WBLIGHTING_EFFECTS 9
 
 static const char* anti_banding_values[] = {
@@ -154,6 +150,32 @@ static const char* anti_banding_values[] = {
 };
 #define MAX_ANTI_BANDING_VALUES	5
 #define MAX_ZOOM_STEPS 6
+
+static const char* isovalues[] = {
+    "auto",
+    "ISODEBLUR",
+    "ISO100",
+    "ISO200",
+    "ISO400",
+    "ISO800"
+};
+
+#define MAX_ISO_VALUES 6
+static const char* autoexposurevalues[] = {
+    "frameaverage",
+    "centerweighted",
+    "spotmetering"
+};
+
+#define MAX_AUTOEXPOSURE_VALUES 3
+
+static const char* autofocusvalues[] = {
+    "normal",
+    "macro",
+    "auto"
+};
+
+#define MAX_AUTOFOCUS_VALUES 3
 
 #define POST_TAKE_PICTURE '1'
 #define POST_OTHER '2'
@@ -224,6 +246,10 @@ static inline void print_time()
     void (**LINK_jpeg_callback)(void);
 
 	 unsigned char (*LINK_jpeg_encoder_setMainImageQuality)(uint32_t quality);
+
+    int (*LINK_launch_camafctrl_thread)(void * data);
+    void* (*LINK_release_camafctrl_thread)(void);
+
 #endif
 
 }
@@ -240,6 +266,7 @@ namespace android {
     static unsigned char *hal_mmap (uint32_t size, int *pmemFd);
 	static int hal_munmap (int pmem_fd, void *addr, size_t size);
 
+    static void afStatus_ctrl(int8_t status);
 
 	static unsigned char *hal_mmap (uint32_t size, int *pmemFd)
 	{
@@ -343,6 +370,8 @@ namespace android {
      static int pmemThumbnailfd = 0, pmemSnapshotfd = 0;
      static unsigned char *thumbnail_buf, *main_img_buf;
      static int handler_request[2];
+     static cam_af_ctrl_t af_ctrl;
+
      void QualcommCameraHardware::initDefaultParameters()
     {
         CameraParameters p;
@@ -355,7 +384,7 @@ namespace android {
               "off,50hz,60hz,auto");
 
         // List supported effects:
-        p.set("effect-values", "off,b/w,negative,solarize,pastel,mosaic,resize,sepia,posterize,whiteboard,"\
+        p.set("effect-values", "off,mono,negative,solarize,pastel,mosaic,resize,sepia,posterize,whiteboard,"\
                        "blackboard,aqua");
 
         // List supported exposure-offset:
@@ -371,10 +400,17 @@ namespace android {
        preview_size_type* ps = &preview_sizes[DEFAULT_PREVIEW_SETTING];
        p.setPreviewSize(ps->width, ps->height);
 
-           /*
-           // List of ISO values
-           p.set("iso-values", "auto,high");
-           */
+        // List of ISO values
+        p.set("iso-values", "auto,ISODEBLUR,ISO100,ISO200,ISO400,ISO800");
+
+        // List of Auto exposure modes
+        p.set("exposure-values", "frameaverage,centerweighted,spotmetering");
+
+        // List of Lens shading values
+        p.set("lensshading-values", "enable,disable");
+
+        // List of AF mode values
+        p.set("autofocus-values", "normal,macro,auto");
 
        dimension = (cam_ctrl_dimension_t *)malloc(sizeof(cam_ctrl_dimension_t));
        if (!dimension) {
@@ -405,6 +441,7 @@ namespace android {
        if (setParameters(p) != NO_ERROR) {
          LOGE("Failed to set default parameters?!");
        }
+        af_ctrl.is_camafctrl_thread_join = FALSE;
     }
 
 #define ROUND_TO_PAGE(x)  (((x)+0xfff)&~0xfff)
@@ -521,6 +558,11 @@ namespace android {
 				*(void**)&LINK_jpeg_encoder_setMainImageQuality =
 					::dlsym(libqcamera, "jpeg_encoder_setMainImageQuality");
 
+            *(void**)&LINK_launch_camafctrl_thread =
+                ::dlsym(libqcamera, "launch_camafctrl_thread");
+            *(void**)&LINK_release_camafctrl_thread =
+                ::dlsym(libqcamera, "release_camafctrl_thread");
+
  #endif // DLOPEN_LIBMMCAMERA == 1
 
           camerafd = open(MSM_CAMERA_CONTROL, O_RDWR);
@@ -616,8 +658,7 @@ namespace android {
     ctrlCmd.timeout_ms = 200000;
     ctrlCmd.length     = sizeof(cam_ctrl_dimension_t);
     ctrlCmd.value      = pDimension;
-    ctrlCmd.resp_fd    = camfd;
-
+    ctrlCmd.resp_fd = camfd;
 
     if((ioctlRetVal = ioctl(camfd, MSM_CAM_IOCTL_CTRL_COMMAND, &ctrlCmd)) < 0) {
       LOGE("native_set_dimension: ioctl failed... ioctl return value is %d \n",
@@ -1155,6 +1196,7 @@ void QualcommCameraHardware::release()
 
   }
 
+
   free(dimension);
   close(camerafd);
 
@@ -1237,9 +1279,11 @@ status_t QualcommCameraHardware::startPreview(preview_callback cb,
       if (mCameraRunning == 1) {
          setSensorPreviewEffect(camerafd, mParameters.getEffect());
          setSensorWBLighting(camerafd, mParameters.getWBLighting());
-#ifndef SURF8K
+         setISOValue(camerafd, mParameters.getISOValue());
          setAntiBanding(camerafd, mParameters.getAntiBanding());
-#endif
+         setAutoexposureValue(camerafd, mParameters.getAutoexposureValue());
+         setLensshadingValue(camerafd, mParameters.getLensshadingValue());
+
 		}
         LOGV("waiting for QCS_PREVIEW_IN_PROGRESS");
 
@@ -1253,6 +1297,12 @@ void QualcommCameraHardware::stopPreviewInternal()
   LOGV("stopPreviewInternal E");
 
   int cnt , rc;
+
+    if(af_ctrl.is_camafctrl_thread_join == TRUE) {
+        LOGV("join camafctrl_trhead ");
+        LINK_release_camafctrl_thread();
+        af_ctrl.is_camafctrl_thread_join = FALSE;
+    }
 
   if (mAutoFocusCallback != NULL) {
     // WARNING: clear mAutoFocusCallback though it doesnt work now
@@ -1290,6 +1340,7 @@ void QualcommCameraHardware::stopPreviewInternal()
   mPreviewHeap = NULL;
   mPreviewCallback = NULL;
 
+
   LOGV("stopPreviewInternal: X Preview has stopped.");
 }
 
@@ -1314,6 +1365,8 @@ status_t QualcommCameraHardware::autoFocus(autofocus_callback af_cb,
   LOGV("Starting auto focus.");
   Mutex::Autolock l(&mLock);
 
+  int focus_success = TRUE;
+
   if(!mPreviewstatus)
   {
     LOGV("The preview has not started yet");
@@ -1326,10 +1379,12 @@ status_t QualcommCameraHardware::autoFocus(autofocus_callback af_cb,
 
   mAutoFocusCallback = af_cb;
   mAutoFocusCallbackCookie = user;
-  //WARNING: RETURNING TRUE  for autofocus callback
-  mAutoFocusCallback(TRUE,mAutoFocusCallbackCookie);
-  mAutoFocusCallback = NULL;
-  return NO_ERROR;
+
+    focus_success = setAutoFocusValue(camerafd, mParameters.getAutoFocusValue());
+    if(focus_success < 0)
+        LOGE("AutoFocus : There was an error while setting AF mode - AF wont happen");
+    return NO_ERROR; //WARNING : camera stops if we return failure here.
+
 }
 
 status_t QualcommCameraHardware::takePicture(shutter_callback shutter_cb,
@@ -1461,14 +1516,12 @@ status_t QualcommCameraHardware::setParameters(
 
 
     if (mCameraRunning == 1) {
-#ifndef SURF8K
         if (mbrightness !=  mParameters.getBrightness()) {
             LOGV(" new brightness value : %d ", mParameters.getBrightness());
             mbrightness =  mParameters.getBrightness();
             // also validate mbrightness here
             setBrightness(mbrightness);
         }
-#endif
         // Init Zoom parameters , first time
         if (mZoomInitialised == FALSE)
             initZoom();
@@ -1975,8 +2028,9 @@ void  QualcommCameraHardware::setSensorPreviewEffect(int camfd, const char* effe
    ctrlCmd.type       = CAMERA_SET_PARM_EFFECT;
    ctrlCmd.length     = sizeof(uint32_t);
    ctrlCmd.value      = NULL;
-	 ctrlCmd.resp_fd = camfd;
-   for (int i=1; i<MAX_COLOR_EFFECTS; i++) {
+   ctrlCmd.resp_fd = camfd;
+
+   for (int i=0; i<MAX_COLOR_EFFECTS; i++) {
      if (! strcmp(color_effects[i], effect)) {
        LOGV("In setSensorPreviewEffect ..., color effect match : %s : %d ", effect, i);
        effectsValue = i;
@@ -2060,7 +2114,7 @@ void QualcommCameraHardware::setBrightness(int brightness)
 	ctrlCmd.type       = CAMERA_SET_PARM_BRIGHTNESS;
 	ctrlCmd.length     = sizeof(int);
 	ctrlCmd.value      = (void *)&brightness;
-  ctrlCmd.resp_fd = camerafd;
+   ctrlCmd.resp_fd = camerafd;
 
 	if((ioctlRetVal = ioctl(camerafd, MSM_CAM_IOCTL_CTRL_COMMAND, &ctrlCmd)) < 0) {
           LOGV("setBrightness : ioctl failed. ioctl return value is %d \n", ioctlRetVal);
@@ -2523,6 +2577,155 @@ void QualcommCameraHardware::performZoom(unsigned char ZoomDir)
 		}
 	}
 }
+void QualcommCameraHardware::setLensshadingValue(int camfd, const char* lensshading)
+{
+    int ioctlRetVal = TRUE;
+    struct msm_ctrl_cmd ctrlCmd;
+    int8_t lens_shading_status;
+
+    ctrlCmd.timeout_ms = 1000;
+    ctrlCmd.type       = CAMERA_SET_PARM_ROLLOFF;
+    ctrlCmd.length     = sizeof(int8_t);
+    ctrlCmd.value      = &lens_shading_status;
+    ctrlCmd.resp_fd = camfd;
+
+    if( !strcmp("enable", lensshading)) {
+        lens_shading_status = TRUE;
+    } else {
+        lens_shading_status = FALSE;
+    }
+    if ((ioctlRetVal = ioctl(camfd, MSM_CAM_IOCTL_CTRL_COMMAND, &ctrlCmd)) < 0) {
+        LOGE("native_set_lens_shading: ioctl failed. ioctl return value is %d \n", ioctlRetVal);
+    }
+}
+
+void QualcommCameraHardware::setAutoexposureValue(int camfd, const char* autoexposure)
+{
+    int ret = TRUE;
+    struct msm_ctrl_cmd ctrlCmd;
+    camera_auto_exposure_mode_type aec_mode = CAMERA_AEC_CENTER_WEIGHTED;
+
+    ctrlCmd.timeout_ms = 1000;
+    ctrlCmd.type = CAMERA_SET_PARM_EXPOSURE;
+    ctrlCmd.length = sizeof(int);
+    ctrlCmd.value = (void *) &aec_mode;
+    ctrlCmd.resp_fd = camfd;
+
+    for (int i=0; i<MAX_AUTOEXPOSURE_VALUES; i++) {
+        if (! strcmp(autoexposurevalues[i], autoexposure)) {
+            LOGV("In setAutoexposureValue ..., setting match : %s : %d ", autoexposure , i);
+            switch(i)
+            {
+                case 0:
+                    aec_mode = CAMERA_AEC_FRAME_AVERAGE;
+                    break;
+                case 1:
+                    aec_mode = CAMERA_AEC_CENTER_WEIGHTED;
+                    break;
+                case 2:
+                    aec_mode = CAMERA_AEC_SPOT_METERING;
+                    break;
+                default:
+                    LOGE("ERROR : wrong AE mode");
+                    return;
+            };
+            if ((ret = ioctl(camfd, MSM_CAM_IOCTL_CTRL_COMMAND, &ctrlCmd)) < 0) {
+                LOGE("native_set_brightness: ioctl failed. ioctl return value is %d \n",ret);
+            }
+            break;
+        }
+    }
+}
+
+void  QualcommCameraHardware::setISOValue(int camfd, const char* iso)
+{
+    camera_iso_mode_type iso_value = CAMERA_ISO_AUTO;
+    int ret = TRUE;
+    struct msm_ctrl_cmd ctrlCmd;
+
+    ctrlCmd.timeout_ms = 1000;
+    ctrlCmd.type = CAMERA_SET_PARM_ISO;
+    ctrlCmd.length = sizeof(int);
+    ctrlCmd.value = (void *) &iso_value;
+    ctrlCmd.resp_fd = camfd;
+
+
+    for (int i=0; i<MAX_ISO_VALUES; i++) {
+        if (! strcmp(isovalues[i], iso)) {
+            LOGV("In setISOValue ..., setting match : %s : %d ", iso , i);
+				iso_value = (camera_iso_mode_type)i;
+            if ((ret = ioctl(camfd, MSM_CAM_IOCTL_CTRL_COMMAND, &ctrlCmd)) < 0) {
+               LOGE("native_set_iso: ioctl failed. ioctl return value is %d \n", ret);
+            }
+            break;
+        }
+    }
+}
+
+void QualcommCameraHardware::receiveAfStatus(int8_t status)
+{
+    bool focus_success = TRUE;
+    if(status  == CAMERA_EXIT_CB_DONE) {
+        LOGV("AF is successfull ");
+        focus_success = TRUE;
+    }
+    else if (status  == CAMERA_EXIT_CB_FAILED) {
+        focus_success = FALSE;
+        LOGE("AF is failed");
+    }
+    else {
+        LOGE("AF status = %d", status);
+        focus_success = FALSE;
+    }
+
+    mAutoFocusCallback(focus_success, mAutoFocusCallbackCookie);
+    mAutoFocusCallback = NULL;
+}
+
+int QualcommCameraHardware::setAutoFocusValue(int camfd, const char* autofocus)
+{
+    int ioctlRetVal = TRUE;
+    isp3a_af_mode_t afModeValue = AF_MODE_AUTO;
+    struct msm_ctrl_cmd ctrlCmd;
+
+    af_ctrl.fd = camfd;
+    af_ctrl.af_cb = afStatus_ctrl;
+    af_ctrl.is_camafctrl_thread_join = FALSE;
+    af_ctrl.ctrlCmd.timeout_ms = 5000;
+    af_ctrl.ctrlCmd.status = 0;
+    af_ctrl.ctrlCmd.value = NULL;
+
+    LOGV("%s: Spawning new thread for AF \n", __func__);
+    if (LINK_launch_camafctrl_thread(&af_ctrl)) {
+        LOGE(" setAutoFocusValue : launch_camframe_fb_thread failed!\n");
+        return FALSE;
+    } else {
+        af_ctrl.is_camafctrl_thread_join = TRUE;
+    }
+
+    LOGE("%s: AF thread is started.\n", __func__);
+
+    ctrlCmd.timeout_ms = 1000;
+    ctrlCmd.type = CAMERA_SET_PARM_AUTO_FOCUS;
+    ctrlCmd.length = sizeof(int);
+    ctrlCmd.value = (void *) &afModeValue;
+    ctrlCmd.resp_fd = camfd;
+
+    for (int i = 0; i < MAX_AUTOFOCUS_VALUES; i++) {
+        if (! strcmp(autofocusvalues[i], autofocus)) {
+            LOGE("setAutoFocusValue : Setting AF Mode : %s Index : %d ", autofocusvalues[i], i);
+            afModeValue = (isp3a_af_mode_t) i;
+            ctrlCmd.value  = (void *)&afModeValue;
+
+            if((ioctlRetVal = ioctl(camfd, MSM_CAM_IOCTL_CTRL_COMMAND, &ctrlCmd)) < 0) {
+                LOGE("setAutoFocusValue : ioctl failed. ioctl return value is %d \n", ioctlRetVal);
+            }
+            break;
+        }
+    }
+    return ioctlRetVal;
+}
+
 QualcommCameraHardware::MemPool::MemPool(int buffer_size, int num_buffers,
                                          int frame_size,
                                          int frame_offset,
@@ -2833,5 +3036,14 @@ static void receivejpeg_callback(void)
   }
 
 }
+
+static void afStatus_ctrl(int8_t status)
+{
+  sp<QualcommCameraHardware> obj = QualcommCameraHardware::getInstance();
+  if (obj != 0) {
+    obj->receiveAfStatus(status);
+  }
+}
+
 
 }; // namespace android
