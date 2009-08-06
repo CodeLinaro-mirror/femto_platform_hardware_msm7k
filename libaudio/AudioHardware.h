@@ -75,6 +75,10 @@ struct rx_iir_filter {
     uint16_t iir_params[48];
 };
 
+struct adrc_filter {
+    uint16_t adrc_params[8];
+};
+
 struct msm_audio_config {
     uint32_t buffer_size;
     uint32_t buffer_count;
