@@ -73,6 +73,10 @@ struct rx_iir_filter {
     uint16_t iir_params[48];
 };
 
+struct adrc_filter {
+      uint16_t adrc_params[8];
+};
+
 #define CODEC_TYPE_PCM 0
 #define AUDIO_HW_NUM_OUT_BUF 2  // Number of buffers in audio driver for output
 // TODO: determine actual audio DSP and hardware latency

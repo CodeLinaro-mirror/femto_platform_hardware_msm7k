@@ -50,11 +50,13 @@ const uint32_t AudioHardware::inputSamplingRates[] = {
  */
 #define INIT_AUDIO_ONCE (0)
 static int get_audpp_filter(void);
-static int msm72xx_enable_audpp(uint16_t enable_mask);
+static int msm72xx_enable_audpp(uint16_t enable_mask, uint32_t device);
 
-static uint16_t adrc_flag;
+static struct rx_iir_filter iir_cfg[3];
+static struct adrc_filter adrc_cfg[3];
+static uint16_t adrc_flag[3];
 static uint16_t eq_flag;
-static uint16_t rx_iir_flag;
+static uint16_t rx_iir_flag[3];
 static bool audpp_filter_inited = false;
 
 static uint32_t SND_DEVICE_CURRENT=-1;
@@ -337,9 +339,8 @@ int check_and_set_audpp_parameters(char *buf, int size)
     static const char *const seps = ",";
     int table_num;
     int i, j;
-    uint16_t adrc_filter[8];
+    int device_id = 0;
     eq_filter_type eq[12];
-    rx_iir_filter iir_cfg;
     eqalizer eqalizer;
     int fd;
     void *audioeq;
@@ -353,8 +354,11 @@ int check_and_set_audpp_parameters(char *buf, int size)
         LOGE("Cannot open PCM Ctl device");
         return -EPERM;
     }
-    if (buf[0] == 'A' && buf[1] == '1') {
+    if ((buf[0] == 'A') && ((buf[1] == '1') || (buf[1] == '2') || (buf[1] == '3'))) {
         /* IIR filter */
+        if(buf[1] == '1') device_id=0;
+        if(buf[1] == '2') device_id=1;
+        if(buf[1] == '3') device_id=2;
 	if (!(p = strtok(buf, ",")))
             goto token_err;
 	
@@ -368,21 +372,20 @@ int check_and_set_audpp_parameters(char *buf, int size)
 
 	for (i = 0; i < 48; i++) {
 	    j = (i >= 40)? i : ((i % 2)? (i - 1) : (i + 1));
-            iir_cfg.iir_params[j] = (uint16_t)strtol(p, &ps, 16);
+            iir_cfg[device_id].iir_params[j] = (uint16_t)strtol(p, &ps, 16);
 	    if (!(p = strtok(NULL, seps)))
                 goto token_err;
         }
-        rx_iir_flag = (uint16_t)strtol(p, &ps, 16);
+        rx_iir_flag[device_id] = (uint16_t)strtol(p, &ps, 16);
 	if (!(p = strtok(NULL, seps)))
             goto token_err;
-	iir_cfg.num_bands = (uint16_t)strtol(p, &ps, 16);
+        iir_cfg[device_id].num_bands = (uint16_t)strtol(p, &ps, 16);
 	
-        if (ioctl(fd, AUDIO_SET_RX_IIR, &iir_cfg) < 0) {
-            LOGE("set rx iir filter error.");
-            return -EIO;
-        }
-    } else if (buf[0] == 'B' && buf[1] == '1') {
+    } else if ((buf[0] == 'B') && ((buf[1] == '1') || (buf[1] == '2') || (buf[1] == '3'))) {
         /* This is the ADRC record we are looking for.  Tokenize it */
+        if(buf[1] == '1') device_id=0;
+        if(buf[1] == '2') device_id=1;
+        if(buf[1] == '3') device_id=2;
         if (!(p = strtok(buf, ",")))
             goto token_err;
 
@@ -394,57 +397,53 @@ int check_and_set_audpp_parameters(char *buf, int size)
         /* Table description */
         if (!(p = strtok(NULL, seps)))
             goto token_err;
-        adrc_flag = (uint16_t)strtol(p, &ps, 16);
+        adrc_flag[device_id] = (uint16_t)strtol(p, &ps, 16);
 
         if (!(p = strtok(NULL, seps)))
             goto token_err;
-        adrc_filter[0] = (uint16_t)strtol(p, &ps, 16);
+        adrc_cfg[device_id].adrc_params[0] = (uint16_t)strtol(p, &ps, 16);
 
         if (!(p = strtok(NULL, seps)))
             goto token_err;
-        adrc_filter[1] = (uint16_t)strtol(p, &ps, 16);
+        adrc_cfg[device_id].adrc_params[1] = (uint16_t)strtol(p, &ps, 16);
 
         if (!(p = strtok(NULL, seps)))
             goto token_err;
-        adrc_filter[2] = (uint16_t)strtol(p, &ps, 16);
+        adrc_cfg[device_id].adrc_params[2] = (uint16_t)strtol(p, &ps, 16);
 
         if (!(p = strtok(NULL, seps)))
             goto token_err;
-        adrc_filter[3] = (uint16_t)strtol(p, &ps, 16);
+        adrc_cfg[device_id].adrc_params[3] = (uint16_t)strtol(p, &ps, 16);
 
         if (!(p = strtok(NULL, seps)))
             goto token_err;
-        adrc_filter[4] = (uint16_t)strtol(p, &ps, 16);
+        adrc_cfg[device_id].adrc_params[4] = (uint16_t)strtol(p, &ps, 16);
 
         if (!(p = strtok(NULL, seps)))
             goto token_err;
-        adrc_filter[5] = (uint16_t)strtol(p, &ps, 16);
+        adrc_cfg[device_id].adrc_params[5] = (uint16_t)strtol(p, &ps, 16);
 
         if (!(p = strtok(NULL, seps)))
             goto token_err;
-        adrc_filter[6] = (uint16_t)strtol(p, &ps, 16);
+        adrc_cfg[device_id].adrc_params[6] = (uint16_t)strtol(p, &ps, 16);
 
         if (!(p = strtok(NULL, seps)))
             goto token_err;
-        adrc_filter[7] = (uint16_t)strtol(p, &ps, 16);
+        adrc_cfg[device_id].adrc_params[7] = (uint16_t)strtol(p, &ps, 16);
 
         if (!(p = strtok(NULL, seps)))
             goto token_err;
 
-        LOGI("ADRC Filter ADRC FLAG = %02x.", adrc_flag);
-        LOGI("ADRC Filter COMP THRESHOLD = %02x.", adrc_filter[0]);
-        LOGI("ADRC Filter COMP SLOPE = %02x.", adrc_filter[1]);
-        LOGI("ADRC Filter COMP RMS TIME = %02x.", adrc_filter[2]);
-        LOGI("ADRC Filter COMP ATTACK[0] = %02x.", adrc_filter[3]);
-        LOGI("ADRC Filter COMP ATTACK[1] = %02x.", adrc_filter[4]);
-        LOGI("ADRC Filter COMP RELEASE[0] = %02x.", adrc_filter[5]);
-        LOGI("ADRC Filter COMP RELEASE[1] = %02x.", adrc_filter[6]);
-        LOGI("ADRC Filter COMP DELAY = %02x.", adrc_filter[7]);
+        LOGI("ADRC Filter ADRC FLAG = %02x.", adrc_flag[device_id]);
+        LOGI("ADRC Filter COMP THRESHOLD = %02x.", adrc_cfg[device_id].adrc_params[0]);
+        LOGI("ADRC Filter COMP SLOPE = %02x.", adrc_cfg[device_id].adrc_params[1]);
+        LOGI("ADRC Filter COMP RMS TIME = %02x.", adrc_cfg[device_id].adrc_params[2]);
+        LOGI("ADRC Filter COMP ATTACK[0] = %02x.", adrc_cfg[device_id].adrc_params[3]);
+        LOGI("ADRC Filter COMP ATTACK[1] = %02x.", adrc_cfg[device_id].adrc_params[4]);
+        LOGI("ADRC Filter COMP RELEASE[0] = %02x.", adrc_cfg[device_id].adrc_params[5]);
+        LOGI("ADRC Filter COMP RELEASE[1] = %02x.", adrc_cfg[device_id].adrc_params[6]);
+        LOGI("ADRC Filter COMP DELAY = %02x.", adrc_cfg[device_id].adrc_params[7]);
 
-        if (ioctl(fd, AUDIO_SET_ADRC, &adrc_filter) < 0) {
-            LOGE("set adrc filter error.");
-            return -EIO;
-        }
     } else if (buf[0] == 'C' && buf[1] == '1') {
         /* This is the EQ record we are looking for.  Tokenize it */
         if (!(p = strtok(buf, ",")))
@@ -578,24 +577,78 @@ static int get_audpp_filter(void)
     return 0;
 }
 
-static int msm72xx_enable_audpp(uint16_t enable_mask)
+static int msm72xx_enable_audpp(uint16_t enable_mask, uint32_t device)
 {
     int fd;
+    int device_id=0;
 
     if (!audpp_filter_inited) return -EINVAL;
+
+    LOGI("SET DEVICE - %d",device);
+    if(device == SND_DEVICE_SPEAKER)
+    {
+            device_id = 0;
+            LOGI("SET DEVICE TO SND_DEVICE_SPEAKER device_id=0 .");
+    }
+    if(device == SND_DEVICE_HANDSET)
+    {
+            device_id = 1;
+             LOGI("SET DEVICE - SND_DEVICE_HANDSET device_id=1 .");
+    }
+    if(device == SND_DEVICE_HEADSET)
+    {
+            device_id = 2;
+            LOGI("SET DEVICE - SND_DEVICE_HEADSET device_id=2 .");
+    }
     
     fd = open(PCM_CTL_DEVICE, O_RDWR);
     if (fd < 0) {
         LOGE("Cannot open PCM Ctl device");
         return -EPERM;
     }
-
-    if (adrc_flag == 0 && (enable_mask & ADRC_ENABLE))
+    if (adrc_flag[device_id] == 0 && (enable_mask & ADRC_ENABLE))
        	enable_mask &= ~ADRC_ENABLE;
+    else if(enable_mask & ADRC_ENABLE)
+    {
+        LOGI("ADRC Filter ADRC FLAG = %02x.", adrc_flag[device_id]);
+        LOGI("ADRC Filter COMP THRESHOLD = %02x.", adrc_cfg[device_id].adrc_params[0]);
+        LOGI("ADRC Filter COMP SLOPE = %02x.", adrc_cfg[device_id].adrc_params[1]);
+        LOGI("ADRC Filter COMP RMS TIME = %02x.", adrc_cfg[device_id].adrc_params[2]);
+        LOGI("ADRC Filter COMP ATTACK[0] = %02x.", adrc_cfg[device_id].adrc_params[3]);
+        LOGI("ADRC Filter COMP ATTACK[1] = %02x.", adrc_cfg[device_id].adrc_params[4]);
+        LOGI("ADRC Filter COMP RELEASE[0] = %02x.", adrc_cfg[device_id].adrc_params[5]);
+        LOGI("ADRC Filter COMP RELEASE[1] = %02x.", adrc_cfg[device_id].adrc_params[6]);
+        LOGI("ADRC Filter COMP DELAY = %02x.", adrc_cfg[device_id].adrc_params[7]);
+         if (ioctl(fd, AUDIO_SET_ADRC, &adrc_cfg[device_id]) < 0)
+        {
+            LOGE("set rx iir filter error.");
+            return -EIO;
+        }
+    }
     if (eq_flag == 0 && (enable_mask & EQ_ENABLE))
 	enable_mask &= ~EQ_ENABLE;
-    if (rx_iir_flag == 0 && (enable_mask & IIR_ENABLE))
-        enable_mask &= ~IIR_ENABLE;   
+    if (rx_iir_flag[device_id] == 0 && (enable_mask & IIR_ENABLE))
+        enable_mask &= ~IIR_ENABLE;
+    else if (enable_mask & IIR_ENABLE)
+    {
+        LOGI("IIR Filter FLAG = %02x.", rx_iir_flag[device_id]);
+        LOGI("IIR NUMBER OF BANDS = %02x.", iir_cfg[device_id].num_bands);
+        LOGI("IIR Filter N1 = %02x.", iir_cfg[device_id].iir_params[0]);
+        LOGI("IIR Filter N2 = %02x.",  iir_cfg[device_id].iir_params[1]);
+        LOGI("IIR Filter N3 = %02x.",  iir_cfg[device_id].iir_params[2]);
+        LOGI("IIR Filter N4 = %02x.",  iir_cfg[device_id].iir_params[3]);
+        LOGI("IIR FILTER M1 = %02x.",  iir_cfg[device_id].iir_params[24]);
+        LOGI("IIR FILTER M2 = %02x.", iir_cfg[device_id].iir_params[25]);
+        LOGI("IIR FILTER M3 = %02x.",  iir_cfg[device_id].iir_params[26]);
+        LOGI("IIR FILTER M4 = %02x.",  iir_cfg[device_id].iir_params[27]);
+        LOGI("IIR FILTER M16 = %02x.",  iir_cfg[device_id].iir_params[39]);
+        LOGI("IIR FILTER SF1 = %02x.",  iir_cfg[device_id].iir_params[40]);
+         if (ioctl(fd, AUDIO_SET_RX_IIR, &iir_cfg[device_id]) < 0)
+        {
+            LOGE("set rx iir filter error.");
+            return -EIO;
+        }
+    }
 
     LOGE("msm72xx_enable_audpp: 0x%04x", enable_mask);
     if (ioctl(fd, AUDIO_ENABLE_AUDPP, &enable_mask) < 0) {
@@ -947,44 +1000,44 @@ status_t AudioHardware::doRouting()
     if (routes & AudioSystem::ROUTE_BLUETOOTH_SCO) {
         LOGE("Routing audio to Bluetooth PCM\n");
         ret = doAudioRouteOrMute(SND_DEVICE_BT);
-        msm72xx_enable_audpp(ADRC_DISABLE | EQ_DISABLE | RX_IIR_DISABLE);
+        msm72xx_enable_audpp(ADRC_DISABLE | EQ_DISABLE | RX_IIR_DISABLE, SND_DEVICE_BT);
     } else if ((routes & AudioSystem::ROUTE_HEADSET) &&
                (routes & AudioSystem::ROUTE_SPEAKER)) {
         LOGE("Routing audio to Wired Headset and Speaker\n");
         ret = doAudioRouteOrMute(SND_DEVICE_HEADSET_AND_SPEAKER);
-        msm72xx_enable_audpp(ADRC_ENABLE | EQ_ENABLE | IIR_ENABLE);
+        msm72xx_enable_audpp(ADRC_ENABLE | EQ_ENABLE | IIR_ENABLE, SND_DEVICE_HEADSET_AND_SPEAKER);
     } else if (routes & AudioSystem::ROUTE_HEADSET) {
         LOGE("Routing audio to Wired Headset\n");
         ret = doAudioRouteOrMute(SND_DEVICE_HEADSET);
-        msm72xx_enable_audpp(ADRC_DISABLE | EQ_DISABLE | RX_IIR_DISABLE);
+        msm72xx_enable_audpp(ADRC_DISABLE | EQ_DISABLE | RX_IIR_DISABLE, SND_DEVICE_HEADSET);
     } else if (routes & AudioSystem::ROUTE_EARPIECE) {
         LOGE("Routing audio to Handset\n");
         ret = doAudioRouteOrMute(SND_DEVICE_HANDSET);
-        msm72xx_enable_audpp(ADRC_DISABLE | EQ_DISABLE | RX_IIR_DISABLE);
+        msm72xx_enable_audpp(ADRC_DISABLE | EQ_DISABLE | RX_IIR_DISABLE, SND_DEVICE_HANDSET);
     } else if (routes & AudioSystem::ROUTE_SPEAKER) {
         LOGE("Routing audio to Speakerphone\n");
         ret = doAudioRouteOrMute(SND_DEVICE_SPEAKER);
-        msm72xx_enable_audpp(ADRC_ENABLE | EQ_ENABLE | IIR_ENABLE);
+        msm72xx_enable_audpp(ADRC_ENABLE | EQ_ENABLE | IIR_ENABLE, SND_DEVICE_SPEAKER);
     } else if (routes & AudioSystem::ROUTE_DUALMIC_HANDSET) {
         LOGE("Routing audio to handset with DualMike enabled\n");
         ret = doAudioRouteOrMute(SND_DEVICE_IN_S_SADC_OUT_HANDSET);
-        msm72xx_enable_audpp(ADRC_ENABLE | EQ_ENABLE | IIR_ENABLE);
+        msm72xx_enable_audpp(ADRC_ENABLE | EQ_ENABLE | IIR_ENABLE, SND_DEVICE_IN_S_SADC_OUT_HANDSET);
     } else if (routes & AudioSystem::ROUTE_DUALMIC_SPEAKER) {
         LOGE("Routing audio to Speakerphone with DualMike enabled\n");
         ret = doAudioRouteOrMute(SND_DEVICE_IN_S_SADC_OUT_SPEAKER_PHONE);
-        msm72xx_enable_audpp(ADRC_ENABLE | EQ_ENABLE | IIR_ENABLE);
+        msm72xx_enable_audpp(ADRC_ENABLE | EQ_ENABLE | IIR_ENABLE, SND_DEVICE_IN_S_SADC_OUT_SPEAKER_PHONE);
     } else if (routes & AudioSystem::ROUTE_TTY_DEVICE_FULL) {
         LOGE("Routing audio to TTY device in FULL mode\n");
         ret = doAudioRouteOrMute(SND_DEVICE_TTY_HEADSET);
-        msm72xx_enable_audpp(ADRC_DISABLE | EQ_DISABLE | RX_IIR_DISABLE);
+        msm72xx_enable_audpp(ADRC_DISABLE | EQ_DISABLE | RX_IIR_DISABLE, SND_DEVICE_TTY_HEADSET);
     } else if (routes & AudioSystem::ROUTE_TTY_DEVICE_HCO) {
         LOGE("Routing audio to TTY device in HCO mode\n");
         ret = doAudioRouteOrMute(SND_DEVICE_TTY_HCO);
-        msm72xx_enable_audpp(ADRC_DISABLE | EQ_DISABLE | RX_IIR_DISABLE);
+        msm72xx_enable_audpp(ADRC_DISABLE | EQ_DISABLE | RX_IIR_DISABLE, SND_DEVICE_TTY_HCO);
     } else if (routes & AudioSystem::ROUTE_TTY_DEVICE_VCO) {
         LOGE("Routing audio to TTY device in VCO mode\n");
         ret = doAudioRouteOrMute(SND_DEVICE_TTY_VCO);
-        msm72xx_enable_audpp(ADRC_DISABLE | EQ_DISABLE | RX_IIR_DISABLE);
+        msm72xx_enable_audpp(ADRC_DISABLE | EQ_DISABLE | RX_IIR_DISABLE, SND_DEVICE_TTY_VCO);
     } else {
         LOGI("Cannot route audio to unknown device\n");
     }
