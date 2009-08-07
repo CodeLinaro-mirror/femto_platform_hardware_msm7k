@@ -86,7 +86,7 @@ static int fd_voice_device = -1;
 // ----------------------------------------------------------------------------
 
 AudioHardware::AudioHardware() :
-    mInit(false), mMicMute(true), mBluetoothNrec(true), mBluetoothId(0),
+    mInit(false), mMicMute(false), mBluetoothNrec(true), mBluetoothId(0),
     mOutput(0), mInput(0), mSndEndpoints(NULL)
   {
 
@@ -659,6 +659,26 @@ static status_t set_volume_rpc(uint32_t device,
     close(fd);
     return NO_ERROR;
 }
+
+static status_t set_volume_all_rpc()
+{
+    int fd;
+
+    fd = open("/dev/msm_audio_dev_ctrl", O_RDWR);
+    if (fd < 0) {
+        LOGE("Cannot open msm_audio_dev_ctrl device\n");
+        return -1;
+    }
+
+    LOGV("Setting device volume for all devices to MAX");
+    if (ioctl(fd, AUDIO_SET_MAX_VOL_ALL)) {
+        LOGE("Cannot set volume to max on all devices\n");
+        close(fd);
+        return -1;
+    }
+    close(fd);
+    return NO_ERROR;
+}
 #endif
 
 #ifndef SURF8K
@@ -788,8 +808,9 @@ static status_t do_route_audio_dev_ctrl(uint32_t device,
     else if (inCall == false && fd_voice_device >= 0) {
         close(fd_voice_device);
         fd_voice_device = -1;
-        // reset device volume to max, so that audio playback volume is not impacted
-        set_volume_rpc(SND_DEVICE_CURRENT, SND_METHOD_VOICE, 1.0);
+        // reset device volume to max for all devices,
+        // so that audio playback volume is not impacted
+        set_volume_all_rpc();
         LOGE("Closed msm_voice after voice call\n");
     }
 
