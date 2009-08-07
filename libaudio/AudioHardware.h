@@ -162,6 +162,7 @@ private:
         virtual status_t    standby();
         virtual status_t    dump(int fd, const Vector<String16>& args);
                   bool          checkStandby();
+        virtual status_t    Open();
 
     private:
                 AudioHardware* mHardware;

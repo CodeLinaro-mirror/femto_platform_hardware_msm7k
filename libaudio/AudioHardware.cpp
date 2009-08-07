@@ -1067,12 +1067,11 @@ AudioHardware::AudioStreamOutMSM72xx::~AudioStreamOutMSM72xx()
     mHardware->closeOutputStream(this);
 }
 
-ssize_t AudioHardware::AudioStreamOutMSM72xx::write(const void* buffer, size_t bytes)
+// Open PCM driver and make it ready for rendering. This reduces latency
+// at rendering time and hence write blocked error reduced.
+status_t AudioHardware::AudioStreamOutMSM72xx::Open()
 {
-    // LOGE("AudioStreamOutMSM72xx::write(%p, %u)", buffer, bytes);
     status_t status = NO_INIT;
-    size_t count = bytes;
-    const uint8_t* p = static_cast<const uint8_t*>(buffer);
 
     if (mStandby) {
 
@@ -1121,6 +1120,24 @@ ssize_t AudioHardware::AudioStreamOutMSM72xx::write(const void* buffer, size_t b
         mStandby = false;
     }
 
+    return 0;
+
+Error:
+    if (mFd > 0) {
+        ::close(mFd);
+        mFd = -1;
+    }
+
+    return status;
+}
+
+ssize_t AudioHardware::AudioStreamOutMSM72xx::write(const void* buffer, size_t bytes)
+{
+    // LOGE("AudioStreamOutMSM72xx::write(%p, %u)", buffer, bytes);
+    size_t count = bytes;
+    const uint8_t* p = static_cast<const uint8_t*>(buffer);
+
+
     while (count) {
         ssize_t written = ::write(mFd, p, count);
         if (written >= 0) {
@@ -1142,16 +1159,6 @@ ssize_t AudioHardware::AudioStreamOutMSM72xx::write(const void* buffer, size_t b
     }
 #endif
     return bytes;
-
-Error:
-    if (mFd > 0) {
-        ::close(mFd);
-        mFd = -1;
-    }
-    // Simulate audio output timing in case of error
-    usleep(bytes * 1000000 / frameSize() / sampleRate());
-
-    return status;
 }
 
 status_t AudioHardware::AudioStreamOutMSM72xx::standby()
