@@ -76,12 +76,13 @@ public:
     unsigned char native_get_picture(int camfd, struct crop_info_t *cropInfo);
 	unsigned char native_start_snapshot(int camfd);
     unsigned char native_stop_snapshot(int camfd);
-    unsigned char native_jpeg_encode (void *pDim,  int pmemThumbnailfd,   int pmemSnapshotfd,   unsigned char *thumbnail_buf,   unsigned char *main_img_buf
-, void *pCrop);
+    unsigned char native_jpeg_encode (void *pDim,  int pmemThumbnailfd,   int pmemSnapshotfd,   unsigned char *thumbnail_buf,   
+                                      unsigned char *main_img_buf, void *pCrop, camera_encoding_rotate_t rotate);
 
 	unsigned char native_set_zoom(int camfd, void *pZm);
 	unsigned char native_get_zoom(int camfd, void *pZm);
 
+	void native_flip_image(int srcFd, int dstFd, int srcWidth, int srcHeight, int destWidth, int destHeight);
     unsigned char receiveRawPicture(void);
     void receivePreviewFrame(struct msm_frame_t *frame);
     void receiveJpegPicture(void);
@@ -115,7 +116,8 @@ private:
     int mRawWidth;
     int mRawHeightC;
     int mRawWidthC;
-
+    int mFlipFlag;
+    int mPostViewWidth, mPostViewHeight;
 	unsigned int frame_size;
 	int mbrightness;
 	float mZoomValuePrev, mZoomValueCurr;
@@ -204,7 +206,9 @@ private:
     };
 
     sp<PreviewPmemPool> mPreviewHeap;
+    sp<PreviewPmemPool> mPreviewHeapFlip;
     sp<RawPmemPool> mRawHeap;
+    sp<RawPmemPool> mPostViewHeap;
     sp<AshmemPool> mJpegHeap;
 	
     bool startCameraIfNecessary();

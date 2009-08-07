@@ -90,6 +90,12 @@ typedef struct {
     int height;
 } preview_size_type;
 
+union
+{
+  char dummy[sizeof(struct mdp_blit_req_list) + sizeof(struct mdp_blit_req) * 1];
+  struct mdp_blit_req_list list;
+} flipImage;
+
 static preview_size_type preview_sizes[] = {
  	{ 800, 480 }, //WVGA
  	{ 640, 480 }, //VGA
@@ -202,7 +208,8 @@ static inline void print_time()
 
     unsigned char (*LINK_jpeg_encoder_encode)(const char* file_name, const cam_ctrl_dimension_t *dimen, 
                                 const unsigned char* thumbnailbuf, int thumbnailfd,
-                                const unsigned char* snapshotbuf, int snapshotfd, common_crop_t *cropInfo) ;
+                                const unsigned char* snapshotbuf, int snapshotfd, common_crop_t *cropInfo,
+                                camera_encoding_rotate_t rotate) ;
    
     void (**LINK_camframe_callback)(
         struct msm_frame_t * frame);
@@ -327,7 +334,7 @@ namespace android {
     }
 
 
-     static int camerafd;
+    static int camerafd, fb_fd;
 	 static cam_parm_info_t pZoom;
      struct crop_info_t cropInfo;
      common_crop_t cropInfo_s;
@@ -381,6 +388,7 @@ namespace android {
        p.set("luma-adaptation", "18");
        p.set("zoom", "1.0");
        p.set("jpeg-quality", "85");
+       p.set("flip", "0");
 	   
       if (setParameters(p) != NO_ERROR) {
             LOGE("Failed to set default parameters?!");
@@ -509,6 +517,11 @@ namespace android {
 					::dlsym(libmmcamera, "jpeg_encoder_setMainImageQuality");
 
  #endif // DLOPEN_LIBMMCAMERA == 1
+          fb_fd = open("/dev/graphics/fb0", O_RDWR);
+          if (fb_fd < 0) {
+              LOGE("interface_init: fb0 open failed!\n");
+              return FALSE;
+          }
 
           camerafd = open(MSM_CAMERA, O_RDWR);
     if (camerafd < 0) {
@@ -704,6 +717,52 @@ unsigned char QualcommCameraHardware::native_unregister_preview_bufs(
   return TRUE;
 }
 
+void QualcommCameraHardware::native_flip_image(int srcFd, int dstFd, int imageWidth_s, int imageHeight_s,
+                                                   int imageWidth_d, int imageHeight_d)
+{
+  int result = 0;
+  struct mdp_blit_req *e;
+  struct timeval td1, td2;
+
+  /* Initialize yuv structure */
+  flipImage.list.count = 1;
+
+  e = &flipImage.list.req[0];
+
+  e->src.width = imageWidth_s;
+  e->src.height = imageHeight_s;
+  e->src.format = MDP_Y_CBCR_H2V2;
+  e->src.offset = 0;
+  e->src.memory_id = srcFd;
+
+  e->dst.width = imageWidth_d;
+  e->dst.height = imageHeight_d;
+  e->dst.format = MDP_Y_CBCR_H2V2;
+  e->dst.offset = 0;
+  e->dst.memory_id = dstFd;
+
+  LOGI(" Source FD = %d, Destination FD = %d",srcFd, dstFd);
+
+  e->transp_mask = 0xffffffff;
+  LOGI("\n Setting Flip/Rotate mode as %d ", mFlipFlag);
+  e->flags = mFlipFlag;
+  e->alpha = 0xff;
+
+  e->src_rect.x = 0;
+  e->src_rect.y = 0;
+  e->src_rect.w = imageWidth_s;
+  e->src_rect.h = imageHeight_s;
+
+  e->dst_rect.x = 0;
+  e->dst_rect.y = 0;
+  e->dst_rect.w = imageWidth_d;
+  e->dst_rect.h = imageHeight_d;
+
+  result = ioctl(fb_fd, MSMFB_BLIT, &flipImage.list);
+  if (result < 0) {
+    LOGE("MSM_FBIOBLT failed! line=%d\n", __LINE__);
+  }
+}
 unsigned char QualcommCameraHardware::native_start_preview(int camfd)
 {
   int ioctlRetVal = TRUE;
@@ -875,7 +934,8 @@ unsigned char QualcommCameraHardware::native_jpeg_encode (
   int pmemSnapshotfd, 
   unsigned char *thumbnail_buf, 
   unsigned char *main_img_buf,
-  void *pCrop)
+  void *pCrop,
+  camera_encoding_rotate_t rotate)
 {
   char jpegFileName[256] = {0};
   static int snapshotCntr = 0;
@@ -895,7 +955,7 @@ unsigned char QualcommCameraHardware::native_jpeg_encode (
 #endif
   if ( !LINK_jpeg_encoder_encode(jpegFileName, dimension,  
                             thumbnail_buf, pmemThumbnailfd,
-      main_img_buf, pmemSnapshotfd, cropInfo)) {
+      main_img_buf, pmemSnapshotfd, cropInfo, rotate)) {
       LOGV("native_jpeg_encode:%d@%s: jpeg_encoder_encode failed.\n", __LINE__, __FILE__);
     return FALSE;
   }
@@ -929,6 +989,19 @@ unsigned char QualcommCameraHardware::native_jpeg_encode (
         
         if (!mPreviewHeap->initialized()) {
             mPreviewHeap = NULL;
+            return false;
+        }
+        mPreviewHeapFlip =
+            new PreviewPmemPool(kRawFrameHeaderSize +
+                                mPreviewWidth * mPreviewHeight * 3/2,
+                                kPreviewBufferCount,
+                                mPreviewFrameSize,
+                                kRawFrameHeaderSize,
+                                "flip preview");
+
+        if (!mPreviewHeapFlip->initialized()) {
+            LOGE("Not initialized!");
+            mPreviewHeapFlip = NULL;
             return false;
         }
 
@@ -982,6 +1055,7 @@ unsigned char QualcommCameraHardware::native_jpeg_encode (
     void QualcommCameraHardware::deinitPreview()
     {
         mPreviewHeap = NULL;
+        mPreviewHeapFlip = NULL;
     }
 
     static int pict_count = 1;
@@ -1019,6 +1093,24 @@ unsigned char QualcommCameraHardware::native_jpeg_encode (
         if (!mRawHeap->initialized()) {
             LOGE("initRaw X failed: error initializing mRawHeap");
             mRawHeap = NULL;
+            return false;
+        }
+	mPostViewWidth = mRawWidth;
+	mPostViewHeight = mRawHeight;
+        LOGV("\n HAL : mPostViewWidth = %d, mPostViewHeight = %d ", mPostViewWidth, mPostViewHeight);
+
+        int mPostViewSize = mPostViewWidth * mPostViewHeight * 1.5;
+        mPostViewHeap =
+            new RawPmemPool("/dev/pmem_adsp",
+                            kRawFrameHeaderSize + mPostViewSize,
+                            kRawBufferCount,
+                            mPostViewSize,
+                            kRawFrameHeaderSize,
+                            "flip snapshot camera");
+
+        if (!mPostViewHeap->initialized()) {
+            LOGE("initRaw X failed: error initializing mPostViewHeap");
+            mPostViewHeap = NULL;
             return false;
         }
 
@@ -1067,6 +1159,7 @@ unsigned char QualcommCameraHardware::native_jpeg_encode (
                 LOGE("initRaw X failed: error initializing mJpegHeap.");
                 mJpegHeap = NULL;
                 mRawHeap = NULL;
+                mPostViewHeap = NULL;
                 return false;
             }
         }
@@ -1154,7 +1247,7 @@ unsigned char QualcommCameraHardware::native_jpeg_encode (
   free(dimension);
   free(dimensionC);
   close(camerafd);
-
+  close(fb_fd);
 
         
             
@@ -1187,7 +1280,8 @@ unsigned char QualcommCameraHardware::native_jpeg_encode (
     sp<IMemoryHeap> QualcommCameraHardware::getRawHeap() const
     {
         LOGV("getRawHeap");
-        return mRawHeap != NULL ? mRawHeap->mHeap : NULL;
+    //    return mRawHeap != NULL ? mRawHeap->mHeap : NULL;
+        return mPostViewHeap != NULL ? mPostViewHeap->mHeap : NULL;
     }
 
     sp<IMemoryHeap> QualcommCameraHardware::getPreviewHeap() const
@@ -1199,7 +1293,7 @@ unsigned char QualcommCameraHardware::native_jpeg_encode (
     sp<IMemoryHeap> QualcommCameraHardware::getPreviewHeapnew(int i) const
     {
         LOGV("getPreviewHeap");
-        return mPreviewHeap != NULL ? mPreviewHeap->mHeapnew[i] : NULL;
+        return mPreviewHeapFlip != NULL ? mPreviewHeapFlip->mHeapnew[i] : NULL;
     }
 
     status_t QualcommCameraHardware::startPreview(preview_callback cb,
@@ -1240,6 +1334,8 @@ unsigned char QualcommCameraHardware::native_jpeg_encode (
 		LOGV(" Camera App is Running %d %s ",mCameraRunning, (mCameraRunning ? "Yes" : "No"));
 #ifndef SURF8K
     if (mCameraRunning == 1) {
+            mFlipFlag = mParameters.getFlip();
+            LOGV("\n Got FLIP Value as %d ", mFlipFlag);
 			setSensorPreviewEffect(camerafd, mParameters.getEffect());
 			setSensorWBLighting(camerafd, mParameters.getWBLighting());		
 			setAntiBanding(camerafd, mParameters.getAntiBanding());
@@ -1299,6 +1395,7 @@ unsigned char QualcommCameraHardware::native_jpeg_encode (
                frame_count = 1;
          }
         mPreviewHeap = NULL;
+        mPreviewHeapFlip = NULL;
         mPreviewCallback = NULL;
 
 
@@ -1612,9 +1709,11 @@ unsigned char QualcommCameraHardware::native_jpeg_encode (
                     (unsigned int)frame->buffer)
                     break;
             }
-       
+        native_flip_image(mPreviewHeap->mHeapnew[previewframe_offset]->heapID(),
+                 mPreviewHeapFlip->mHeapnew[previewframe_offset]->heapID(), mPreviewWidth, mPreviewHeight,
+                                                        mPreviewWidth, mPreviewHeight);
     if (mPreviewCallback != NULL) {
-			mPreviewCallback(mPreviewHeap->mBuffers[previewframe_offset],
+               mPreviewCallback(mPreviewHeapFlip->mBuffers[previewframe_offset],
                              previewframe_offset, mPreviewCallbackCookie);
         }
     if (mRecordingCallback != NULL) {
@@ -1709,6 +1808,7 @@ unsigned char QualcommCameraHardware::native_jpeg_encode (
                frame_count = 1;
               }
 		mPreviewHeap = NULL;
+		mPreviewHeapFlip = NULL;
 		mRecordingCallback = NULL;
         LOGV("stopRecording: X");
     }
@@ -1776,8 +1876,9 @@ static ssize_t snapshot_offset = 0;
          #endif
 
                 LOGV("I am in receivesnapshot frames%d",(int)snapshot_offset);
-
-                mRawPictureCallback(mRawHeap->mBuffers[offset],
+               native_flip_image(mRawHeap->mHeap->getHeapID(), mPostViewHeap->mHeap->getHeapID(),
+                                      mRawWidthC, mRawHeightC, mPostViewWidth, mPostViewHeight );
+                mRawPictureCallback(mPostViewHeap->mBuffers[offset],
                                     mPictureCallbackCookie);
         }
     } else 
@@ -1792,7 +1893,24 @@ static ssize_t snapshot_offset = 0;
         if (mJpegPictureCallback != NULL && ret) {
 
 			mJpegSize = 0;
-         errorvalue = native_jpeg_encode(dimensionC, pmemThumbnailfd, pmemSnapshotfd,thumbnail_buf,main_img_buf, &cropInfo_s);
+         camera_encoding_rotate_t rotate;
+         switch(mFlipFlag){
+             case MDP_ROT_90:
+                 rotate = CAMERA_ENCODING_ROTATE_90;
+                 break;
+             case MDP_ROT_180:
+                 rotate = CAMERA_ENCODING_ROTATE_180;
+                 break;
+             case MDP_ROT_270:
+                 rotate = CAMERA_ENCODING_ROTATE_270;
+                 break;
+             default:
+                 rotate = CAMERA_ENCODING_ROTATE_0;
+                 break;
+         }
+         LOGV(" Image Rotate mode set to %d ", rotate);
+         errorvalue = native_jpeg_encode(dimensionC, pmemThumbnailfd, pmemSnapshotfd,
+                                         thumbnail_buf,main_img_buf, &cropInfo_s, rotate);
       if (!errorvalue) {
 	        LOGE("jpeg encoding failed\n");
            rete = FALSE;
@@ -1818,6 +1936,7 @@ static ssize_t snapshot_offset = 0;
              pict_count++;
             }
             mRawHeap = NULL;
+            mPostViewHeap = NULL;
 
             {
 
@@ -1903,6 +2022,7 @@ static ssize_t snapshot_offset = 0;
 	     pict_count++;
             }   
 	   mRawHeap = NULL;     
+	   mPostViewHeap = NULL;
 
 	                  {
 					   
