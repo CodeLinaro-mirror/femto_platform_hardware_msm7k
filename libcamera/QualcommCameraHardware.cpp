@@ -1410,6 +1410,7 @@ status_t QualcommCameraHardware::takePicture(shutter_callback shutter_cb,
   stopPreviewInternal();
 
   if (!initRaw(jpeg_cb!=NULL)) {
+    mCameraState = QCS_IDLE;
     LOGE("initRaw failed.  Not taking picture.");
     return UNKNOWN_ERROR;
   }
