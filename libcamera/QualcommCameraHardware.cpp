@@ -181,6 +181,7 @@ static const char* autofocusvalues[] = {
 #define POST_TAKE_PICTURE '1'
 #define POST_OTHER '2'
 #define POST_CANCEL_PICTURE '3'
+#define POST_TAKE_RAW_SNAPSHOT '4'
 
 static unsigned clp2(unsigned x) {
         x = x - 1;
@@ -342,7 +343,8 @@ namespace android {
           mZoomValueCurr(1),
           mZoomValuePrev(1),
           mZoomInitialised(FALSE),
-          mCameraRunning(FALSE)
+          mCameraRunning(FALSE),
+          mRawSnapshotSize(0)
     {
 
         LOGV("constructor E");
@@ -395,6 +397,9 @@ namespace android {
         // List of whitebalance values
         p.set("whitebalance-values",
               "auto,custom,incandescent,fluorescent,daylight,cloudy,twilight,shade");
+
+       // List of supported picture types (jpeg/raw/..)
+       p.set("picture-format-values", "jpeg,raw");
 
     /**********INITIALIZING CAMERA DIMENSIONS********/
 
@@ -482,7 +487,20 @@ namespace android {
             }
            break;
 			}
-
+        case POST_TAKE_RAW_SNAPSHOT :
+        {
+            LOGV("Read character take raw snapshot");
+            sp<QualcommCameraHardware> obj=QualcommCameraHardware::getInstance();
+            if (obj!=NULL) {
+                obj->receiveRawSnapshot();
+            }
+            else
+            {
+                LOGV("Object already destroyed");
+                exit_flag  = 1;
+            }
+            break;
+         }
         case POST_OTHER:
          {
            LOGV("Support for other handler may be added here in future");
@@ -701,6 +719,9 @@ namespace android {
     pmemBuf.cbcr_off = PAD_TO_WORD(y_size);
     pmemBuf.active   = active;
 
+    if (pmem_type == MSM_PMEM_RAW_MAINIMG)
+        pmemBuf.cbcr_off = 0;
+
     if ( unregister ) {
       ioctl_cmd = MSM_CAM_IOCTL_UNREGISTER_PMEM;
     } else {
@@ -780,6 +801,22 @@ unsigned char QualcommCameraHardware::native_start_preview(int camfd)
   return TRUE;
 }
 
+unsigned char QualcommCameraHardware::native_register_raw_snapshot_bufs(int camfd,
+                                                                        void *pDim,
+                                                                        int pmemsnapshotfd,
+                                                                        unsigned char * main_img_buf)
+{
+    cam_ctrl_dimension_t *dimension = (cam_ctrl_dimension_t *) pDim;
+
+    int y_off = 0;
+
+    /* For original snapshot */
+    reg_unreg_buf(camfd, dimension->raw_picture_width,
+    dimension->raw_picture_height,
+    pmemsnapshotfd, main_img_buf, MSM_PMEM_RAW_MAINIMG, FALSE, TRUE);
+
+    return TRUE;
+}
 
 unsigned char QualcommCameraHardware::native_register_snapshot_bufs(
   int camfd,
@@ -811,6 +848,22 @@ unsigned char QualcommCameraHardware::native_register_snapshot_bufs(
         TRUE);
 
   return TRUE;
+}
+
+unsigned char QualcommCameraHardware::native_unregister_raw_snapshot_bufs(int camfd,
+                                                                          void *pDim,
+                                                                          int pmemSnapshotfd,
+                                                                          unsigned char * main_img_buf)
+{
+    cam_ctrl_dimension_t *dimension = (cam_ctrl_dimension_t *) pDim;
+
+    int y_off = 0;
+    /* For original snapshot */
+    reg_unreg_buf(camfd, dimension->raw_picture_width,
+    dimension->raw_picture_height,
+    pmemSnapshotfd, main_img_buf, MSM_PMEM_RAW_MAINIMG, TRUE, TRUE);
+
+    return TRUE;
 }
 
 unsigned char QualcommCameraHardware::native_unregister_snapshot_bufs(
@@ -888,6 +941,24 @@ unsigned char QualcommCameraHardware::native_stop_preview (int camfd)
 	return TRUE;
 }
 
+unsigned char QualcommCameraHardware::native_start_raw_snapshot(int camfd)
+{
+    int ret;
+    struct msm_ctrl_cmd ctrlCmd;
+
+    ctrlCmd.timeout_ms = 1000;
+    ctrlCmd.type = CAMERA_START_RAW_SNAPSHOT;
+    ctrlCmd.length = 0;
+    ctrlCmd.value = NULL;
+    ctrlCmd.resp_fd = camfd;
+
+    if ((ret = ioctl(camfd, MSM_CAM_IOCTL_CTRL_COMMAND, &ctrlCmd)) < 0) {
+        LOGE("native_start_raw_snapshot: ioctl failed. ioctl return value is %d \n", ret);
+        ret = ctrlCmd.status;
+        return FALSE;
+    }
+    return TRUE;
+}
 
 unsigned char QualcommCameraHardware::native_start_snapshot (int camfd)
 {
@@ -1038,6 +1109,32 @@ void QualcommCameraHardware::deinitPreview()
     }
 
     static int pict_count = 1;
+
+bool QualcommCameraHardware::initRawSnapshot()
+{
+    LOGE("QualcommCameraHardware::initRawSnapshot + ");
+
+    LOGV("initRaw: picture size=%dx%d",mRawWidth, mRawHeight);
+    if ((native_set_dimension(camerafd, dimension) != TRUE)) {
+        return FALSE;
+    }
+
+    mRawSnapshotSize = dimension->raw_picture_height * dimension->raw_picture_width;
+    LOGV("raw_snapshot_buffer_size = %d, raw_picture_height = %d, raw_picture_width = %d",
+            mRawSnapshotSize, dimension->raw_picture_height, dimension->raw_picture_width);
+
+    main_img_buf = hal_mmap(mRawSnapshotSize, &pmemSnapshotfd);
+
+    LOGV("hal_mmap raw snapshot pbuf = 0x%x, pmem_fd = %d\n", (unsigned int)main_img_buf, pmemSnapshotfd);
+    if (main_img_buf == NULL) {
+        LOGE("initrawsnapshot : ERROR cannot allocate main memory");
+        return false;
+    }
+    native_register_raw_snapshot_bufs(camerafd, dimension, pmemSnapshotfd, main_img_buf);
+
+    LOGV("initRawSnapshot X success");
+    return true;
+}
 
     bool QualcommCameraHardware::initRaw(bool initJpegHeap)
     {
@@ -1396,37 +1493,53 @@ status_t QualcommCameraHardware::takePicture(shutter_callback shutter_cb,
   Mutex::Autolock l(&mLock);
   print_time();
 
-  char request = POST_TAKE_PICTURE;
+    char request = (!strcmp(mParameters.getPictureFormat(),"jpeg")) ? POST_TAKE_PICTURE : POST_TAKE_RAW_SNAPSHOT;
 
 	unsigned char  rc ;
+    if(request == POST_TAKE_PICTURE)
     {
-    Mutex::Autolock lock(&mStateLock);
-    while(mCameraState != QCS_IDLE)
-      mStateWait.wait(mStateLock);
-    mCameraState = QCS_WAITING_JPEG;
+        Mutex::Autolock lock(&mStateLock);
+        while(mCameraState != QCS_IDLE)
+            mStateWait.wait(mStateLock);
+        mCameraState = QCS_WAITING_JPEG;
     }
-  stopPreviewInternal();
 
-  if (!initRaw(jpeg_cb!=NULL)) {
-    mCameraState = QCS_IDLE;
-    LOGE("initRaw failed.  Not taking picture.");
-    return UNKNOWN_ERROR;
-  }
+    stopPreviewInternal();
 
+    if(request == POST_TAKE_PICTURE) {
+        if (!initRaw(jpeg_cb!=NULL)) {
+        LOGE("initRaw failed.  Not taking picture.");
+        return UNKNOWN_ERROR;
+        }
+    } else {
+        if(!initRawSnapshot())
+        {
+            LOGE ("initRawSnapshot failed. Not taking Raw Snapshot");
+            return UNKNOWN_ERROR;
+        }
+    }
 
-  {
-    Mutex::Autolock cbLock(&mCallbackLock);
-			LOGE("TAKE PICTURE LOCK ACQUIRED");
-                        mShutterCallback = shutter_cb;
-                        mRawPictureCallback = raw_cb;
-                        mJpegPictureCallback = jpeg_cb;
-                        mPictureCallbackCookie = user;
-  }
+    {
+        Mutex::Autolock cbLock(&mCallbackLock);
+        LOGE("TAKE PICTURE LOCK ACQUIRED");
+        mShutterCallback = shutter_cb;
+        mRawPictureCallback = raw_cb;
+        mJpegPictureCallback = jpeg_cb;
+        mPictureCallbackCookie = user;
+    }
 
-  if (native_start_snapshot(camerafd) == FALSE) {
-    LOGE("main:%d start_preview failed!\n", __LINE__);
-    return UNKNOWN_ERROR;
-  }
+    if(request == POST_TAKE_PICTURE) {
+        if (native_start_snapshot(camerafd) == FALSE) {
+        LOGE("main:%d start_preview failed!\n", __LINE__);
+        return UNKNOWN_ERROR;
+        }
+    } else {
+        if(native_start_raw_snapshot(camerafd)== FALSE) {
+        LOGE("native start raw snapshot failed ");
+        return UNKNOWN_ERROR;
+        }
+    }
+
   write(handler_request[1],&request,1);
 
   LOGV("takePicture: X");
@@ -1801,6 +1914,63 @@ QualcommCameraHardware::notifyShutter()
 }
 
 static ssize_t snapshot_offset = 0;
+
+unsigned char  QualcommCameraHardware::receiveRawSnapshot()
+{
+    LOGV("receiveRawSnapshot: E");
+
+    unsigned char errorvalue = FALSE;
+    unsigned char ret = FALSE;
+    unsigned char rete = TRUE;
+
+    notifyShutter();
+    if (mRawPictureCallback != NULL) {
+        if(( ret=native_get_picture(camerafd, &cropInfo))== FALSE) {
+            LOGE("main:%d getPicture failed!\n", __LINE__);
+            rete = FALSE;
+        } else {
+#ifdef DUMP_RAW_SNAPSHOT
+            dump_to_file("data/rawsnapshot.raw",
+                (uint8_t *)main_img_buf , mRawSnapshotSize );
+#endif
+
+            // Create a Ashmemm heap and copy rawimage to ashmem to send it to
+            // camera app
+            mRawSnapshotHeap = NULL;
+            mRawSnapshotHeap = new AshmemPool(mRawSnapshotSize,
+                                                             1,
+                                              mRawSnapshotSize,
+                                                             0,
+                                                 "rawsnapshot");
+            if (!mRawSnapshotHeap->initialized()) {
+                LOGE("mRawHeap initialization X failed: error initializing mRawHeap.");
+                mRawSnapshotHeap = NULL;
+                rete = FALSE;
+            } else {
+                memcpy(mRawSnapshotHeap->mHeap->base(), main_img_buf, mRawSnapshotSize);
+                if(mJpegPictureCallback)
+                    mJpegPictureCallback(mRawSnapshotHeap->mBuffers[0], mPictureCallbackCookie);
+                else rete = FALSE;
+                usleep(500*1000);
+            }
+
+        }
+    } else {
+        rete = FALSE;
+    }
+
+    native_unregister_raw_snapshot_bufs(camerafd,
+                                      dimension,
+                                      pmemSnapshotfd,
+                                      main_img_buf);
+    mRawSnapshotHeap = NULL;
+    int   rc = hal_munmap(pmemSnapshotfd, main_img_buf,
+                     mRawSnapshotSize);
+
+    LOGV("hal_munmap raw snapshot buffer return value: %d\n", rc);
+    LOGE("receiveRawSnapshot: X");
+    return rete;
+}
 
 unsigned char  QualcommCameraHardware::receiveRawPicture()
 {
