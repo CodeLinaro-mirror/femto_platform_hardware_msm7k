@@ -73,8 +73,12 @@ public:
 
 	unsigned char native_register_snapshot_bufs(int camfd, void *pDim, int pmemthumbnailfd, int pmemsnapshotfd, unsigned char *thumbnail_buf, unsigned char *main_img_buf);
     unsigned char native_unregister_snapshot_bufs(int camfd,void *pDim,int pmemThumbnailfd, int pmemSnapshotfd, unsigned char *thumbnail_buf, unsigned char *main_img_buf);
+    unsigned char native_register_raw_snapshot_bufs(int camfd, void *pDim, int pmemsnapshotfd, unsigned char *main_img_buf);
+    unsigned char native_unregister_raw_snapshot_bufs(int camfd, void *pDim, int pmemSnapshotfd, unsigned char * main_img_buf);
+
     unsigned char native_get_picture(int camfd, struct crop_info *cropInfo);
 	unsigned char native_start_snapshot(int camfd);
+    unsigned char native_start_raw_snapshot(int camfd);
     unsigned char native_stop_snapshot(int camfd);
     unsigned char native_jpeg_encode (void *pDim,  int pmemThumbnailfd,   int pmemSnapshotfd,   unsigned char *thumbnail_buf,   unsigned char *main_img_buf, void *pCrop);
 
@@ -83,6 +87,7 @@ public:
     unsigned char native_get_maxZoom(int camfd, void *pZm);
 
     unsigned char receiveRawPicture(void);
+    unsigned char receiveRawSnapshot(void);
     void receivePreviewFrame(struct msm_frame *frame);
     void receiveJpegPicture(void);
     void receiveJpegPictureFragment(
@@ -114,6 +119,7 @@ private:
     int mPreviewWidth;
     int mRawHeight;
     int mRawWidth;
+    int mRawSnapshotSize;
 	unsigned int frame_size;
 	int mbrightness;
 	float mZoomValuePrev, mZoomValueCurr;
@@ -204,11 +210,13 @@ private:
     sp<PreviewPmemPool> mPreviewHeap;
     sp<RawPmemPool> mRawHeap;
     sp<AshmemPool> mJpegHeap;
+    sp<AshmemPool> mRawSnapshotHeap;
 	
     bool startCameraIfNecessary();
     bool initPreview();
     void deinitPreview();
     bool initRaw(bool initJpegHeap);
+    bool initRawSnapshot();
 
     void initDefaultParameters();
     
