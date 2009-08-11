@@ -30,6 +30,7 @@ GENERIC_CFLAGS:= -Dlrintf=_ffix_r -D__align=__alignx -include stdint.h \
         -Dsvcsm_create=svcrtr_create \
         -DCONFIG_MSM7600  \
         -DDLOPEN_LIBMMCAMERA=$(DLOPEN_LIBMMCAMERA) \
+	-D_ANDROID_ \
 	-include camera_defs_i.h 
 
 LOCAL_CFLAGS+= $(GENERIC_CFLAGS)
