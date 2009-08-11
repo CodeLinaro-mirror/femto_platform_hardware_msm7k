@@ -1504,7 +1504,6 @@ status_t AudioHardware::AudioStreamInMSM72xx::standby()
             ::close(mFd);
             mFd = -1;
         }
-        mHardware->checkMicMute();
         mState = AUDIO_INPUT_CLOSED;
     }
     return NO_ERROR;
