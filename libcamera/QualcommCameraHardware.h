@@ -225,6 +225,7 @@ private:
 	 void  setSensorWBLighting(int, const char*);
     void  setAntiBanding(int, const char*);
     void  setISOValue(int, const char*);
+    int8_t  setHJR(int camfd, int8_t hjr_status);
     void  setAutoexposureValue(int, const char*);
     void  setLensshadingValue(int, const char*);
     int   setAutoFocusValue(int, const char*);
