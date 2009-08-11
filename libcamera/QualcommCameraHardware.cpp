@@ -1277,7 +1277,6 @@ status_t QualcommCameraHardware::startPreview(preview_callback cb,
 		mCameraRunning = mParameters.getCameraEnabledVal();
 		LOGV(" Camera App is Running %d %s ",mCameraRunning, (mCameraRunning ? "Yes" : "No"));
 
-      if (mCameraRunning == 1) {
          setSensorPreviewEffect(camerafd, mParameters.getEffect());
          setSensorWBLighting(camerafd, mParameters.getWBLighting());
          setISOValue(camerafd, mParameters.getISOValue());
@@ -1285,7 +1284,6 @@ status_t QualcommCameraHardware::startPreview(preview_callback cb,
          setAutoexposureValue(camerafd, mParameters.getAutoexposureValue());
          setLensshadingValue(camerafd, mParameters.getLensshadingValue());
 
-		}
         LOGV("waiting for QCS_PREVIEW_IN_PROGRESS");
 
         LOGV("startPreview X");
