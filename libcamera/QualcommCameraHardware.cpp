@@ -154,7 +154,7 @@ static const char* anti_banding_values[] = {
 
 static const char* isovalues[] = {
     "auto",
-    "ISODEBLUR",
+    "ISO_HJR",
     "ISO100",
     "ISO200",
     "ISO400",
@@ -408,7 +408,7 @@ namespace android {
        p.setPreviewSize(ps->width, ps->height);
 
         // List of ISO values
-        p.set("iso-values", "auto,ISODEBLUR,ISO100,ISO200,ISO400,ISO800");
+        p.set("iso-values", "auto,ISO_HJR,ISO100,ISO200,ISO400,ISO800");
 
         // List of Auto exposure modes
         p.set("exposure-values", "frameaverage,centerweighted,spotmetering");
@@ -2464,6 +2464,23 @@ void QualcommCameraHardware::setAutoexposureValue(int camfd, const char* autoexp
     }
 }
 
+int8_t  QualcommCameraHardware::setHJR(int camfd, int8_t hjr_status)
+{
+    int ioctlRetVal = TRUE;
+    struct msm_ctrl_cmd ctrlCmd;
+
+    ctrlCmd.timeout_ms = 1000;
+    ctrlCmd.type       = CAMERA_SET_PARM_HJR;
+    ctrlCmd.length     = sizeof(int8_t);
+    ctrlCmd.value      = &hjr_status;
+    ctrlCmd.resp_fd = camfd;
+    if ((ioctlRetVal = ioctl(camfd, MSM_CAM_IOCTL_CTRL_COMMAND, &ctrlCmd)) < 0) {
+        LOGE("setHJR : ioctl failed. ioctl return value is %d \n", ioctlRetVal);
+        return FALSE;
+    }
+    return TRUE;
+}
+
 void  QualcommCameraHardware::setISOValue(int camfd, const char* iso)
 {
     camera_iso_mode_type iso_value = CAMERA_ISO_AUTO;
@@ -2476,16 +2493,29 @@ void  QualcommCameraHardware::setISOValue(int camfd, const char* iso)
     ctrlCmd.value = (void *) &iso_value;
     ctrlCmd.resp_fd = camfd;
 
-
-    for (int i=0; i<MAX_ISO_VALUES; i++) {
-        if (! strcmp(isovalues[i], iso)) {
-            LOGV("In setISOValue ..., setting match : %s : %d ", iso , i);
-				iso_value = (camera_iso_mode_type)i;
-            if ((ret = ioctl(camfd, MSM_CAM_IOCTL_CTRL_COMMAND, &ctrlCmd)) < 0) {
-               LOGE("native_set_iso: ioctl failed. ioctl return value is %d \n", ret);
-            }
-            break;
+    if( !strcmp(iso, "ISO_HJR") ){
+    // ISO with HJR is not supported for raw snapshot
+        if( !strcmp(mParameters.getPictureFormat(),"raw") ) {
+            LOGE("setISOValue : HJR not supported for raw snapshot.");
+            return;
         }
+        if( setHJR(camfd, TRUE) == FALSE ) {
+            LOGE("setISOValue : setHJR returned FALSE");
+            return;
+        }
+        LOGV("In setISOValue ..., setting ISO with HKR");
+        iso_value = CAMERA_ISO_DEBLUR;
+    } else {
+        for (int i=0; i<MAX_ISO_VALUES; i++) {
+            if (! strcmp(isovalues[i], iso)) {
+                LOGV("In setISOValue ..., setting match : %s : %d ", iso , i);
+                iso_value = (camera_iso_mode_type)i;
+                break;
+            }
+        }
+    }
+    if ((ret = ioctl(camfd, MSM_CAM_IOCTL_CTRL_COMMAND, &ctrlCmd)) < 0) {
+        LOGE("native_set_iso: ioctl failed. ioctl return value is %d \n", ret);
     }
 }
 
