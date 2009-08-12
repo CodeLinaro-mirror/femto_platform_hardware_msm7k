@@ -365,7 +365,7 @@ namespace android {
      static cam_parm_info_t pZoom;
      struct crop_info cropInfo;
      common_crop_t cropInfo_s;
-     pthread_t cam_conf_thread, frame_thread , handler_thread;
+     pthread_t cam_conf_thread, frame_thread , handler_thread, w_thread;
      static struct msm_frame frames[PREVIEW_FRAMES_NUM];
      static cam_ctrl_dimension_t *dimension = NULL;
      static int pmemThumbnailfd = 0, pmemSnapshotfd = 0;
@@ -512,8 +512,18 @@ namespace android {
   }
 
 
+    void *opencamerafd(void *data) {
+        camerafd = open(MSM_CAMERA_CONTROL, O_RDWR);
+        return NULL;
+    }
+
+
     bool QualcommCameraHardware::startCameraIfNecessary()
     {
+        if ((pthread_create(&w_thread, NULL, opencamerafd, NULL)) != 0) {
+            LOGE("Camera open thread creation failed");
+            return FALSE;
+        }
 
  #if DLOPEN_LIBMMCAMERA == 1
 
@@ -565,8 +575,11 @@ namespace android {
                 ::dlsym(libqcamera, "release_camafctrl_thread");
 
  #endif // DLOPEN_LIBMMCAMERA == 1
+    if (pthread_join(w_thread, NULL) != 0) {
+        LOGE("Camera open thread exit failed");
+        return FALSE;
+    }
 
-          camerafd = open(MSM_CAMERA_CONTROL, O_RDWR);
     if (camerafd < 0) {
           LOGE("interface_init: msm_camera opened failed!\n");
            return FALSE;
