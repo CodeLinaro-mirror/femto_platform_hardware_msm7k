@@ -1,4 +1,6 @@
 ifeq ($(strip $(BOARD_USES_QCOM_HARDWARE)), true)
+BUILD_OLD_LIBCAMERA:= true
+ifeq ($(BUILD_OLD_LIBCAMERA),true)
 
 # When zero we link against libqcamera; when 1, we dlopen libqcamera.
 DLOPEN_LIBMMCAMERA:=1
@@ -58,6 +60,7 @@ endif
 LOCAL_MODULE:= libcamera
 include $(BUILD_SHARED_LIBRARY)
 
-endif
 
+endif # not BUILD_TINY_ANDROID
+endif # not BUILD_OLD_LIBCAMERA
 endif # BOARD_USES_QCOM_HARDWARE

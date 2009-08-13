@@ -213,6 +213,12 @@ AudioStreamIn* AudioHardware::openInputStream(
         int inputSource, int format, int channelCount, uint32_t sampleRate,
         status_t *status, AudioSystem::audio_in_acoustics acoustic_flags)
 {
+    // check for valid input source
+    if ((inputSource < AudioRecord::DEFAULT_INPUT) ||
+        (inputSource >= AudioRecord::NUM_INPUT_SOURCES)) {
+        return 0;
+    }
+
     mLock.lock();
     // input stream already open?
     if (mInput) {
