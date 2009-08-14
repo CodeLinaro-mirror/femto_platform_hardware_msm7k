@@ -2109,9 +2109,15 @@ void  QualcommCameraHardware::setAntiBanding(int camfd, const char* antibanding)
   for (int i=0; i<MAX_ANTI_BANDING_VALUES; i++) {
     if (! strcmp(anti_banding_values[i], antibanding)) {
       LOGV("In setAntiBanding ..., setting match : %s : %d ", antibanding, i);
-      antibandvalue = i;
-      ctrlCmd.value      = (void *)&antibandvalue;
-
+      if (! strcmp("auto", antibanding)) {
+        ctrlCmd.type       = CAMERA_ENABLE_AFD;
+        ctrlCmd.length     = 0;
+        ctrlCmd.value      = NULL;
+      }
+      else {
+        antibandvalue = i;
+        ctrlCmd.value      = (void *)&antibandvalue;
+      }
       if((ioctlRetVal = ioctl(camfd, MSM_CAM_IOCTL_CTRL_COMMAND, &ctrlCmd)) < 0) {
         LOGE("setAntiBanding : ioctl failed. ioctl return value is %d \n", ioctlRetVal);
       }
