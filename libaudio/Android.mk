@@ -19,6 +19,10 @@ ifneq ($(TARGET_SIMULATOR),true)
 LOCAL_SHARED_LIBRARIES += libdl
 endif
 
+ifeq ($(BOARD_USES_QCOM_AUDIO_V2), true)
+    LOCAL_CFLAGS += -DAUDIOV2
+endif
+
 ifeq ($(strip $(BOARD_USES_QCOM_7x_CHIPSET)), true)
     LOCAL_CFLAGS += -DSURF
 else ifeq ($(strip $(BOARD_USES_QCOM_8x_CHIPSET)), true)

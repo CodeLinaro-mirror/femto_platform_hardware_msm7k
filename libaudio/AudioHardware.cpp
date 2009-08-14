@@ -85,6 +85,20 @@ static int fd_voice_device = -1;
 #define VOICE_MEMO_DEVICE "/dev/msm_voicememo"
 #endif
 
+// Audio V2 implementation specific
+#ifdef AUDIOV2
+
+static int fd_voice_device = -1;
+static int fd_audio_devctl = -1;
+
+struct msm_snd_device_list dev_list;
+struct msm_audio_route_config route_cfg;
+
+#define AUDIO_DEV_CTRL "/dev/msm_audio_dev_ctrl"
+#define VOICE_NODE "/dev/msm_voice"
+#define PCM_DEC_DEVICE "/dev/msm_pcm_dec"
+#endif
+
 // ----------------------------------------------------------------------------
 
 AudioHardware::AudioHardware() :
@@ -147,6 +161,64 @@ AudioHardware::AudioHardware() :
     SND_DEVICE_TTY_VCO=AudioSystem::ROUTE_TTY_DEVICE_VCO;
     mInit = true;
 #endif  // SURF8K
+
+#ifdef AUDIOV2
+
+    fd_audio_devctl = open(AUDIO_DEV_CTRL, O_RDWR);
+
+    if (fd_audio_devctl > 0)
+    {
+       int rc = ioctl(fd_audio_devctl, AUDIO_GET_NUM_SND_DEVICE, &dev_list.num_dev);
+       if (rc < 0) {
+         LOGE("Unable to get number of snd device\n");
+         return;
+       }
+
+       dev_list.list = (msm_snd_device_info *) malloc(dev_list.num_dev * sizeof(struct msm_snd_device_info));
+
+       if (!dev_list.list) {
+         LOGE("Unable to allocate memory for device list\n");
+         return;
+       }
+
+       rc = ioctl(fd_audio_devctl, AUDIO_GET_SND_DEVICES, &dev_list);
+       if (rc < 0) {
+         LOGE("Unable to get device list\n");
+         return;
+       }
+
+       int nNumDevices = 0;
+
+       for (nNumDevices = 0; nNumDevices < dev_list.num_dev; nNumDevices++) {
+          LOGI("device id=%d name=%s cap %x\n", dev_list.list[nNumDevices].dev_id,
+           dev_list.list[nNumDevices].dev_name, dev_list.list[nNumDevices].dev_cap);
+
+          if (dev_list.list[nNumDevices].dev_cap & MSM_SNDDEV_CAP_VOICE) {
+                if (dev_list.list[nNumDevices].dev_cap & MSM_SNDDEV_CAP_RX) {
+                   route_cfg.stream_type = AUDIO_ROUTE_STREAM_VOICE_RX;
+                   route_cfg.dev_id = dev_list.list[nNumDevices].dev_id;
+                   rc = ioctl(fd_audio_devctl, AUDIO_ROUTE_STREAM, &route_cfg);
+                   if (rc < 0) {
+                      LOGE("Unable route voice rx\n");
+                   }
+                } else if (dev_list.list[nNumDevices].dev_cap & MSM_SNDDEV_CAP_TX) {
+                   route_cfg.stream_type = AUDIO_ROUTE_STREAM_VOICE_TX;
+                   route_cfg.dev_id = dev_list.list[nNumDevices].dev_id;
+                   rc = ioctl(fd_audio_devctl, AUDIO_ROUTE_STREAM, &route_cfg);
+                   if (rc < 0) {
+                      LOGE("Unable route voice tx\n");
+                   }
+                }
+          }
+       }
+
+       mInit = true;
+    }
+    else
+    {
+      LOGE("Audio Control opening device failed");
+    }
+#endif
 }
 
 AudioHardware::~AudioHardware()
@@ -160,6 +232,15 @@ AudioHardware::~AudioHardware()
     if (m7xsnddriverfd > 0)
     {
       close(m7xsnddriverfd);
+    }
+#endif
+
+#if AUDIOV2
+    if (fd_audio_devctl > 0)
+    {
+      close(fd_audio_devctl);
+      fd_audio_devctl = -1;
+      free(dev_list.list);
     }
 #endif
 
@@ -826,6 +907,52 @@ static status_t do_route_audio_rpc(int m7xsnddriverfd, uint32_t device,
     LOGE("rpc_snd_set_device(%d, %d, %d)\n", device, ear_mute, mic_mute);
 #endif
 
+// If AudioV2 is supported, then route voice call / enable audio devices
+#if AUDIOV2
+
+    // Voice call is connected
+    if (ear_mute == false && fd_voice_device == -1) {
+
+       fd_voice_device = open(VOICE_NODE, O_RDWR);
+
+       if (fd_voice_device < 0) {
+          LOGE("Unable to open voice driver\n");
+          return -EPERM;
+       } else {
+          if (fd_audio_devctl < 0)
+          {
+              LOGE("Driver did not open");
+              return -EPERM;
+          }
+
+          // Enable the MIC and Earpiece for the Voicecall processing
+          ioctl(fd_audio_devctl, AUDIO_ENABLE_SND_DEVICE, &dev_list.list[0].dev_id);
+          ioctl(fd_audio_devctl, AUDIO_ENABLE_SND_DEVICE, &dev_list.list[1].dev_id);
+
+          // Start Voice call
+          ioctl(fd_voice_device, AUDIO_START, 0);
+       }
+    }
+    // Voice call is disconnected
+    else if (ear_mute == true && fd_voice_device >=0)
+    {
+       // Stop Voice call
+       close(fd_voice_device);
+       fd_voice_device = -1;
+
+       // Disable the devices
+       ioctl(fd_audio_devctl, AUDIO_DISABLE_SND_DEVICE, &dev_list.list[0].dev_id);
+       ioctl(fd_audio_devctl, AUDIO_DISABLE_SND_DEVICE, &dev_list.list[1].dev_id);
+    }
+    else
+    {
+       LOGE("Unknown route combination (%d, %d, %d)\n", device, ear_mute, mic_mute);
+       return -EINVAL;
+    }
+
+    return NO_ERROR;
+#endif
+
     if (m7xsnddriverfd < 0) {
         LOGE("Can not open snd device");
         return -EPERM;
@@ -1139,7 +1266,11 @@ status_t AudioHardware::AudioStreamOutMSM72xx::Open()
         // open driver
         LOGV("open driver");
 
+#ifdef AUDIOV2
+        status = ::open(PCM_DEC_DEVICE, O_WRONLY);
+#else
         status = ::open(PCM_OUT_DEVICE, O_RDWR);
+#endif
         if (status < 0) {
             LOGE("Cannot open pcm device for write");
             goto Error;
@@ -1215,6 +1346,15 @@ ssize_t AudioHardware::AudioStreamOutMSM72xx::write(const void* buffer, size_t b
 #ifndef SURF8K 
     if (mStartCount) {
         if (--mStartCount == 0) {
+#ifdef AUDIOV2
+            if (fd_audio_devctl > 0) {
+               ioctl(fd_audio_devctl, AUDIO_ENABLE_SND_DEVICE, &dev_list.list[0].dev_id);
+            }
+            else
+            {
+               LOGE("Earpiece not enabled and hence cannot hear audio");
+            }
+#endif
             ioctl(mFd, AUDIO_START, 0);
         }
     }
