@@ -1693,7 +1693,7 @@ void QualcommCameraHardware::receivePreviewFrame(struct msm_frame *frame)
 
     if (mRecordingCallback != NULL) {
                mReleaseRecordingFrame = FALSE;
-               mRecordingCallback(mPreviewHeap->mBuffers[previewframe_offset],
+               mRecordingCallback(systemTime(), mPreviewHeap->mBuffers[previewframe_offset],
                          mRecordingCallbackCookie);
     }
         previewframe_offset--;
