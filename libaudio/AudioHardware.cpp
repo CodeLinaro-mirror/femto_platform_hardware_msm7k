@@ -709,7 +709,8 @@ static status_t set_volume_rpc(uint32_t device,
         LOGE("Cannot open msm_audio_dev_ctrl device\n");
         return -1;
     }
-
+    //Audio driver expects volume in the range 20-100
+    v *= 20;
     LOGE("Setting device volume to %d \n", v);
     if (ioctl(fd, AUDIO_SET_VOLUME, &v)) {
         LOGE("Cannot set volume on current device\n");
