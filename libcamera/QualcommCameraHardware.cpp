@@ -378,7 +378,8 @@ namespace android {
         CameraParameters p;
 
         // List supported picture size values
-        p.set("picture-size-values", "XGA,SVGA,VGA,QVGA,QCIF");
+        p.set("picture-size-values", "5MP,QXGA,HD1080,UXGA,WXGA,HD720,XGA,"\
+              "SVGA,WVGA,VGA,CIF,QVGA,QCIF");
 
         // List supported antibanding values
         p.set("antibanding-values",
@@ -1693,7 +1694,7 @@ void QualcommCameraHardware::receivePreviewFrame(struct msm_frame *frame)
 
     if (mRecordingCallback != NULL) {
                mReleaseRecordingFrame = FALSE;
-               mRecordingCallback(mPreviewHeap->mBuffers[previewframe_offset],
+               mRecordingCallback(systemTime(), mPreviewHeap->mBuffers[previewframe_offset],
                          mRecordingCallbackCookie);
     }
         previewframe_offset--;
