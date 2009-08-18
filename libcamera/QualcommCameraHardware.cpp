@@ -170,6 +170,14 @@ static const char* autoexposurevalues[] = {
 
 #define MAX_AUTOEXPOSURE_VALUES 3
 
+static const char* ledflashvalues[] = {
+    "off",
+    "auto",
+    "on"
+};
+
+#define MAX_LEDFLASH_VALUES 3
+
 static const char* autofocusvalues[] = {
     "normal",
     "macro",
@@ -402,6 +410,8 @@ namespace android {
        // List of supported picture types (jpeg/raw/..)
        p.set("picture-format-values", "jpeg,raw");
 
+        // List of Led flash modes
+        p.set("ledflash-values", "off,auto,on");
     /**********INITIALIZING CAMERA DIMENSIONS********/
 
        preview_size_type* ps = &preview_sizes[DEFAULT_PREVIEW_SETTING];
@@ -1473,6 +1483,7 @@ status_t QualcommCameraHardware::autoFocus(autofocus_callback af_cb,
                                            void *user)
 {
   LOGV("Starting auto focus.");
+  print_time();
   Mutex::Autolock l(&mLock);
 
   int focus_success = TRUE;
@@ -1532,6 +1543,8 @@ status_t QualcommCameraHardware::takePicture(shutter_callback shutter_cb,
             return UNKNOWN_ERROR;
         }
     }
+    // Set the Led flash mode here
+    setLedflashValue(camerafd, mParameters.getLedflashValue());
 
     {
         Mutex::Autolock cbLock(&mCallbackLock);
@@ -1994,6 +2007,10 @@ unsigned char  QualcommCameraHardware::receiveRawPicture()
   unsigned char errorvalue = FALSE;
   unsigned char ret = FALSE;
   unsigned char rete = TRUE;
+
+  // Set the Led flash mode to "off", if it is "on"
+  if(! strcmp("on", mParameters.getLedflashValue()))
+      setLedflashValue(camerafd, "off");
 
   Mutex::Autolock cbLock(&mCallbackLock);
 
@@ -2564,6 +2581,30 @@ int QualcommCameraHardware::setAutoFocusValue(int camfd, const char* autofocus)
         }
     }
     return ioctlRetVal;
+}
+
+void QualcommCameraHardware::setLedflashValue(int camfd, const char* ledflash)
+{
+    int ioctlRetVal = TRUE;
+    struct msm_ctrl_cmd ctrlCmd;
+    led_mode_t led_flash_value = LED_MODE_OFF;
+    ctrlCmd.timeout_ms = 1000;
+    ctrlCmd.type       = CAMERA_SET_PARM_LED_MODE;
+    ctrlCmd.length     = sizeof(int32_t);
+    ctrlCmd.value      = &led_flash_value;
+    ctrlCmd.resp_fd = camfd;
+
+    for (int i=0; i<MAX_LEDFLASH_VALUES; i++) {
+        if (! strcmp(ledflashvalues[i], ledflash)) {
+            LOGV("In setledflashValue ..., setting match : %s : %d ", ledflash , i);
+            led_flash_value = (led_mode_t)i;
+            ctrlCmd.value      = &led_flash_value;
+            if ((ioctlRetVal = ioctl(camfd, MSM_CAM_IOCTL_CTRL_COMMAND, &ctrlCmd)) < 0) {
+                LOGE("native_set_lens_shading: ioctl failed. ioctl return value is %d \n", ioctlRetVal);
+            }
+            break;
+        }
+    }
 }
 
 QualcommCameraHardware::MemPool::MemPool(int buffer_size, int num_buffers,

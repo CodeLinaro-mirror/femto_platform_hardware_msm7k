@@ -227,6 +227,7 @@ private:
     void  setAutoexposureValue(int, const char*);
     void  setLensshadingValue(int, const char*);
     int   setAutoFocusValue(int, const char*);
+    void setLedflashValue(int, const char*);
 	 void  setBrightness(int);
     void  performZoom(unsigned char);
     void  initZoom();
