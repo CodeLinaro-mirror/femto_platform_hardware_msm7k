@@ -1024,7 +1024,7 @@ static status_t do_route_audio_dev_ctrl(uint32_t device,
         LOGE("speakerphone\n");
     }
     else if (device == SND_DEVICE_HEADSET_AND_SPEAKER) {
-        cur_rx_device = HEADSET_STEREO_PLUS_SPKR_STEREO_RX;
+        cur_rx_device = HEADSET_MONO_PLUS_SPKR_STEREO_RX;
         cur_tx_device = HEADSET_MIC;
         LOGE("stereo headset and stereo speaker\n");
     }
@@ -1045,6 +1045,9 @@ static status_t do_route_audio_dev_ctrl(uint32_t device,
     }
     else if (device == SND_DEVICE_CURRENT) {
         LOGE("current device\n");
+    }
+    else {
+        return -1;
     }
     fd = open("/dev/msm_audio_dev_ctrl", O_RDWR);
     if (fd < 0) {
