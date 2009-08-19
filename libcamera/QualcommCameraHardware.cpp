@@ -454,6 +454,11 @@ namespace android {
        p.set("luma-adaptation", "18");
        p.set("zoom", "1.0");
        p.set("jpeg-quality", "85");
+       p.set("iso", "auto");
+       p.set("exposure", "frameaverage");
+       p.set("ledflash", "off");
+       p.set("lensshading", "enable");
+       p.set("autofocus", "auto");
 
        if (setParameters(p) != NO_ERROR) {
          LOGE("Failed to set default parameters?!");
