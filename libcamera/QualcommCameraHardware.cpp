@@ -690,7 +690,22 @@ namespace android {
         return NO_ERROR;
     }
 
+static bool native_cancel_afmode(int camfd)
+{
+    int rc;
+    struct msm_ctrl_cmd ctrlCmd;
 
+    ctrlCmd.timeout_ms = 5000;
+    ctrlCmd.type = CAMERA_AUTO_FOCUS_CANCEL;
+    ctrlCmd.length = 0;
+    ctrlCmd.resp_fd = camfd;
+
+    if ((rc = ioctl(camfd, MSM_CAM_IOCTL_CTRL_COMMAND, &ctrlCmd)) < 0)
+        LOGE("native_cancel_afmode: ioctl fd %d error %s\n",
+             camfd,
+             strerror(errno));
+    return rc >= 0;
+}
 
   unsigned char QualcommCameraHardware::native_set_dimension (
                                                         int camfd,
@@ -1416,6 +1431,12 @@ status_t QualcommCameraHardware::startPreview(preview_callback cb,
         return NO_ERROR;
     }
 
+void QualcommCameraHardware::cancelAutoFocus()
+{
+    LOGV("cancelAutoFocus E");
+    native_cancel_afmode(camerafd);
+    LOGV("cancelAutoFocus X");
+}
 
 void QualcommCameraHardware::stopPreviewInternal()
 {
@@ -1424,6 +1445,7 @@ void QualcommCameraHardware::stopPreviewInternal()
   int cnt , rc;
 
     if(af_ctrl.is_camafctrl_thread_join == TRUE) {
+        cancelAutoFocus();
         LOGV("join camafctrl_trhead ");
         LINK_release_camafctrl_thread();
         af_ctrl.is_camafctrl_thread_join = FALSE;
@@ -2546,46 +2568,29 @@ void QualcommCameraHardware::receiveAfStatus(int8_t status)
 
 int QualcommCameraHardware::setAutoFocusValue(int camfd, const char* autofocus)
 {
-    int ioctlRetVal = TRUE;
+    int ret = FALSE;
     isp3a_af_mode_t afModeValue = AF_MODE_AUTO;
-    struct msm_ctrl_cmd ctrlCmd;
 
-    af_ctrl.fd = camfd;
     af_ctrl.af_cb = afStatus_ctrl;
     af_ctrl.is_camafctrl_thread_join = FALSE;
-    af_ctrl.ctrlCmd.timeout_ms = 5000;
-    af_ctrl.ctrlCmd.status = 0;
-    af_ctrl.ctrlCmd.value = NULL;
-
-    LOGV("%s: Spawning new thread for AF \n", __func__);
-    if (LINK_launch_camafctrl_thread(&af_ctrl)) {
-        LOGE(" setAutoFocusValue : launch_camframe_fb_thread failed!\n");
-        return FALSE;
-    } else {
-        af_ctrl.is_camafctrl_thread_join = TRUE;
-    }
-
-    LOGE("%s: AF thread is started.\n", __func__);
-
-    ctrlCmd.timeout_ms = 1000;
-    ctrlCmd.type = CAMERA_SET_PARM_AUTO_FOCUS;
-    ctrlCmd.length = sizeof(int);
-    ctrlCmd.value = (void *) &afModeValue;
-    ctrlCmd.resp_fd = camfd;
 
     for (int i = 0; i < MAX_AUTOFOCUS_VALUES; i++) {
         if (! strcmp(autofocusvalues[i], autofocus)) {
+            ret = TRUE;
             LOGE("setAutoFocusValue : Setting AF Mode : %s Index : %d ", autofocusvalues[i], i);
             afModeValue = (isp3a_af_mode_t) i;
-            ctrlCmd.value  = (void *)&afModeValue;
-
-            if((ioctlRetVal = ioctl(camfd, MSM_CAM_IOCTL_CTRL_COMMAND, &ctrlCmd)) < 0) {
-                LOGE("setAutoFocusValue : ioctl failed. ioctl return value is %d \n", ioctlRetVal);
+            af_ctrl.af_mode = afModeValue;
+            LOGV("%s: Spawning new thread for AF \n", __func__);
+            if (LINK_launch_camafctrl_thread(&af_ctrl)) {
+                LOGE("LINK_launch_camafctrl_thread failed!\n");
+                return FALSE;
+            } else {
+                af_ctrl.is_camafctrl_thread_join = TRUE;
             }
             break;
         }
     }
-    return ioctlRetVal;
+    return ret;
 }
 
 void QualcommCameraHardware::setLedflashValue(int camfd, const char* ledflash)

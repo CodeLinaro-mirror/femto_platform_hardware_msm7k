@@ -101,6 +101,7 @@ private:
     QualcommCameraHardware();
     virtual ~QualcommCameraHardware();
     void stopPreviewInternal();
+    void cancelAutoFocus();
 
     static wp<QualcommCameraHardware> singleton;
 
