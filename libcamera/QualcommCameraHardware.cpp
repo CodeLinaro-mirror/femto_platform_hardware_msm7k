@@ -1122,8 +1122,6 @@ bool QualcommCameraHardware::initPreview()
                         kRawFrameHeaderSize,
                         "preview");
 
-  dimension->picture_width		= PICTURE_WIDTH;
-  dimension->picture_height		= PICTURE_HEIGHT;
     if(native_set_dimension(camerafd, dimension) == TRUE) {
       LOGI("hal display_width = %d height = %d\n",
            (int)dimension->display_width, (int)dimension->display_height);
