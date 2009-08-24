@@ -1425,17 +1425,41 @@ status_t QualcommCameraHardware::startPreview(preview_callback cb,
          setAutoexposureValue(camerafd, mParameters.getAutoexposureValue());
          setLensshadingValue(camerafd, mParameters.getLensshadingValue());
 
+         if (mZoomInitialised == FALSE)
+             initZoom();
+
+         doZoomIfRequired();
+
         LOGV("waiting for QCS_PREVIEW_IN_PROGRESS");
 
         LOGV("startPreview X");
         return NO_ERROR;
     }
 
-void QualcommCameraHardware::cancelAutoFocus()
+void QualcommCameraHardware::doZoomIfRequired()
 {
-    LOGV("cancelAutoFocus E");
-    native_cancel_afmode(camerafd);
-    LOGV("cancelAutoFocus X");
+    if(pZoom.maximum_value <= 0)
+        return;
+
+    mZoomValueCurr = mParameters.getZoomValue();
+    if (mZoomValuePrev != mZoomValueCurr) {
+        unsigned char ZoomDirectionIn = TRUE;
+        if (mZoomValuePrev > mZoomValueCurr) {
+        ZoomDirectionIn = FALSE;
+        } else {
+            ZoomDirectionIn = TRUE;
+        }
+        LOGV(" New ZOOM value : %2.2f Direction = %s ", mZoomValueCurr, (ZoomDirectionIn ? "ZoomIn" : "ZoomOut"));
+        while (mZoomValuePrev != mZoomValueCurr)
+        {
+            LOGV("in hal zoom prev = %f curr = %f ", mZoomValuePrev, mZoomValueCurr);
+            if(ZoomDirectionIn)
+                mZoomValuePrev += ((float)CAMERA_ZOOM_STEP/(float)MAX_ZOOM_STEPS);
+            else
+                mZoomValuePrev -= ((float)CAMERA_ZOOM_STEP/(float)MAX_ZOOM_STEPS);
+            performZoom(ZoomDirectionIn);
+        }
+    }
 }
 
 void QualcommCameraHardware::stopPreviewInternal()
@@ -1445,7 +1469,6 @@ void QualcommCameraHardware::stopPreviewInternal()
   int cnt , rc;
 
     if(af_ctrl.is_camafctrl_thread_join == TRUE) {
-        cancelAutoFocus();
         LOGV("join camafctrl_trhead ");
         LINK_release_camafctrl_thread();
         af_ctrl.is_camafctrl_thread_join = FALSE;
@@ -1693,25 +1716,7 @@ status_t QualcommCameraHardware::setParameters(
         if (mZoomInitialised == FALSE)
             initZoom();
 
-        mZoomValueCurr = mParameters.getZoomValue();
-        if (mZoomValuePrev != mZoomValueCurr) {
-            unsigned char ZoomDirectionIn = TRUE;
-            if (mZoomValuePrev > mZoomValueCurr) {
-                ZoomDirectionIn = FALSE;
-            } else {
-                ZoomDirectionIn = TRUE;
-            }
-            LOGV(" New ZOOM value : %2.2f Direction = %s ", mZoomValueCurr, (ZoomDirectionIn ? "ZoomIn" : "ZoomOut"));
-            while (mZoomValuePrev != mZoomValueCurr)
-            {
-                LOGV("in hal zoom prev = %f curr = %f ", mZoomValuePrev, mZoomValueCurr);
-                if(ZoomDirectionIn)
-                    mZoomValuePrev += ((float)CAMERA_ZOOM_STEP/(float)MAX_ZOOM_STEPS);
-                else
-                    mZoomValuePrev -= ((float)CAMERA_ZOOM_STEP/(float)MAX_ZOOM_STEPS);
-                performZoom(ZoomDirectionIn);
-            }
-        }
+        doZoomIfRequired();
     }
     LOGV("setParameters: X ");
     return NO_ERROR ;
@@ -2412,7 +2417,7 @@ void QualcommCameraHardware::initZoom()
 {
     LOGV("in initZoom E");
     if (mZoomInitialised == FALSE) {
-        mZoomValuePrev = mParameters.getZoomValue();
+        mZoomValuePrev = 1;
         LOGV("in initZoom :  mZoomValuePrev = %f ", mZoomValuePrev);
 
         native_get_maxZoom(camerafd, (void *)&pZoom.maximum_value);

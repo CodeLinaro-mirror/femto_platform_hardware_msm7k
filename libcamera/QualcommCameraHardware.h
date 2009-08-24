@@ -232,6 +232,7 @@ private:
 	 void  setBrightness(int);
     void  performZoom(unsigned char);
     void  initZoom();
+    void doZoomIfRequired();
     
     //THE STATE MACHINE REMOVED FROM HAL
 	//RETAINING THE STATE ENUM STRUCTURE and mStatelock mutex IF 
