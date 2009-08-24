@@ -201,6 +201,31 @@ static unsigned clp2(unsigned x) {
         return x + 1;
     }
 
+static enum {
+  SENSOR_2MP_YUV = 0,
+  SENSOR_3MP_BAYER,
+  SENSOR_5MP_BAYER
+} sensor_type;
+
+#define MAX_SUPPORTED_RAW_WIDTH_2MP_YUV    3200 //1600*2 for YUV
+#define MAX_SUPPORTED_RAW_WIDTH_3MP_BAYER  2064
+#define MAX_SUPPORTED_RAW_WIDTH_5MP_BAYER  2608
+#define MAX_SUPPORTED_RAW_HEIGHT_2MP_YUV   1200
+#define MAX_SUPPORTED_RAW_HEIGHT_3MP_BAYER 1544
+#define MAX_SUPPORTED_RAW_HEIGHT_5MP_BAYER 1960
+
+static const int max_supported_snapshot_width [] = {
+    1600,  // 2mp yuv
+    2048,  // 3mp bayer
+    2592   // 5mp bayer
+};
+
+static const int max_supported_snapshot_height [] = {
+    1200,  // 2mp yuv
+    1536,  // 3mp bayer
+    1944   // 5mp bayer
+};
+
 static inline void print_time()
 {
 #if PRINT_TIME
@@ -1189,9 +1214,46 @@ bool QualcommCameraHardware::initRawSnapshot()
        dimension->picture_width   = mRawWidth;
        dimension->picture_height  = mRawHeight;
 
+    LOGV(" raw_picture_height = %d, raw_picture_width = %d",
+            dimension->raw_picture_height, dimension->raw_picture_width);
+    LOGV(" Before set_dimensions  width = %d height = %d",
+            dimension->picture_width, dimension->picture_height);
+
     if ((native_set_dimension(camerafd, dimension) != TRUE)) {
 		 return FALSE;
 		}
+
+    LOGV(" After set_dimensions width = %d height = %d",
+            dimension->picture_width, dimension->picture_height);
+
+    switch ( dimension->raw_picture_height   )
+    {
+        case MAX_SUPPORTED_RAW_HEIGHT_2MP_YUV :
+            sensor_type = SENSOR_2MP_YUV;
+            LOGV("camera sensor connected : SENSOR_2MP_YUV");
+            break;
+        case MAX_SUPPORTED_RAW_HEIGHT_3MP_BAYER :
+            sensor_type = SENSOR_3MP_BAYER;
+            LOGV("camera sensor connected : SENSOR_3MP_BAYER");
+            break;
+        case MAX_SUPPORTED_RAW_HEIGHT_5MP_BAYER :
+            sensor_type = SENSOR_5MP_BAYER;
+            LOGV("camera sensor connected : SENSOR_5MP_BAYER");
+            break;
+        default : sensor_type = SENSOR_2MP_YUV;
+    }
+
+    if ( mRawWidth > max_supported_snapshot_width[sensor_type] ||
+        mRawHeight > max_supported_snapshot_height[sensor_type] ) {
+        LOGE(" Requested snapshot dimensions exceed , maximum supported snapshot dimensions");
+        mRawWidth = max_supported_snapshot_width[sensor_type];
+        mRawHeight = max_supported_snapshot_height[sensor_type];
+        dimension->picture_width =  max_supported_snapshot_width[sensor_type];
+        dimension->picture_height = max_supported_snapshot_height[sensor_type];
+        if ((native_set_dimension(camerafd, dimension) != TRUE)) {
+            return FALSE;
+        }
+    }
 
 	 mRawSize =
             mRawWidth * mRawHeight * 1.5 ;
