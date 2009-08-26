@@ -255,6 +255,8 @@ static inline void print_time()
 
     /* Function pointers*/
 
+    int (*LINK_launch_cam_conf_thread)(void);
+    int (*LINK_wait_cam_conf_thread)(void);
 
     void* (*LINK_cam_conf)(
         void * data);
@@ -593,6 +595,11 @@ namespace android {
                 return FALSE;
             }
 
+            *(void **)&LINK_launch_cam_conf_thread =
+                ::dlsym(libqcamera, "launch_cam_conf_thread");
+            *(void **)&LINK_wait_cam_conf_thread =
+                ::dlsym(libqcamera, "wait_cam_conf_ready");
+
             *(void **)&LINK_cam_conf =
                 ::dlsym(libqcamera, "cam_conf");
 
@@ -649,22 +656,20 @@ namespace android {
           return FALSE;
               }
 
-          if((pthread_create(&cam_conf_thread,
-                 NULL,
-                 LINK_cam_conf,
-                 NULL))!=0)
-            {
-               LOGE("Config thread creation failed\n");
-               return FALSE;
-            }
-          usleep(500*1000);
-          LOGV("init camera: initializing camera");
+        if ((LINK_launch_cam_conf_thread()) != 0) {
+            LOGE("Config thread creation failed\n");
+            return FALSE;
+        }
+        LOGV("init camera: initializing camera");
 
 		  if(pipe(handler_request)< 0)
 		  {
              LOGV("pipe creation failed for handler requests\n");
              return FALSE;
 		  }
+
+        if (LINK_wait_cam_conf_thread())
+            return FALSE;
 
 		 if((pthread_create(&handler_thread,
                  NULL,
