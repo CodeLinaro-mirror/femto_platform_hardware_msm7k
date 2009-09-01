@@ -41,12 +41,9 @@
 #define CAPTURE_RAW 0
 #define PRINT_TIME 0
 
-#define THUMBNAIL_WIDTH   192
-#define THUMBNAIL_HEIGHT  144
 #define PICTURE_WIDTH     1280
 #define PICTURE_HEIGHT    960
 
-#define THUMBNAIL_BUFFER_SIZE   (THUMBNAIL_WIDTH * THUMBNAIL_HEIGHT * 3/2)
 #define SNAPSHOT_BUFFER_SIZE    (PICTURE_WIDTH * PICTURE_HEIGHT * 3/2)
 
 #define CAMERA_IOCTL_TIMEOUT_MS  5000
@@ -107,6 +104,34 @@ static preview_size_type preview_sizes[] = {
 
 #define PREVIEW_SIZE_COUNT (sizeof(preview_sizes)/sizeof(preview_size_type))
 #define DEFAULT_PREVIEW_SETTING 4
+
+#ifdef Q12
+#undef Q12
+#endif
+
+#define Q12 4096
+
+typedef struct {
+    uint32_t aspect_ratio;
+    uint32_t width;
+    uint32_t height;
+} thumbnail_size_type;
+
+static thumbnail_size_type thumbnail_sizes[] = {
+    { 7281, 256, 144 }, //1.777778
+    { 6826, 240, 144 }, //1.666667
+    { 5461, 192, 144 }, //1.333333
+    { 5006, 176, 144 }, //1.222222
+};
+#define THUMBNAIL_SIZE_COUNT (sizeof(thumbnail_sizes)/sizeof(thumbnail_size_type))
+#define DEFAULT_THUMBNAIL_SETTING 2
+static uint32_t thumbnail_buffer_size = thumbnail_sizes[DEFAULT_THUMBNAIL_SETTING].width *
+                                      thumbnail_sizes[DEFAULT_THUMBNAIL_SETTING].height *
+                                      3/2;
+
+#define THUMBNAIL_WIDTH   thumbnail_sizes[DEFAULT_THUMBNAIL_SETTING].width
+#define THUMBNAIL_HEIGHT  thumbnail_sizes[DEFAULT_THUMBNAIL_SETTING].height
+#define THUMBNAIL_BUFFER_SIZE   thumbnail_buffer_size
 
 static const char* wb_lighting[] = {
     "minus1",       //CAMERA_WB_MIN_MINUS_1,
@@ -1201,6 +1226,9 @@ bool QualcommCameraHardware::initRawSnapshot() {
 }
 
 bool QualcommCameraHardware::initRaw(bool initJpegHeap) {
+    uint32_t picture_aspect_ratio;
+    uint8_t thumb_index;
+
     LOGV("initRaw E");
 
     if ( mRawWidth > max_supported_snapshot_width[sensor_type] ||
@@ -1218,6 +1246,24 @@ bool QualcommCameraHardware::initRaw(bool initJpegHeap) {
     LOGV("initRaw: picture size=%dx%d", mRawWidth, mRawHeight);
     dimension->picture_width   = mRawWidth;
     dimension->picture_height  = mRawHeight;
+
+    LOGV(" Determine the thumbnail dimensions");
+    picture_aspect_ratio = (mRawWidth * Q12) / mRawHeight;
+    thumb_index = DEFAULT_THUMBNAIL_SETTING;
+    for(int i = 0; i < THUMBNAIL_SIZE_COUNT; i++ )
+    {
+        if(thumbnail_sizes[i].aspect_ratio == picture_aspect_ratio)
+        {
+            thumb_index = i;
+            break;
+        }
+    }
+    dimension->ui_thumbnail_width  = thumbnail_sizes[thumb_index].width;
+    dimension->ui_thumbnail_height = thumbnail_sizes[thumb_index].height;
+    thumbnail_buffer_size = dimension->ui_thumbnail_width * dimension->ui_thumbnail_height * 3/2;
+    LOGV("initRaw: Thumbnail Dimensions are %d x %d",
+                dimension->ui_thumbnail_width,
+                 dimension->ui_thumbnail_height);
 
     if ((native_set_dimension(camerafd, dimension) != TRUE)) {
         return FALSE;
