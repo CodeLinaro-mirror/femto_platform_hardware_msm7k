@@ -1474,10 +1474,18 @@ void QualcommCameraHardware::doZoomIfRequired() {
     }
 }
 
+void QualcommCameraHardware::cancelAutoFocus()
+{
+    LOGV("cancelAutoFocus E");
+    native_cancel_afmode(camerafd);
+    LOGV("cancelAutoFocus X");
+}
+
 void QualcommCameraHardware::stopPreviewInternal() {
     LOGV("stopPreviewInternal E");
     int cnt , rc;
     if(af_ctrl.is_camafctrl_thread_join == TRUE) {
+        cancelAutoFocus();
         LOGV("join camafctrl_trhead ");
         LINK_release_camafctrl_thread();
         af_ctrl.is_camafctrl_thread_join = FALSE;
