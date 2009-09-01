@@ -23,278 +23,289 @@
 #include <utils/MemoryHeapBase.h>
 
 extern "C" {
-    #include <camera.h>
-    #include <jpege.h>
-    #include <linux/android_pmem.h>
-    #include <media/msm_camera.h>
-    #include <camframe.h>
+#include <camera.h>
+#include <jpege.h>
+#include <linux/android_pmem.h>
+#include <media/msm_camera.h>
+#include <camframe.h>
 }
 
 namespace android {
 
 class QualcommCameraHardware : public CameraHardwareInterface {
-public:
+    public:
 
-    virtual sp<IMemoryHeap> getPreviewHeap() const;
-    virtual sp<IMemoryHeap> getPreviewHeapnew(int i) const;
-    virtual sp<IMemoryHeap> getRawHeap() const;
+        virtual sp<IMemoryHeap> getPreviewHeap() const;
+        virtual sp<IMemoryHeap> getPreviewHeapnew(int i) const;
+        virtual sp<IMemoryHeap> getRawHeap() const;
 
-    virtual status_t    dump(int fd, const Vector<String16>& args) const;
-    virtual status_t    startPreview(preview_callback cb, void* user);
-    virtual void        stopPreview();
-    virtual status_t    startRecording(recording_callback cb, void* user);
-    virtual void        stopRecording();
-    virtual bool        recordingEnabled();
-    virtual void        releaseRecordingFrame(const sp<IMemory>& mem);
-    virtual status_t    autoFocus(autofocus_callback, void *user);
-    virtual status_t    takePicture(shutter_callback,
-                                    raw_callback,
-                                    jpeg_callback,
-                                    void* user);
-    virtual status_t    cancelPicture(bool cancel_shutter,
-                                      bool cancel_raw, bool cancel_jpeg);
-    virtual status_t    setParameters(const CameraParameters& params);
-    virtual CameraParameters  getParameters() const;
+        virtual status_t    dump(int fd, const Vector<String16>& args) const;
+        virtual status_t    startPreview(preview_callback cb, void* user);
+        virtual void        stopPreview();
+        virtual status_t    startRecording(recording_callback cb, void* user);
+        virtual void        stopRecording();
+        virtual bool        recordingEnabled();
+        virtual void        releaseRecordingFrame(const sp<IMemory>& mem);
+        virtual status_t    autoFocus(autofocus_callback, void *user);
+        virtual status_t    takePicture(shutter_callback,
+                                        raw_callback,
+                                        jpeg_callback,
+                                        void* user);
+        virtual status_t    cancelPicture(bool cancel_shutter,
+                                          bool cancel_raw, bool cancel_jpeg);
+        virtual status_t    setParameters(const CameraParameters& params);
+        virtual CameraParameters  getParameters() const;
+        virtual void release();
+        static sp<CameraHardwareInterface> createInstance();
+        static sp<QualcommCameraHardware> getInstance();
 
-    virtual void release();
+        unsigned char native_set_dimension (int camfd, void *pDim);
+        void reg_unreg_buf(int camfd,int width,int height,int pmempreviewfd,
+                           unsigned char *prev_buf,int pmem_type,
+                           unsigned char unregister,unsigned char active);
+        unsigned char native_register_preview_bufs(int camfd, void *pDim,
+                      struct msm_frame *frame,
+                      unsigned char active);
+        unsigned char native_unregister_preview_bufs(int camfd,void *pDim,
+                      int pmempreviewfd,
+                      unsigned char *prev_buf);
 
-    static sp<CameraHardwareInterface> createInstance();
-    static sp<QualcommCameraHardware> getInstance();
+        unsigned char native_start_preview(int camfd);
+        unsigned char native_stop_preview(int camfd);
 
-    
+        unsigned char native_register_snapshot_bufs(int camfd, void *pDim,
+                      int pmemthumbnailfd, int pmemsnapshotfd,
+                      unsigned char *thumbnail_buf,
+                      unsigned char *main_img_buf);
+        unsigned char native_unregister_snapshot_bufs(int camfd,void *pDim,
+                      int pmemThumbnailfd, int pmemSnapshotfd,
+                      unsigned char *thumbnail_buf,
+                      unsigned char *main_img_buf);
+        unsigned char native_register_raw_snapshot_bufs(int camfd, void *pDim,
+                      int pmemsnapshotfd, unsigned char *main_img_buf);
+        unsigned char native_unregister_raw_snapshot_bufs(int camfd,
+                      void *pDim,
+                      int pmemSnapshotfd,
+                      unsigned char * main_img_buf);
 
-    unsigned char native_set_dimension (int camfd, void *pDim);
-	void reg_unreg_buf(int camfd,int width,int height,int pmempreviewfd,unsigned char *prev_buf,int pmem_type,unsigned char unregister,unsigned char active);
-    unsigned char native_register_preview_bufs(int camfd, void *pDim, struct msm_frame *frame,unsigned char active);
-	unsigned char native_unregister_preview_bufs(int camfd,void *pDim, int pmempreviewfd, unsigned char *prev_buf);
-    
-	unsigned char native_start_preview(int camfd);
-	unsigned char native_stop_preview(int camfd);
+        unsigned char native_get_picture(int camfd,
+                                         struct crop_info *cropInfo);
+        unsigned char native_start_snapshot(int camfd);
+        unsigned char native_start_raw_snapshot(int camfd);
+        unsigned char native_stop_snapshot(int camfd);
+        unsigned char native_jpeg_encode (void *pDim,  int pmemThumbnailfd,
+                      int pmemSnapshotfd,   unsigned char *thumbnail_buf,
+                      unsigned char *main_img_buf, void *pCrop);
 
-	unsigned char native_register_snapshot_bufs(int camfd, void *pDim, int pmemthumbnailfd, int pmemsnapshotfd, unsigned char *thumbnail_buf, unsigned char *main_img_buf);
-    unsigned char native_unregister_snapshot_bufs(int camfd,void *pDim,int pmemThumbnailfd, int pmemSnapshotfd, unsigned char *thumbnail_buf, unsigned char *main_img_buf);
-    unsigned char native_register_raw_snapshot_bufs(int camfd, void *pDim, int pmemsnapshotfd, unsigned char *main_img_buf);
-    unsigned char native_unregister_raw_snapshot_bufs(int camfd, void *pDim, int pmemSnapshotfd, unsigned char * main_img_buf);
+        unsigned char native_set_zoom(int camfd, void *pZm);
+        unsigned char native_get_maxZoom(int camfd, void *pZm);
 
-    unsigned char native_get_picture(int camfd, struct crop_info *cropInfo);
-	unsigned char native_start_snapshot(int camfd);
-    unsigned char native_start_raw_snapshot(int camfd);
-    unsigned char native_stop_snapshot(int camfd);
-    unsigned char native_jpeg_encode (void *pDim,  int pmemThumbnailfd,   int pmemSnapshotfd,   unsigned char *thumbnail_buf,   unsigned char *main_img_buf, void *pCrop);
+        unsigned char receiveRawPicture(void);
+        unsigned char receiveRawSnapshot(void);
+        void receivePreviewFrame(struct msm_frame *frame);
+        void receiveJpegPicture(void);
+        void receiveJpegPictureFragment(uint8_t * buff_ptr,
+                                        uint32_t buff_size);
+        bool previewEnabled();
+        void receiveAfStatus(int8_t);
 
+    private:
+        QualcommCameraHardware();
+        virtual ~QualcommCameraHardware();
+        void stopPreviewInternal();
+        void cancelAutoFocus();
 
-	unsigned char native_set_zoom(int camfd, void *pZm);
-    unsigned char native_get_maxZoom(int camfd, void *pZm);
+        static wp<QualcommCameraHardware> singleton;
 
-    unsigned char receiveRawPicture(void);
-    unsigned char receiveRawSnapshot(void);
-    void receivePreviewFrame(struct msm_frame *frame);
-    void receiveJpegPicture(void);
-    void receiveJpegPictureFragment(
-        uint8_t * buff_ptr , uint32_t buff_size);
-	bool        previewEnabled(); 
-   void receiveAfStatus(int8_t);
-	
+        /* These constants reflect the number of buffers that libmmcamera
+         * requires for preview and raw, and need to be updated
+         * when libmmcamera changes.
+         */
+        static const int kPreviewBufferCount = 4;
+        static const int kRawBufferCount = 1;
+        static const int kJpegBufferCount = 1;
+        static const int kRawFrameHeaderSize = 0;
 
-private:
+        //TODO: put the picture dimensions in the CameraParameters object;
+        CameraParameters mParameters;
+        int mPreviewHeight, mPreviewWidth;
+        int mRawHeight, mRawWidth;
+        int mRawSnapshotSize;
+        unsigned int frame_size;
+        int mbrightness;
+        float mZoomValuePrev, mZoomValueCurr;
+        unsigned char mZoomInitialised;
+        int mCameraRunning;
 
-    QualcommCameraHardware();
-    virtual ~QualcommCameraHardware();
-    void stopPreviewInternal();
-    void cancelAutoFocus();
+        // This class represents a heap which maintains several contiguous
+        // buffers.  The heap may be backed by pmem (when pmem_pool contains
+        // the name of a /dev/pmem* file),
+        // or by ashmem (when pmem_pool == NULL).
 
-    static wp<QualcommCameraHardware> singleton;
-
-    /* These constants reflect the number of buffers that libmmcamera requires
-       for preview and raw, and need to be updated when libmmcamera
-       changes.
-    */
-    static const int kPreviewBufferCount = 4;
-    static const int kRawBufferCount = 1;
-    static const int kJpegBufferCount = 1;
-    static const int kRawFrameHeaderSize = 0;
-
-    //TODO: put the picture dimensions in the CameraParameters object;
-    CameraParameters mParameters;
-    int mPreviewHeight;
-    int mPreviewWidth;
-    int mRawHeight;
-    int mRawWidth;
-    int mRawSnapshotSize;
-	unsigned int frame_size;
-	int mbrightness;
-	float mZoomValuePrev, mZoomValueCurr;
-	unsigned char mZoomInitialised;
-	int mCameraRunning;
-   
-    
-    // This class represents a heap which maintains several contiguous
-    // buffers.  The heap may be backed by pmem (when pmem_pool contains
-    // the name of a /dev/pmem* file), or by ashmem (when pmem_pool == NULL).
-
-    struct MemPool : public RefBase {
-        MemPool(int buffer_size, int num_buffers,
+        struct MemPool : public RefBase {
+            MemPool(int buffer_size, int num_buffers,
                 int frame_size,
                 int frame_offset,
                 const char *name);
 
-        virtual ~MemPool() = 0;
+            virtual ~MemPool() = 0;
 
-        void completeInitialization();
-        void completeInitializationnew();
-        bool initialized() const { 
-            return ((mHeapnew[3] != NULL && mHeapnew[3]->base() != MAP_FAILED) ||
-                   (mHeap != NULL && mHeap->base() != MAP_FAILED));
-        }
+            void completeInitialization();
+            void completeInitializationnew();
+            bool initialized() const {
+            return ((mHeapnew[3] != NULL && mHeapnew[3]->base() != MAP_FAILED)
+                    || (mHeap != NULL && mHeap->base() != MAP_FAILED));
+            }
 
-        virtual status_t dump(int fd, const Vector<String16>& args) const;
+            virtual status_t dump(int fd, const Vector<String16>& args) const;
 
-        int mBufferSize;
-        int mNumBuffers;
-        int mFrameSize;
-        int mFrameOffset;
-        sp<MemoryHeapBase> mHeap;
-        sp<MemoryHeapBase> mHeapnew[4];
-        sp<MemoryBase> *mBuffers;
+            int mBufferSize;
+            int mNumBuffers;
+            int mFrameSize;
+            int mFrameOffset;
+            sp<MemoryHeapBase> mHeap;
+            sp<MemoryHeapBase> mHeapnew[4];
+            sp<MemoryBase> *mBuffers;
 
-        const char *mName;
-    };
+            const char *mName;
+        };
 
-    struct AshmemPool : public MemPool {
-        AshmemPool(int buffer_size, int num_buffers,
-                   int frame_size,
-                   int frame_offset,
-                   const char *name);
-    };
+        struct AshmemPool : public MemPool {
+            AshmemPool(int buffer_size, int num_buffers,
+                       int frame_size,
+                       int frame_offset,
+                       const char *name);
+        };
 
-    struct PmemPool : public MemPool {
-        PmemPool(const char *pmem_pool,
+        struct PmemPool : public MemPool {
+            PmemPool(const char *pmem_pool,
                 int buffer_size, int num_buffers,
                 int frame_size,
                 int frame_offset,
                 const char *name,
                 int flag);
-        PmemPool(const char *pmem_pool,
+            PmemPool(const char *pmem_pool,
                 int buffer_size, int num_buffers,
                 int frame_size,
                 int frame_offset,
                 const char *name);
-        virtual ~PmemPool(){ }
-        int mFd;
-        uint32_t mAlignedSize;
-        struct pmem_region mSize;
-        int ptypeflag;  // 1 = single heap, 0 = multiple heaps
-    };
+            virtual ~PmemPool(){ }
+            int mFd;
+            uint32_t mAlignedSize;
+            struct pmem_region mSize;
+            int ptypeflag;  // 1 = single heap, 0 = multiple heaps
+        };
 
-    struct PreviewPmemPool : public PmemPool {
-        virtual ~PreviewPmemPool();
-        PreviewPmemPool(int buffer_size, int num_buffers,
+        struct PreviewPmemPool : public PmemPool {
+            virtual ~PreviewPmemPool();
+            PreviewPmemPool(int buffer_size, int num_buffers,
                         int frame_size,
                         int frame_offset,
                         const char *name);
-        PreviewPmemPool(int buffer_size, int num_buffers,
+
+            PreviewPmemPool(int buffer_size, int num_buffers,
                         int frame_size,
                         int frame_offset,
                         const char *name,
                         int flag);
-    };
+        };
 
-    struct RawPmemPool : public PmemPool {
+        struct RawPmemPool : public PmemPool {
         virtual ~RawPmemPool();
         RawPmemPool(const char *pmem_pool,
                     int buffer_size, int num_buffers,
                     int frame_size,
                     int frame_offset,
                     const char *name);
-    };
+        };
 
-    sp<PreviewPmemPool> mPreviewHeap;
-    sp<RawPmemPool> mRawHeap;
-    sp<AshmemPool> mJpegHeap;
-    sp<AshmemPool> mRawSnapshotHeap;
-	
-    bool startCameraIfNecessary();
-    bool initPreview();
-    void deinitPreview();
-    bool initRaw(bool initJpegHeap);
-    bool initRawSnapshot();
+        sp<PreviewPmemPool> mPreviewHeap;
+        sp<RawPmemPool> mRawHeap;
+        sp<AshmemPool> mJpegHeap;
+        sp<AshmemPool> mRawSnapshotHeap;
 
-    void initDefaultParameters();
-    
-	 void  setSensorPreviewEffect(int, const char*);
-	 void  setSensorWBLighting(int, const char*);
-    void  setAntiBanding(int, const char*);
-    void  setISOValue(int, const char*);
-    int8_t  setHJR(int camfd, int8_t hjr_status);
-    void  setAutoexposureValue(int, const char*);
-    void  setLensshadingValue(int, const char*);
-    int   setAutoFocusValue(int, const char*);
-    void setLedflashValue(int, const char*);
-	 void  setBrightness(int);
-    void  performZoom(unsigned char);
-    void  initZoom();
-    void doZoomIfRequired();
-    
-    //THE STATE MACHINE REMOVED FROM HAL
-	//RETAINING THE STATE ENUM STRUCTURE and mStatelock mutex IF 
-	// STATE TRANSITION READDED
+        bool startCameraIfNecessary();
+        bool initPreview();
+        void deinitPreview();
+        bool initRaw(bool initJpegHeap);
+        bool initRawSnapshot();
 
-    enum qualcomm_camera_state {
-		QCS_UNDEFINED,
-        QCS_INIT,
-        QCS_IDLE,
-        QCS_ERROR,
-        QCS_PREVIEW_IN_PROGRESS,
-        QCS_WAITING_RAW,
-        QCS_WAITING_JPEG,
-        /* internal states */
-        QCS_INTERNAL_PREVIEW_STOPPING,
-        QCS_INTERNAL_PREVIEW_REQUESTED,
-        QCS_INTERNAL_RAW_REQUESTED
-    };
+        void initDefaultParameters();
 
-    volatile qualcomm_camera_state mCameraState;
-	Mutex mStateLock;
-    Mutex mLock;
-    bool mReleaseRecordingFrame;
+        void  setSensorPreviewEffect(int, const char*);
+        void  setSensorWBLighting(int, const char*);
+        void  setAntiBanding(int, const char*);
+        void  setISOValue(int, const char*);
+        int8_t  setHJR(int camfd, int8_t hjr_status);
+        void  setAutoexposureValue(int, const char*);
+        void  setLensshadingValue(int, const char*);
+        int   setAutoFocusValue(int, const char*);
+        void  setLedflashValue(int, const char*);
+        void  setBrightness(int);
+        void  performZoom(unsigned char);
+        void  initZoom();
+        void doZoomIfRequired();
 
-    void notifyShutter();
+        // THE STATE MACHINE REMOVED FROM HAL
+        // RETAINING THE STATE ENUM STRUCTURE and mStatelock mutex IF
+        // STATE TRANSITION READDED
 
- 
-    Mutex mCallbackLock;
-	Mutex mRecordLock;
-	Mutex mRecordFrameLock;
-	Condition mRecordWait;
-    Condition mStateWait;
+        enum qualcomm_camera_state {
+            QCS_UNDEFINED,
+            QCS_INIT,
+            QCS_IDLE,
+            QCS_ERROR,
+            QCS_PREVIEW_IN_PROGRESS,
+            QCS_WAITING_RAW,
+            QCS_WAITING_JPEG,
+            /* internal states */
+            QCS_INTERNAL_PREVIEW_STOPPING,
+            QCS_INTERNAL_PREVIEW_REQUESTED,
+            QCS_INTERNAL_RAW_REQUESTED
+        };
 
-    /* mJpegSize keeps track of the size of the accumulated JPEG.  We clear it
-       when we are about to take a picture, so at any time it contains either
-       zero, or the size of the last JPEG picture taken.
-    */
-    uint32_t mJpegSize;
-   
+        volatile qualcomm_camera_state mCameraState;
+        Mutex mStateLock;
+        Mutex mLock;
+        bool mReleaseRecordingFrame;
 
-    shutter_callback    mShutterCallback;
-    raw_callback        mRawPictureCallback;
-    jpeg_callback       mJpegPictureCallback;
-    void                *mPictureCallbackCookie;
+        void notifyShutter();
 
-    autofocus_callback  mAutoFocusCallback;
-    void                *mAutoFocusCallbackCookie;
+        Mutex mCallbackLock;
+        Mutex mRecordLock;
+        Mutex mRecordFrameLock;
+        Condition mRecordWait;
+        Condition mStateWait;
 
-    preview_callback    mPreviewCallback;
-    void                *mPreviewCallbackCookie;
-    recording_callback  mRecordingCallback;
-    void                *mRecordingCallbackCookie;
-    unsigned int        mPreviewFrameSize;
-    int                 mRawSize;
-    int                 mJpegMaxSize;
-	bool 				mPreviewstatus;	
+        /* mJpegSize keeps track of the size of the accumulated JPEG.
+         * We clear it when we are about to take a picture, so at any
+         * time it contains either zero, or the size of the last JPEG
+         * picture taken.
+         */
+
+        uint32_t mJpegSize;
+
+        shutter_callback    mShutterCallback;
+        raw_callback        mRawPictureCallback;
+        jpeg_callback       mJpegPictureCallback;
+        void                *mPictureCallbackCookie;
+
+        autofocus_callback  mAutoFocusCallback;
+        void                *mAutoFocusCallbackCookie;
+
+        preview_callback    mPreviewCallback;
+        void                *mPreviewCallbackCookie;
+        recording_callback  mRecordingCallback;
+        void                *mRecordingCallbackCookie;
+        unsigned int        mPreviewFrameSize;
+        int                 mRawSize;
+        int                 mJpegMaxSize;
+        bool                mPreviewstatus;
 
 #if DLOPEN_LIBMMCAMERA == 1
-    void *libqcamera;
+        void *libqcamera;
 #endif
-};
+    };
 
 }; // namespace android
 
