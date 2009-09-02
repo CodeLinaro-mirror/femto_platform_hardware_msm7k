@@ -25,6 +25,8 @@
 #include <utils/threads.h>
 #include <utils/MemoryHeapPmem.h>
 #include <utils/String16.h>
+#include <cutils/properties.h>
+
 #include <sys/types.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -1230,7 +1232,7 @@ bool QualcommCameraHardware::initRawSnapshot() {
 bool QualcommCameraHardware::initRaw(bool initJpegHeap) {
     uint32_t picture_aspect_ratio;
     uint8_t thumb_index;
-
+    char value[PROPERTY_VALUE_MAX];
     LOGV("initRaw E");
 
     if ( mRawWidth > max_supported_snapshot_width[sensor_type] ||
@@ -1272,8 +1274,12 @@ bool QualcommCameraHardware::initRaw(bool initJpegHeap) {
     }
 
     mRawSize = mRawWidth * mRawHeight * 1.5 ;
+    property_get("ro.product.device",value," ");
 
-    mJpegMaxSize = mRawWidth * mRawHeight * 1.5;
+    if(!strcmp(value,"msm7627_surf"))
+        mJpegMaxSize = CEILING16(mRawWidth) * CEILING16(mRawHeight) * 1.5;
+    else
+        mJpegMaxSize = mRawWidth * mRawHeight * 1.5;
 
     LOGV("initRaw: clearing old mJpegHeap.");
     mJpegHeap = NULL;

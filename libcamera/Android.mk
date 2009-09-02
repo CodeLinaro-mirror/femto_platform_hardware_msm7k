@@ -49,7 +49,7 @@ LOCAL_CFLAGS	 += -DSURF8K
 LOCAL_C_INCLUDES += vendor/qcom-proprietary/mm-camera/targets/8k
 endif
 																																					
-LOCAL_SHARED_LIBRARIES:= libutils libui liblog
+LOCAL_SHARED_LIBRARIES:= libutils libui liblog libcutils
 
 ifneq ($(DLOPEN_LIBMMCAMERA),1)
 LOCAL_SHARED_LIBRARIES+= libqcamera
