@@ -369,6 +369,8 @@ QualcommCameraHardware::QualcommCameraHardware()
     mPictureCallbackCookie(0),
     mAutoFocusCallback(0),
     mAutoFocusCallbackCookie(0),
+    mAutoFocusThreadRunning(false),
+    mAutoFocusFd(-1),
     mPreviewCallback(0),
     mPreviewCallbackCookie(0),
     mRecordingCallback(0),
@@ -715,18 +717,42 @@ status_t QualcommCameraHardware::dump(int fd,
     return NO_ERROR;
 }
 
-static bool native_cancel_afmode(int camfd) {
+static bool native_set_afmode(int camfd, isp3a_af_mode_t af_type)
+{
+    int rc;
+    struct msm_ctrl_cmd ctrlCmd;
+    bool retVal = FALSE;
+
+    ctrlCmd.timeout_ms = 5000;
+    ctrlCmd.type = CAMERA_SET_PARM_AUTO_FOCUS;
+    ctrlCmd.length = sizeof(af_type);
+    ctrlCmd.value = &af_type;
+    ctrlCmd.resp_fd = camfd; // FIXME: this will be put in by the kernel
+
+    if ((rc = ioctl(camfd, MSM_CAM_IOCTL_CTRL_COMMAND, &ctrlCmd)) < 0)
+        LOGE("native_set_afmode: ioctl fd %d error %s\n",
+             camfd,
+             strerror(errno));
+
+    LOGV("native_set_afmode: ctrlCmd.status == %d\n", ctrlCmd.status);
+    retVal = ( (rc >= 0) && (ctrlCmd.status == CAMERA_EXIT_CB_DONE) );
+    return retVal;
+}
+
+static bool native_cancel_afmode(int camfd, int af_fd)
+{
     int rc;
     struct msm_ctrl_cmd ctrlCmd;
 
     ctrlCmd.timeout_ms = 5000;
     ctrlCmd.type = CAMERA_AUTO_FOCUS_CANCEL;
     ctrlCmd.length = 0;
-    ctrlCmd.resp_fd = camfd;
+    ctrlCmd.resp_fd = af_fd;
 
     if ((rc = ioctl(camfd, MSM_CAM_IOCTL_CTRL_COMMAND, &ctrlCmd)) < 0)
         LOGE("native_cancel_afmode: ioctl fd %d error %s\n",
-              camfd, strerror(errno));
+             camfd,
+             strerror(errno));
     return rc >= 0;
 }
 
@@ -1533,25 +1559,20 @@ void QualcommCameraHardware::doZoomIfRequired() {
     }
 }
 
-void QualcommCameraHardware::cancelAutoFocus()
+void QualcommCameraHardware::stopPreviewInternal()
 {
-    LOGV("cancelAutoFocus E");
-    native_cancel_afmode(camerafd);
-    LOGV("cancelAutoFocus X");
-}
-
-void QualcommCameraHardware::stopPreviewInternal() {
     LOGV("stopPreviewInternal E");
-    int cnt , rc;
-    if(af_ctrl.is_camafctrl_thread_join == TRUE) {
-        cancelAutoFocus();
-        LOGV("join camafctrl_trhead ");
-        LINK_release_camafctrl_thread();
-        af_ctrl.is_camafctrl_thread_join = FALSE;
-    }
 
-    if (mAutoFocusCallback != NULL) {
-        mAutoFocusCallback = NULL;
+    int cnt , rc;
+
+    // Cancel auto focus.
+    if (mAutoFocusCallback) {
+        {
+            Mutex::Autolock cbLock(&mCallbackLock);
+            mAutoFocusCallback = NULL;
+            mAutoFocusCallbackCookie = NULL;
+        }
+        cancelAutoFocus();
     }
 
     {
@@ -1599,32 +1620,138 @@ void QualcommCameraHardware::stopPreview() {
     LOGV("stopPreview: X");
 }
 
+void QualcommCameraHardware::runAutoFocus()
+{
+    mAutoFocusThreadLock.lock();
+    mAutoFocusFd = open(MSM_CAMERA_CONTROL, O_RDWR);
+    if (mAutoFocusFd < 0) {
+        LOGE("autofocus: cannot open %s: %s",
+             MSM_CAMERA_CONTROL,
+             strerror(errno));
+        mAutoFocusThreadRunning = false;
+        mAutoFocusThreadLock.unlock();
+        return;
+    }
+
+#if DLOPEN_LIBMMCAMERA
+    // We need to maintain a reference to libqcamera.so for the duration of the
+    // AF thread, because we do not know when it will exit relative to the
+    // lifetime of this object.  We do not want to dlclose() libqcamera while
+    // LINK_cam_frame is still running.
+    void *libhandle = ::dlopen("libqcamera.so", RTLD_NOW);
+    LOGV("AF: loading libqcamera at %p", libhandle);
+    if (!libhandle) {
+        LOGE("FATAL ERROR: could not dlopen libqcamera.so: %s", dlerror());
+        close(mAutoFocusFd);
+        mAutoFocusFd = -1;
+        mAutoFocusThreadRunning = false;
+        mAutoFocusThreadLock.unlock();
+        return;
+    }
+#endif
+    isp3a_af_mode_t afModeValue = AF_MODE_AUTO;
+    const char *focus_value = mParameters.getAutoFocusValue();
+    for (int i = 0; i < MAX_AUTOFOCUS_VALUES; i++) {
+        if (! strcmp(autofocusvalues[i], focus_value)) {
+            LOGE("setAutoFocusValue : Setting AF Mode : %s Index : %d ", autofocusvalues[i], i);
+            afModeValue = (isp3a_af_mode_t) i;
+            break;
+        }
+    }
+
+    /* This will block until either AF completes or is cancelled. */
+    LOGV("af start (fd %d)", mAutoFocusFd);
+    bool status = native_set_afmode(mAutoFocusFd, afModeValue);
+    LOGV("af done: %d", (int)status);
+    mAutoFocusThreadRunning = false;
+    close(mAutoFocusFd);
+    mAutoFocusFd = -1;
+    mAutoFocusThreadLock.unlock();
+
+    mCallbackLock.lock();
+    autofocus_callback cb = mAutoFocusCallback;
+    void *data = mAutoFocusCallbackCookie;
+    mCallbackLock.unlock();
+    if (cb != NULL)
+        cb(status, data);
+
+    mCallbackLock.lock();
+    mAutoFocusCallback = NULL;
+    mAutoFocusCallbackCookie = NULL;
+    mCallbackLock.unlock();
+
+#if DLOPEN_LIBMMCAMERA
+    if (libhandle) {
+        ::dlclose(libhandle);
+        LOGV("AF: dlclose(libqcamera)");
+    }
+#endif
+}
+
+void QualcommCameraHardware::cancelAutoFocus()
+{
+    LOGV("cancelAutoFocus E");
+    native_cancel_afmode(camerafd, mAutoFocusFd);
+    LOGV("cancelAutoFocus X");
+}
+
+void *auto_focus_thread(void *user)
+{
+    LOGV("auto_focus_thread E");
+    sp<QualcommCameraHardware> obj = QualcommCameraHardware::getInstance();
+    if (obj != 0) {
+        obj->runAutoFocus();
+    }
+    else LOGW("not starting autofocus: the object went away!");
+    LOGV("auto_focus_thread X");
+    return NULL;
+}
+
 status_t QualcommCameraHardware::autoFocus(autofocus_callback af_cb,
                                            void *user)
 {
-    LOGV("Starting auto focus.");
+    LOGV("autoFocus E");
     print_time();
     Mutex::Autolock l(&mLock);
-    int focus_success = TRUE;
 
-    if(!mPreviewstatus) {
-        LOGV("The preview has not started yet");
-        return INVALID_OPERATION;
+    if (camerafd < 0) {
+        LOGE("not starting autofocus: main control fd %d", camerafd);
+        return UNKNOWN_ERROR;
     }
+
     if (mAutoFocusCallback != NULL) {
-        LOGV("Auto focus is already in progress");
+        LOGW("Auto focus is already in progress");
         return mAutoFocusCallback == af_cb ? NO_ERROR : INVALID_OPERATION;
     }
 
-    mAutoFocusCallback = af_cb;
-    mAutoFocusCallbackCookie = user;
+    {
+        Mutex::Autolock cbl(&mCallbackLock);
+        mAutoFocusCallback = af_cb;
+        mAutoFocusCallbackCookie = user;
+    }
 
-    focus_success = setAutoFocusValue(camerafd,
-                                      mParameters.getAutoFocusValue());
-    if(focus_success < 0)
-        LOGE("AutoFocus : There was an error while setting AF mode"\
-             "- AF wont happen");
-    //WARNING : camera stops if we return failure here.
+    {
+        mAutoFocusThreadLock.lock();
+        if (!mAutoFocusThreadRunning) {
+            // Create a detatched thread here so that we don't have to wait
+            // for it when we cancel AF.
+            pthread_t thr;
+            pthread_attr_t attr;
+            pthread_attr_init(&attr);
+            pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+            mAutoFocusThreadRunning =
+                !pthread_create(&thr, &attr,
+                                auto_focus_thread, NULL);
+            if (!mAutoFocusThreadRunning) {
+                LOGE("failed to start autofocus thread");
+                mAutoFocusThreadLock.unlock();
+                return UNKNOWN_ERROR;
+            }
+        }
+        mAutoFocusThreadLock.unlock();
+    }
+
+    LOGV("autoFocus X");
     return NO_ERROR;
 }
 
@@ -2582,51 +2709,6 @@ void  QualcommCameraHardware::setISOValue(int camfd, const char* iso) {
     }
 }
 
-void QualcommCameraHardware::receiveAfStatus(int8_t status) {
-    bool focus_success = TRUE;
-    if(status  == CAMERA_EXIT_CB_DONE) {
-        LOGV("AF is successfull ");
-        focus_success = TRUE;
-    } else if (status  == CAMERA_EXIT_CB_FAILED) {
-        focus_success = FALSE;
-        LOGE("AF is failed");
-    } else {
-        LOGE("AF status = %d", status);
-        focus_success = FALSE;
-    }
-
-    mAutoFocusCallback(focus_success, mAutoFocusCallbackCookie);
-    mAutoFocusCallback = NULL;
-}
-
-int QualcommCameraHardware::setAutoFocusValue(int camfd,
-                                              const char* autofocus)
-{
-    int ret = FALSE;
-    isp3a_af_mode_t afModeValue = AF_MODE_AUTO;
-
-    af_ctrl.af_cb = afStatus_ctrl;
-    af_ctrl.is_camafctrl_thread_join = FALSE;
-
-    for (int i = 0; i < MAX_AUTOFOCUS_VALUES; i++) {
-        if (! strcmp(autofocusvalues[i], autofocus)) {
-            ret = TRUE;
-            LOGE("setAutoFocusValue : Setting AF Mode : %s Index : %d ",
-                  autofocusvalues[i], i);
-            afModeValue = (isp3a_af_mode_t) i;
-            af_ctrl.af_mode = afModeValue;
-            LOGV("%s: Spawning new thread for AF \n", __func__);
-            if (LINK_launch_camafctrl_thread(&af_ctrl)) {
-                LOGE("LINK_launch_camafctrl_thread failed!\n");
-                return FALSE;
-            } else {
-                af_ctrl.is_camafctrl_thread_join = TRUE;
-            }
-            break;
-        }
-    }
-    return ret;
-}
 
 void QualcommCameraHardware::setLedflashValue(int camfd,
                                               const char* ledflash)
@@ -2955,10 +3037,4 @@ static void receivejpeg_callback(void) {
     }
 }
 
-static void afStatus_ctrl(int8_t status) {
-    sp<QualcommCameraHardware> obj = QualcommCameraHardware::getInstance();
-    if (obj != 0) {
-        obj->receiveAfStatus(status);
-    }
-}
 }; // namespace android

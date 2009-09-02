@@ -113,6 +113,8 @@ class QualcommCameraHardware : public CameraHardwareInterface {
         QualcommCameraHardware();
         virtual ~QualcommCameraHardware();
         void stopPreviewInternal();
+        friend void *auto_focus_thread(void *user);
+        void runAutoFocus();
         void cancelAutoFocus();
 
         static wp<QualcommCameraHardware> singleton;
@@ -239,7 +241,7 @@ class QualcommCameraHardware : public CameraHardwareInterface {
         int8_t  setHJR(int camfd, int8_t hjr_status);
         void  setAutoexposureValue(int, const char*);
         void  setLensshadingValue(int, const char*);
-        int   setAutoFocusValue(int, const char*);
+
         void  setLedflashValue(int, const char*);
         void  setBrightness(int);
         void  performZoom(unsigned char);
@@ -305,7 +307,11 @@ class QualcommCameraHardware : public CameraHardwareInterface {
 #if DLOPEN_LIBMMCAMERA == 1
         void *libqcamera;
 #endif
-    };
+
+    bool mAutoFocusThreadRunning;
+    Mutex mAutoFocusThreadLock;
+    int mAutoFocusFd;
+};
 
 }; // namespace android
 
