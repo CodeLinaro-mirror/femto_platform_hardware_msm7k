@@ -266,6 +266,8 @@ static inline void print_time() {
 
     int (*LINK_wait_cam_conf_thread)(void);
 
+    int (*LINK_join_cam_conf_thread)(void);
+
     void* (*LINK_cam_conf)(void *data);
 
     void * (*LINK_cam_frame)(void *data);
@@ -403,7 +405,7 @@ static int camerafd;
 static cam_parm_info_t pZoom;
 struct crop_info cropInfo;
 common_crop_t cropInfo_s;
-pthread_t cam_conf_thread, frame_thread , handler_thread, w_thread;
+pthread_t frame_thread , handler_thread, w_thread;
 static struct msm_frame frames[PREVIEW_FRAMES_NUM];
 static cam_ctrl_dimension_t *dimension = NULL;
 static int pmemThumbnailfd = 0, pmemSnapshotfd = 0;
@@ -595,6 +597,9 @@ bool QualcommCameraHardware::startCameraIfNecessary() {
 
     *(void **)&LINK_wait_cam_conf_thread =
         ::dlsym(libqcamera, "wait_cam_conf_ready");
+
+    *(void **)&LINK_join_cam_conf_thread =
+        ::dlsym(libqcamera, "release_cam_conf_thread");
 
     *(void **)&LINK_cam_conf =
         ::dlsym(libqcamera, "cam_conf");
@@ -1397,10 +1402,10 @@ void QualcommCameraHardware::release() {
             LOGE("ioctl with CAMERA_EXIT failed\n");
         }
 
-        if (pthread_join(cam_conf_thread, NULL) != 0) {
+        if (LINK_join_cam_conf_thread()) {
             LOGE("config_thread exit failure!\n");
         } else {
-            LOGE("pthread_cancel succeeded on conf_thread\n");
+            LOGI("pthread_cancel succeeded on conf_thread\n");
         }
     }
 
