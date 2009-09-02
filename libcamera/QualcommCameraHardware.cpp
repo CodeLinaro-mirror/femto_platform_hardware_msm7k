@@ -313,8 +313,7 @@ namespace android {
 		  mbrightness(0),
 		  mZoomValueCurr(1),
 		  mZoomValuePrev(1),
-		  mZoomInitialised(FALSE),
-		  mCameraRunning(FALSE)
+		  mZoomInitialised(FALSE)
     {
 
         LOGV("constructor E");
@@ -393,6 +392,8 @@ namespace android {
       if (setParameters(p) != NO_ERROR) {
             LOGE("Failed to set default parameters?!");
         }
+      // Default value
+      mFlipFlag = MDP_ROT_NOP;
     }
 
 #define ROUND_TO_PAGE(x)  (((x)+0xfff)&~0xfff)
@@ -991,8 +992,7 @@ unsigned char QualcommCameraHardware::native_jpeg_encode (
             mPreviewHeap = NULL;
             return false;
         }
-        if( mCameraRunning )
-        {
+        if ( mFlipFlag != MDP_ROT_NOP ) {
             mPreviewHeapFlip =
                 new PreviewPmemPool(kRawFrameHeaderSize +
                                 mPreviewWidth * mPreviewHeight * 3/2,
@@ -1007,7 +1007,6 @@ unsigned char QualcommCameraHardware::native_jpeg_encode (
                 return false;
             }
         }
-
 		LOGI("hal display_width = %d height = %d\n",
 			 (int)dimension->display_width, (int)dimension->display_height);
         frame_size= (clp2(dimension->display_width * dimension->display_height *3/2));
@@ -1058,7 +1057,7 @@ unsigned char QualcommCameraHardware::native_jpeg_encode (
     void QualcommCameraHardware::deinitPreview()
     {
         mPreviewHeap = NULL;
-        if(!mCameraRunning)
+        if(mFlipFlag != MDP_ROT_NOP)
             mPreviewHeapFlip = NULL;
     }
 
@@ -1297,7 +1296,7 @@ unsigned char QualcommCameraHardware::native_jpeg_encode (
     sp<IMemoryHeap> QualcommCameraHardware::getPreviewHeapnew(int i) const
     {
         LOGV("getPreviewHeap");
-        if(mCameraRunning)
+        if(mFlipFlag != MDP_ROT_NOP)
             return mPreviewHeapFlip != NULL ? mPreviewHeapFlip->mHeapnew[i] : NULL;
         else
             return mPreviewHeap != NULL ? mPreviewHeap->mHeapnew[i] : NULL;
@@ -1317,10 +1316,13 @@ unsigned char QualcommCameraHardware::native_jpeg_encode (
             return NO_ERROR;
 		} 
 		} 
+        mFlipFlag = mParameters.getFlip();
+        if( mFlipFlag < MDP_ROT_NOP || mFlipFlag > MDP_ROT_270 ) {
+	    LOGE("\n FLIP flag was %d, changed to %d ", mFlipFlag, MDP_ROT_NOP);
+	    mFlipFlag = MDP_ROT_NOP;
+        }
+        LOGV("\n Got FLIP Value as %d ", mFlipFlag);
 
-        mCameraRunning = mParameters.getCameraEnabledVal();
-        LOGE(" Mode = %s ",(mCameraRunning ? "Camera" : "Camcorder"));
-         
         if (!initPreview()) {
             LOGE("startPreview X initPreview failed.  Not starting preview.");
             return UNKNOWN_ERROR;
@@ -1339,16 +1341,9 @@ unsigned char QualcommCameraHardware::native_jpeg_encode (
  
         	}
 #ifndef SURF8K
-    if (mCameraRunning == 1) {
-            mFlipFlag = mParameters.getFlip();
-            LOGV("\n Got FLIP Value as %d ", mFlipFlag);
-			setSensorPreviewEffect(camerafd, mParameters.getEffect());
-			setSensorWBLighting(camerafd, mParameters.getWBLighting());		
-			setAntiBanding(camerafd, mParameters.getAntiBanding());
-		} else {
-                    mFlipFlag = 0; // No Flip effect in Camcorder mode.
-                    LOGV("\n Setting Flip/Rotate mode as %d ", mFlipFlag);
-                }
+	    setSensorPreviewEffect(camerafd, mParameters.getEffect());
+	    setSensorWBLighting(camerafd, mParameters.getWBLighting());		
+	    setAntiBanding(camerafd, mParameters.getAntiBanding());
 #endif
         LOGV("waiting for QCS_PREVIEW_IN_PROGRESS");
 
@@ -1373,7 +1368,6 @@ unsigned char QualcommCameraHardware::native_jpeg_encode (
             Mutex::Autolock cbLock(&mCallbackLock);
             mPreviewCallback = NULL;
             mPreviewCallbackCookie = NULL;
-            mCameraRunning = 0;
             if(mRecordingCallback != NULL)
                return;
             if(!mPreviewstatus)
@@ -1404,7 +1398,7 @@ unsigned char QualcommCameraHardware::native_jpeg_encode (
                frame_count = 1;
          }
         mPreviewHeap = NULL;
-        if(!mCameraRunning)
+        if(mFlipFlag != MDP_ROT_NOP)
             mPreviewHeapFlip = NULL;
         mPreviewCallback = NULL;
 
@@ -1569,12 +1563,9 @@ unsigned char QualcommCameraHardware::native_jpeg_encode (
         mRawHeight = (mRawHeight + 1) & ~1;
         mRawWidth = (mRawWidth + 1) & ~1;
 
-	mCameraRunning = mParameters.getCameraEnabledVal();
-        LOGI(" Mode = %s ",(mCameraRunning ? "Camera" : "Camcorder"));
-
 #ifndef SURF8K
 	
-    if ((mCameraRunning == 1) && (mPreviewstatus == 1)) {
+    if (mPreviewstatus == 1) {
       if (mbrightness !=  mParameters.getBrightness()) {
 	     		LOGV(" new brightness value : %d ", mParameters.getBrightness());
 	 		    mbrightness =  mParameters.getBrightness();
@@ -1720,7 +1711,7 @@ unsigned char QualcommCameraHardware::native_jpeg_encode (
                     (unsigned int)frame->buffer)
                     break;
             }
-        if( mCameraRunning )
+        if( mFlipFlag != MDP_ROT_NOP )
         {
             native_flip_image(mPreviewHeap->mHeapnew[previewframe_offset]->heapID(),
                  mPreviewHeapFlip->mHeapnew[previewframe_offset]->heapID(), mPreviewWidth, mPreviewHeight,
@@ -1768,7 +1759,6 @@ unsigned char QualcommCameraHardware::native_jpeg_encode (
 		} 
 		} 
 
-        mCameraRunning = mParameters.getCameraEnabledVal();
     if (!initPreview()) {
             LOGE("startPreview X initPreview failed.  Not starting preview.");
             return UNKNOWN_ERROR;
@@ -1803,7 +1793,6 @@ unsigned char QualcommCameraHardware::native_jpeg_encode (
             mRecordingCallbackCookie = NULL;
             mReleaseRecordingFrame = TRUE;
             mRecordWait.signal();
-            mCameraRunning = 0;
             if(mPreviewCallback != NULL)
                    return;
             mPreviewstatus = NULL;
@@ -1827,7 +1816,7 @@ unsigned char QualcommCameraHardware::native_jpeg_encode (
                frame_count = 1;
               }
 		mPreviewHeap = NULL;
-                if(!mCameraRunning)
+                if(mFlipFlag != MDP_ROT_NOP)
 		    mPreviewHeapFlip = NULL;
 		mRecordingCallback = NULL;
         LOGV("stopRecording: X");

@@ -122,7 +122,6 @@ private:
 	int mbrightness;
 	float mZoomValuePrev, mZoomValueCurr;
 	unsigned char mZoomInitialised;
-	int mCameraRunning;
    
     
     // This class represents a heap which maintains several contiguous
