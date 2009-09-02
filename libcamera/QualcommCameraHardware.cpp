@@ -406,6 +406,7 @@ static int pmemThumbnailfd = 0, pmemSnapshotfd = 0;
 static unsigned char *thumbnail_buf, *main_img_buf;
 static int handler_request[2];
 static cam_af_ctrl_t af_ctrl;
+static int camera_running;
 
 void QualcommCameraHardware::initDefaultParameters() {
     CameraParameters p;
@@ -666,6 +667,7 @@ bool QualcommCameraHardware::startCameraIfNecessary() {
         LOGE("Handler thread creation failed\n");
         return FALSE;
     }
+    camera_running = 1;
 
     sp<CameraHardwareInterface> p = singleton.promote();
     if (UNLIKELY(p == 0)) {
@@ -1352,31 +1354,33 @@ void QualcommCameraHardware::release() {
     Mutex::Autolock singletonLock(&singleton_lock);
 
     LOGV("Exiting the app\n");
+    if(camera_running !=0)
+    {
+        ctrlCmd.timeout_ms = 50000;
+        ctrlCmd.length = 0;
+        ctrlCmd.value = NULL;
+        ctrlCmd.type = (uint16_t)CAMERA_EXIT;
+        ctrlCmd.resp_fd = camerafd;
+        if (ioctl(camerafd, MSM_CAM_IOCTL_CTRL_COMMAND, &ctrlCmd) < 0) {
+            LOGE("ioctl with CAMERA_EXIT failed\n");
+        }
 
-    ctrlCmd.timeout_ms = 50000;
-    ctrlCmd.length = 0;
-    ctrlCmd.value = NULL;
-    ctrlCmd.type = (uint16_t)CAMERA_EXIT;
-    ctrlCmd.resp_fd = camerafd;
-    if (ioctl(camerafd, MSM_CAM_IOCTL_CTRL_COMMAND, &ctrlCmd) < 0) {
-        LOGE("ioctl with CAMERA_EXIT failed\n");
-    }
-
-    if (pthread_join(cam_conf_thread, NULL) != 0) {
-        LOGE("config_thread exit failure!\n");
-    } else {
-        LOGE("pthread_cancel succeeded on conf_thread\n");
-    }
-
-    LINK_camframe_terminate();
-
-    if (pthread_join(frame_thread, NULL) != 0) {
-        LOGE("frame_thread exit failure!\n");
-    } else {
-        LOGE("pthread_cancel succeeded on frame_thread\n");
+        if (pthread_join(cam_conf_thread, NULL) != 0) {
+            LOGE("config_thread exit failure!\n");
+        } else {
+            LOGE("pthread_cancel succeeded on conf_thread\n");
+        }
     }
 
     if (!frame_count) {
+        LINK_camframe_terminate();
+
+        if (pthread_join(frame_thread, NULL) != 0) {
+            LOGE("frame_thread exit failure!\n");
+        } else {
+            LOGE("pthread_cancel succeeded on frame_thread\n");
+        }
+
         for (cnt = 0; cnt < PREVIEW_FRAMES_NUM-1; ++cnt) {
             LOGV("unregisterPreviewBuf %d\n", cnt);
             native_unregister_preview_bufs(camerafd,
@@ -1410,16 +1414,19 @@ void QualcommCameraHardware::release() {
         LOGV("do_munmap thumbnail buffer return value: %d\n", rc);
         pict_count++;
     }
-    free(dimension);
-    close(camerafd);
+    if(camera_running !=0) {
+        free(dimension);
+        close(camerafd);
 
 #if DLOPEN_LIBMMCAMERA
-    if (libqcamera) {
-        unsigned ref = ::dlclose(libqcamera);
-        LOGV("dlclose(libqcamera) refcount %d", ref);
-    }
+        if (libqcamera) {
+            unsigned ref = ::dlclose(libqcamera);
+            LOGV("dlclose(libqcamera) refcount %d", ref);
+        }
 
 #endif
+        camera_running = 0;
+    }
     LOGV("release X");
 }
 
@@ -1706,18 +1713,18 @@ status_t QualcommCameraHardware::cancelPicture(bool cancel_shutter,
         while(mCameraState != QCS_IDLE)
             mStateWait.wait(mStateLock);
     }
+    if(camera_running!=0) {
+        write(handler_request[1],&request,1);
 
-    write(handler_request[1],&request,1);
+        if(pthread_join(handler_thread,NULL)!=0) {
+            LOGV("picture handler thread termination failed");
+        } else {
+            LOGV("picture handler thread termination passed");
+        }
 
-    if(pthread_join(handler_thread,NULL)!=0) {
-        LOGV("picture handler thread termination failed");
-    } else {
-        LOGV("picture handler thread termination passed");
+        close(handler_request[1]);
+        LINK_jpeg_encoder_join();
     }
-
-    close(handler_request[1]);
-    LINK_jpeg_encoder_join();
-
     LOGV("cancelPicture: X");
     return NO_ERROR;
 }
