@@ -653,11 +653,6 @@ bool QualcommCameraHardware::startCameraIfNecessary() {
         return FALSE;
     }
 
-    if (!LINK_jpeg_encoder_init()) {
-        LOGE("jpeg_encoding_init failed.\n");
-        return FALSE;
-    }
-
     if ((LINK_launch_cam_conf_thread()) != 0) {
         LOGE("Config thread creation failed\n");
         return FALSE;
@@ -1795,7 +1790,7 @@ status_t QualcommCameraHardware::takePicture(shutter_callback shutter_cb,
         Mutex::Autolock lock(&mStateLock);
         while(mCameraState != QCS_IDLE)
         mStateWait.wait(mStateLock);
-        mCameraState = QCS_WAITING_JPEG;
+        mCameraState = QCS_WAITING_RAW;
     }
 
     stopPreviewInternal();
@@ -1879,7 +1874,6 @@ status_t QualcommCameraHardware::cancelPicture(bool cancel_shutter,
         }
 
         close(handler_request[1]);
-        LINK_jpeg_encoder_join();
     }
     LOGV("cancelPicture: X");
     return NO_ERROR;
@@ -2237,7 +2231,7 @@ unsigned char  QualcommCameraHardware::receiveRawPicture() {
     if(! strcmp("on", mParameters.getLedflashValue()))
         setLedflashValue(camerafd, "off");
 
-    Mutex::Autolock cbLock(&mCallbackLock);
+ // Mutex::Autolock cbLock(&mCallbackLock);
     int rc;
     notifyShutter();
     if (mRawPictureCallback != NULL) {
@@ -2268,6 +2262,11 @@ unsigned char  QualcommCameraHardware::receiveRawPicture() {
     // PASS THE RAW IMAGE TO JPEG ENCODE ENGINE
     if (mJpegPictureCallback != NULL && ret) {
         mJpegSize = 0;
+        if (!LINK_jpeg_encoder_init()) {
+            LOGE("jpeg_encoding_init failed.\n");
+            rete = FALSE;
+            ret = FALSE;
+        }
         errorvalue = native_jpeg_encode(dimension, pmemThumbnailfd,
                                         pmemSnapshotfd,thumbnail_buf,
                                         main_img_buf, &cropInfo_s);
@@ -2283,6 +2282,7 @@ unsigned char  QualcommCameraHardware::receiveRawPicture() {
         // We need to keep the raw heap around until the JPEG is fully
         // encoded, because the JPEG encode uses the raw image contained in
         // that heap.
+        LINK_jpeg_encoder_join();
         if (pmemThumbnailfd > 0 && pmemSnapshotfd > 0 && !pict_count) {
             native_unregister_snapshot_bufs(camerafd,
                                             dimension,
@@ -2302,6 +2302,25 @@ unsigned char  QualcommCameraHardware::receiveRawPicture() {
             mStateWait.signal();
             LOGE(" SIGNALLED QCS_IDLE in receivejpegpicture");
         }
+    }
+    else {
+       {
+           LOGV("receiveRawPicture begin wait for jpeg to complete: E");
+           Mutex::Autolock lock(&mStateLock);
+           LOGV("receiveRawPicture lock acquired wait for jpeg : E");
+           while(mCameraState != QCS_WAITING_JPEG)
+               mStateWait.wait(mStateLock);
+       }
+    }
+    LOGV("receiveRawPicture lock released wait for jpeg done: E");
+    LINK_jpeg_encoder_join();
+    LOGV("receiveRawPicture jpeg encoder join done: E");
+    {
+        Mutex::Autolock lock(&mStateLock);
+        LOGV(" LOCK ACQUIRED in receive rawpicture to signal");
+        mCameraState = QCS_IDLE;
+        mStateWait.signal();
+        LOGE(" SIGNALLED QCS_IDLE in receiverawpicture");
     }
     print_time();
     LOGE("receiveRawPicture: X");
@@ -2367,8 +2386,8 @@ void QualcommCameraHardware::receiveJpegPicture(void) {
     {
         Mutex::Autolock lock(&mStateLock);
         LOGV(" LOCK ACQUIRED in receive jpegpicture");
-        mCameraState = QCS_IDLE;
-        mStateWait.signal();
+        mCameraState = QCS_WAITING_JPEG;
+        mStateWait.broadcast();
         LOGV(" SIGNALLED QCS_IDLE in receivejpegpicture");
     }
     print_time();
