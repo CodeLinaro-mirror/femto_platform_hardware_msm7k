@@ -229,7 +229,6 @@ static int set_parameter_copybit(
                 ctx->mFlags &= ~MDP_DITHER;
             }
             break;
-#ifdef MDP_BLUR
         case COPYBIT_BLUR:
             if (value == COPYBIT_ENABLE) {
                 ctx->mFlags |= MDP_BLUR;
@@ -237,7 +236,6 @@ static int set_parameter_copybit(
                 ctx->mFlags &= ~MDP_BLUR;
             }
             break;
-#endif
         case COPYBIT_TRANSFORM:
             ctx->mFlags &= ~0x7;
             ctx->mFlags |= value & 0x7;
