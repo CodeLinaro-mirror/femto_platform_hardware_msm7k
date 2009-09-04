@@ -107,7 +107,6 @@ class QualcommCameraHardware : public CameraHardwareInterface {
         void receiveJpegPictureFragment(uint8_t * buff_ptr,
                                         uint32_t buff_size);
         bool previewEnabled();
-        void receiveAfStatus(int8_t);
 
     private:
         QualcommCameraHardware();
