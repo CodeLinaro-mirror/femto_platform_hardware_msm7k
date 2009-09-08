@@ -234,6 +234,13 @@ static enum {
     SENSOR_TYPE_MAX
 } sensor_type;
 
+static const bool afSupport[] = {
+    FALSE, //SENSOR_2MP_YUV
+    FALSE, //SENSOR_3MP_BAYER
+    TRUE,  //SENSOR_5MP_BAYER
+    FALSE //SENSOR_TYPE_MAX
+};
+
 static const int max_supported_snapshot_width [] = {
     1600,  // 2mp yuv
     2048,  // 3mp bayer
@@ -310,7 +317,6 @@ static void receivejpegfragment_callback(uint8_t *buff_ptr,
 static void receivejpeg_callback(void);
 static unsigned char *hal_mmap (uint32_t size, int *pmemFd);
 static int hal_munmap (int pmem_fd, void *addr, size_t size);
-static void afStatus_ctrl(int8_t status);
 
 static unsigned char *hal_mmap (uint32_t size, int *pmemFd) {
     void  *ret; /* returned virtual address */
@@ -411,7 +417,6 @@ static cam_ctrl_dimension_t *dimension = NULL;
 static int pmemThumbnailfd = 0, pmemSnapshotfd = 0;
 static unsigned char *thumbnail_buf, *main_img_buf;
 static int handler_request[2];
-static cam_af_ctrl_t af_ctrl;
 static int camera_running;
 
 void QualcommCameraHardware::initDefaultParameters() {
@@ -447,7 +452,7 @@ void QualcommCameraHardware::initDefaultParameters() {
     p.setPreviewSize(ps->width, ps->height);
 
     // List of ISO values
-    p.set("iso-values", "auto,ISODEBLUR,ISO100,ISO200,ISO400,ISO800");
+    p.set("iso-values", "auto,ISO_HJR,ISO100,ISO200,ISO400,ISO800");
 
     // List of Auto exposure modes
     p.set("exposure-values", "frameaverage,centerweighted,spotmetering");
@@ -493,7 +498,6 @@ void QualcommCameraHardware::initDefaultParameters() {
     if (setParameters(p) != NO_ERROR) {
         LOGE("Failed to set default parameters?!");
     }
-    af_ctrl.is_camafctrl_thread_join = FALSE;
     /*Initialize the sensor_type */
     sensor_type = SENSOR_TYPE_MAX;
 }
@@ -1716,6 +1720,20 @@ status_t QualcommCameraHardware::autoFocus(autofocus_callback af_cb,
                                            void *user)
 {
     LOGV("autoFocus E");
+    if( afSupport[sensor_type] == FALSE )
+    {
+        bool status = TRUE;
+        LOGE("Auto Focus is not supported for this Sensor (%d)", sensor_type);
+        if (af_cb != NULL)
+            af_cb(status, user);
+        mCallbackLock.lock();
+        mAutoFocusCallback = NULL;
+        mAutoFocusCallbackCookie = NULL;
+        mCallbackLock.unlock();
+        LOGV("autoFocus X");
+        return NO_ERROR;
+    }
+
     print_time();
     Mutex::Autolock l(&mLock);
 
