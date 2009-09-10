@@ -1435,7 +1435,7 @@ void QualcommCameraHardware::release() {
         if (pthread_join(frame_thread, NULL) != 0) {
             LOGE("frame_thread exit failure!\n");
         } else {
-            LOGE("pthread_cancel succeeded on frame_thread\n");
+            LOGV("pthread_cancel succeeded on frame_thread\n");
         }
 
         for (cnt = 0; cnt < PREVIEW_FRAMES_NUM-1; ++cnt) {
@@ -1621,6 +1621,12 @@ void QualcommCameraHardware::stopPreviewInternal()
 
     if (!frame_count) {
         LINK_camframe_terminate();
+        if (pthread_join(frame_thread, NULL) != 0) {
+            LOGE("frame_thread exit failure!\n");
+        } else {
+            LOGV("pthread_cancel succeeded on frame_thread\n");
+        }
+
         for (cnt = 0; cnt < PREVIEW_FRAMES_NUM-1; ++cnt) {
             native_unregister_preview_bufs(camerafd,
                 dimension,frames[cnt].fd, (unsigned char *)frames[cnt].buffer);
