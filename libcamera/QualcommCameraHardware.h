@@ -90,6 +90,7 @@ class QualcommCameraHardware : public CameraHardwareInterface {
 
         unsigned char native_get_picture(int camfd,
                                          struct crop_info *cropInfo);
+        unsigned char native_prepare_snapshot(int camfd);
         unsigned char native_start_snapshot(int camfd);
         unsigned char native_start_raw_snapshot(int camfd);
         unsigned char native_stop_snapshot(int camfd);

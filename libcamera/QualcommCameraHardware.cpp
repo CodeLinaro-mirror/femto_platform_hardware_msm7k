@@ -1060,6 +1060,26 @@ unsigned char QualcommCameraHardware::native_start_raw_snapshot(int camfd)
     return TRUE;
 }
 
+unsigned char QualcommCameraHardware::native_prepare_snapshot(int camfd)
+{
+    int ioctlRetVal = TRUE;
+    struct msm_ctrl_cmd ctrlCmd;
+
+    ctrlCmd.timeout_ms = 1000;
+    ctrlCmd.type       = CAMERA_PREPARE_SNAPSHOT;
+    ctrlCmd.length     = 0;
+    ctrlCmd.value      = NULL;
+    ctrlCmd.resp_fd = camfd;
+
+    ioctlRetVal = ioctl(camfd, MSM_CAM_IOCTL_CTRL_COMMAND, &ctrlCmd);
+    if (ioctlRetVal < 0) {
+        LOGE("native_prepare_snapshot: ioctl failed. ioctl return value is %d",
+                                                              ioctlRetVal);
+        return FALSE;
+    }
+    return TRUE;
+}
+
 unsigned char QualcommCameraHardware::native_start_snapshot (int camfd)
 {
     int ioctlRetVal;
@@ -1529,6 +1549,7 @@ status_t QualcommCameraHardware::startPreview(preview_callback cb,
     setAntiBanding(camerafd, mParameters.getAntiBanding());
     setAutoexposureValue(camerafd, mParameters.getAutoexposureValue());
     setLensshadingValue(camerafd, mParameters.getLensshadingValue());
+    setLedflashValue(camerafd, mParameters.getLedflashValue());
 
     if (mZoomInitialised == FALSE)
         initZoom();
@@ -1663,6 +1684,13 @@ void QualcommCameraHardware::runAutoFocus()
         }
     }
 
+    /*The decoupling of LED flash and Auto Focus needs a
+      new command CAMERA_PREPARE_SNAPSHOT.*/
+    if (native_prepare_snapshot(camerafd) == FALSE) {
+        LOGE("main:%d native_prepare_snapshot failed!\n", __LINE__);
+        return;
+    }
+
     /* This will block until either AF completes or is cancelled. */
     LOGV("af start (fd %d)", mAutoFocusFd);
     bool status = native_set_afmode(mAutoFocusFd, afModeValue);
@@ -1731,7 +1759,6 @@ status_t QualcommCameraHardware::autoFocus(autofocus_callback af_cb,
 
     print_time();
     Mutex::Autolock l(&mLock);
-
     if (camerafd < 0) {
         LOGE("not starting autofocus: main control fd %d", camerafd);
         return UNKNOWN_ERROR;
@@ -1793,6 +1820,13 @@ status_t QualcommCameraHardware::takePicture(shutter_callback shutter_cb,
         mCameraState = QCS_WAITING_RAW;
     }
 
+    if(request == POST_TAKE_PICTURE) {
+        if (native_prepare_snapshot(camerafd) == FALSE) {
+            LOGE("main:%d native_prepare_snapshot failed!\n", __LINE__);
+            return UNKNOWN_ERROR;
+        }
+    }
+
     stopPreviewInternal();
 
     if(request == POST_TAKE_PICTURE) {
@@ -1806,9 +1840,6 @@ status_t QualcommCameraHardware::takePicture(shutter_callback shutter_cb,
             return UNKNOWN_ERROR;
         }
     }
-
-    // Set the Led flash mode here
-    setLedflashValue(camerafd, mParameters.getLedflashValue());
 
     {
         Mutex::Autolock cbLock(&mCallbackLock);
@@ -2226,10 +2257,6 @@ unsigned char  QualcommCameraHardware::receiveRawPicture() {
     unsigned char errorvalue = FALSE;
     unsigned char ret = FALSE;
     unsigned char rete = TRUE;
-
-    // Set the Led flash mode to "off", if it is "on"
-    if(! strcmp("on", mParameters.getLedflashValue()))
-        setLedflashValue(camerafd, "off");
 
  // Mutex::Autolock cbLock(&mCallbackLock);
     int rc;
