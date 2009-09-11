@@ -39,6 +39,7 @@
 #include <linux/fb.h>
 #include <linux/ioctl.h>
 #include <media/msm_camera.h>
+#include <hardware/copybit.h>
 
 #define CAPTURE_RAW 0
 #define PRINT_TIME 0
@@ -1508,12 +1509,14 @@ sp<IMemoryHeap> QualcommCameraHardware::getPreviewHeapnew(int i) const {
 }
 
 status_t QualcommCameraHardware::startPreview(preview_callback cb,
+                                              zoomUpScale_callback zcb,
                                               void* user)
 {
     LOGV("startPreview E");
     Mutex::Autolock l(&mLock);
     {
         Mutex::Autolock cbLock(&mCallbackLock);
+        mZoomUpScaleCallback = zcb;
         if (mPreviewstatus) {
             mPreviewCallback = cb;
             mPreviewCallbackCookie = user;
@@ -1603,6 +1606,7 @@ void QualcommCameraHardware::stopPreviewInternal()
     {
         Mutex::Autolock cbLock(&mCallbackLock);
         mPreviewCallback = NULL;
+        mZoomUpScaleCallback = NULL;
         mPreviewCallbackCookie = NULL;
         mCameraRunning = 0;
         if(mRecordingCallback != NULL)
@@ -2051,7 +2055,7 @@ static void dump_to_file(const char *fname,
 
 static ssize_t previewframe_offset = 0;
 static int dcount = 0;
-
+static int32_t prevWidth;
 void QualcommCameraHardware::receivePreviewFrame(struct msm_frame *frame) {
     Mutex::Autolock cbLock(&mCallbackLock);
 
@@ -2069,6 +2073,32 @@ void QualcommCameraHardware::receivePreviewFrame(struct msm_frame *frame) {
                 (unsigned int)frame->buffer)
             break;
         }
+	 }
+    common_crop_t *crop = (common_crop_t *) (frame->cropinfo);
+
+
+    // MDP Scaling required for zoom, pass the crop rect to Camera Services
+    if( crop->update_flag && crop->out1_w > 0 && crop->in1_w > 0 && prevWidth != crop->in1_w ) {
+        prevWidth = crop->in1_w;
+        // calculate crop rectangle
+        copybit_rect_t crop_rect;
+        crop_rect.l = (crop->out1_w - crop->in1_w) / 2;
+        crop_rect.r = crop_rect.l + crop->in1_w;
+        crop_rect.t = (crop->out1_h - crop->in1_h)/2;
+        crop_rect.b = crop_rect.t + crop->in1_h;
+        LOGV("in1_w = %d   in1_h = %d", crop->in1_w, crop->in1_h);
+        LOGV("out1_w = %d  out1_h = %d", crop->out1_w, crop->out1_h);
+        LOGV("in2_w = %d   in2_h = %d", crop->in2_w, crop->in2_h);
+        LOGV("out2_w = %d  out2_h = %d", crop->out2_w, crop->out2_h);
+        // call zoom scale params update callback
+        if(mZoomUpScaleCallback)
+        {
+            LOGV("calling mZoomUpScaleCallback ");
+            mZoomUpScaleCallback(&crop_rect, mPreviewCallbackCookie);
+        }
+        else
+            LOGV(" mZoomUpScaleCallback null");
+
     }
     if (mPreviewCallback != NULL) {
         mPreviewCallback(mPreviewHeap->mBuffers[previewframe_offset],
@@ -2258,6 +2288,8 @@ unsigned char  QualcommCameraHardware::receiveRawPicture() {
     unsigned char ret = FALSE;
     unsigned char rete = TRUE;
 
+    prevWidth = 0;
+
  // Mutex::Autolock cbLock(&mCallbackLock);
     int rc;
     notifyShutter();
@@ -2294,6 +2326,10 @@ unsigned char  QualcommCameraHardware::receiveRawPicture() {
             rete = FALSE;
             ret = FALSE;
         }
+        LOGV("Thumbnail Input dimensions : in1_w = %d in1_h = %d ", cropInfo_s.in1_w, cropInfo_s.in1_h);
+        LOGV("Thumbnail Output dimensions : out1_w = %d out1_h = %d ", cropInfo_s.out1_w, cropInfo_s.out1_h);
+        LOGV("Snapshot Input dimensions : in2_w = %d in2_h = %d", cropInfo_s.in2_w, cropInfo_s.in2_h);
+        LOGV("Snapshot Output dimensions : out2_w = %d out2_h = %d ", cropInfo_s.out2_w, cropInfo_s.out2_h);
         errorvalue = native_jpeg_encode(dimension, pmemThumbnailfd,
                                         pmemSnapshotfd,thumbnail_buf,
                                         main_img_buf, &cropInfo_s);
@@ -2614,8 +2650,6 @@ void QualcommCameraHardware::initZoom() {
         if (pZoom.maximum_value != 0) {
             mZoomInitialised = TRUE;
             pZoom.step_value = (int) (pZoom.maximum_value/MAX_ZOOM_STEPS);
-            if( pZoom.step_value > 3 )
-                pZoom.step_value = 3;
         }
         if(stepsWithPrevZoom > 0)
             pZoom.current_value = stepsWithPrevZoom * pZoom.step_value;

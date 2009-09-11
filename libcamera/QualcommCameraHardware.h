@@ -40,7 +40,7 @@ class QualcommCameraHardware : public CameraHardwareInterface {
         virtual sp<IMemoryHeap> getRawHeap() const;
 
         virtual status_t    dump(int fd, const Vector<String16>& args) const;
-        virtual status_t    startPreview(preview_callback cb, void* user);
+        virtual status_t    startPreview(preview_callback cb, zoomUpScale_callback zcb, void* user);
         virtual void        stopPreview();
         virtual status_t    startRecording(recording_callback cb, void* user);
         virtual void        stopRecording();
@@ -297,6 +297,7 @@ class QualcommCameraHardware : public CameraHardwareInterface {
 
         preview_callback    mPreviewCallback;
         void                *mPreviewCallbackCookie;
+        zoomUpScale_callback mZoomUpScaleCallback;
         recording_callback  mRecordingCallback;
         void                *mRecordingCallbackCookie;
         unsigned int        mPreviewFrameSize;
