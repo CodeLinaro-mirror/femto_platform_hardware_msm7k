@@ -311,7 +311,6 @@ class QualcommCameraHardware : public CameraHardwareInterface {
 
     bool mAutoFocusThreadRunning;
     Mutex mAutoFocusThreadLock;
-    int mAutoFocusFd;
 };
 
 }; // namespace android

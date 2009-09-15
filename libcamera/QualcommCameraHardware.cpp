@@ -379,7 +379,6 @@ QualcommCameraHardware::QualcommCameraHardware()
     mAutoFocusCallback(0),
     mAutoFocusCallbackCookie(0),
     mAutoFocusThreadRunning(false),
-    mAutoFocusFd(-1),
     mPreviewCallback(0),
     mPreviewCallbackCookie(0),
     mRecordingCallback(0),
@@ -744,7 +743,7 @@ static bool native_set_afmode(int camfd, isp3a_af_mode_t af_type)
     return retVal;
 }
 
-static bool native_cancel_afmode(int camfd, int af_fd)
+static bool native_cancel_afmode(int camfd)
 {
     int rc;
     struct msm_ctrl_cmd ctrlCmd;
@@ -752,7 +751,7 @@ static bool native_cancel_afmode(int camfd, int af_fd)
     ctrlCmd.timeout_ms = 5000;
     ctrlCmd.type = CAMERA_AUTO_FOCUS_CANCEL;
     ctrlCmd.length = 0;
-    ctrlCmd.resp_fd = af_fd;
+    ctrlCmd.resp_fd = camfd;
 
     if ((rc = ioctl(camfd, MSM_CAM_IOCTL_CTRL_COMMAND, &ctrlCmd)) < 0)
         LOGE("native_cancel_afmode: ioctl fd %d error %s\n",
@@ -1658,15 +1657,6 @@ void QualcommCameraHardware::stopPreview() {
 void QualcommCameraHardware::runAutoFocus()
 {
     mAutoFocusThreadLock.lock();
-    mAutoFocusFd = open(MSM_CAMERA_CONTROL, O_RDWR);
-    if (mAutoFocusFd < 0) {
-        LOGE("autofocus: cannot open %s: %s",
-             MSM_CAMERA_CONTROL,
-             strerror(errno));
-        mAutoFocusThreadRunning = false;
-        mAutoFocusThreadLock.unlock();
-        return;
-    }
 
 #if DLOPEN_LIBMMCAMERA
     // We need to maintain a reference to libqcamera.so for the duration of the
@@ -1677,8 +1667,6 @@ void QualcommCameraHardware::runAutoFocus()
     LOGV("AF: loading libqcamera at %p", libhandle);
     if (!libhandle) {
         LOGE("FATAL ERROR: could not dlopen libqcamera.so: %s", dlerror());
-        close(mAutoFocusFd);
-        mAutoFocusFd = -1;
         mAutoFocusThreadRunning = false;
         mAutoFocusThreadLock.unlock();
         return;
@@ -1702,12 +1690,10 @@ void QualcommCameraHardware::runAutoFocus()
     }
 
     /* This will block until either AF completes or is cancelled. */
-    LOGV("af start (fd %d)", mAutoFocusFd);
-    bool status = native_set_afmode(mAutoFocusFd, afModeValue);
+    LOGV("af start (fd %d)", camerafd);
+    bool status = native_set_afmode(camerafd, afModeValue);
     LOGV("af done: %d", (int)status);
     mAutoFocusThreadRunning = false;
-    close(mAutoFocusFd);
-    mAutoFocusFd = -1;
     mAutoFocusThreadLock.unlock();
 
     mCallbackLock.lock();
@@ -1733,7 +1719,7 @@ void QualcommCameraHardware::runAutoFocus()
 void QualcommCameraHardware::cancelAutoFocus()
 {
     LOGV("cancelAutoFocus E");
-    native_cancel_afmode(camerafd, mAutoFocusFd);
+    native_cancel_afmode(camerafd);
     LOGV("cancelAutoFocus X");
 }
 
