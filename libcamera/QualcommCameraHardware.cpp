@@ -255,6 +255,7 @@ static const int max_supported_snapshot_height [] = {
     1944,  // 5mp bayer
     1200  // fall back option
 };
+static int32_t prevWidth = 0;
 
 static inline void print_time() {
 #if PRINT_TIME
@@ -1564,24 +1565,17 @@ status_t QualcommCameraHardware::startPreview(preview_callback cb,
 
 void QualcommCameraHardware::doZoomIfRequired() {
     if(pZoom.maximum_value <= 0)
-       return;
+        return;
 
     mZoomValueCurr = mParameters.getZoomValue();
+    LOGV("in doZoomIfRequired mZoomValueCurr = %d", mZoomValueCurr);
     if (mZoomValuePrev != mZoomValueCurr) {
-        unsigned char ZoomDirectionIn = TRUE;
-        if (mZoomValuePrev > mZoomValueCurr) {
-            ZoomDirectionIn = FALSE;
-        } else {
-            ZoomDirectionIn = TRUE;
-        }
-        LOGV(" New ZOOM value : %2.2f Direction = %s ", mZoomValueCurr, (ZoomDirectionIn ? "ZoomIn" : "ZoomOut"));
-        while (mZoomValuePrev != mZoomValueCurr) {
-            LOGV("in hal zoom prev = %f curr = %f ", mZoomValuePrev, mZoomValueCurr);
-            if(ZoomDirectionIn)
-                mZoomValuePrev += ((float)CAMERA_ZOOM_STEP/(float)MAX_ZOOM_STEPS);
-            else
-                mZoomValuePrev -= ((float)CAMERA_ZOOM_STEP/(float)MAX_ZOOM_STEPS);
-            performZoom(ZoomDirectionIn);
+        LOGV("in doZoomIfRequired curr=%d min=%d max=%d", mZoomValueCurr, pZoom.minimum_value, pZoom.maximum_value);
+        if ((mZoomValueCurr  <= pZoom.maximum_value) &&
+         (mZoomValueCurr  >= pZoom.minimum_value) ) {
+            pZoom.current_value = mZoomValueCurr;
+            native_set_zoom(camerafd, (void *)&pZoom.current_value);
+            mZoomValuePrev = mZoomValueCurr;
         }
     }
 }
@@ -1637,6 +1631,7 @@ void QualcommCameraHardware::stopPreviewInternal()
     LOGV("stopPreviewInternal: Freeing preview heap.");
     mPreviewHeap = NULL;
     mPreviewCallback = NULL;
+    prevWidth = 0;
 
     LOGV("stopPreviewInternal: X Preview has stopped.");
 }
@@ -2047,7 +2042,6 @@ static void dump_to_file(const char *fname,
 
 static ssize_t previewframe_offset = 0;
 static int dcount = 0;
-static int32_t prevWidth;
 void QualcommCameraHardware::receivePreviewFrame(struct msm_frame *frame) {
     Mutex::Autolock cbLock(&mCallbackLock);
 
@@ -2071,7 +2065,7 @@ void QualcommCameraHardware::receivePreviewFrame(struct msm_frame *frame) {
 
     // MDP Scaling required for zoom, pass the crop rect to Camera Services
     if( crop->update_flag && crop->out1_w > 0 && crop->in1_w > 0 && prevWidth != crop->in1_w ) {
-        prevWidth = crop->in1_w;
+
         // calculate crop rectangle
         copybit_rect_t crop_rect;
         crop_rect.l = (crop->out1_w - crop->in1_w) / 2;
@@ -2083,13 +2077,18 @@ void QualcommCameraHardware::receivePreviewFrame(struct msm_frame *frame) {
         LOGV("in2_w = %d   in2_h = %d", crop->in2_w, crop->in2_h);
         LOGV("out2_w = %d  out2_h = %d", crop->out2_w, crop->out2_h);
         // call zoom scale params update callback
+        status_t zoom_upscale_result = UNKNOWN_ERROR;
         if(mZoomUpScaleCallback)
         {
             LOGV("calling mZoomUpScaleCallback ");
-            mZoomUpScaleCallback(&crop_rect, mPreviewCallbackCookie);
+            mZoomUpScaleCallback(&crop_rect, mPreviewCallbackCookie, &zoom_upscale_result);
+            LOGV("zoom_upscale_result = %d", zoom_upscale_result);
         }
         else
             LOGV(" mZoomUpScaleCallback null");
+
+        if(zoom_upscale_result == NO_ERROR)
+            prevWidth = crop->in1_w;
 
     }
     if (mPreviewCallback != NULL) {
@@ -2631,52 +2630,23 @@ void QualcommCameraHardware::initZoom() {
     LOGV("in initZoom E");
     if (mZoomInitialised == FALSE) {
         mZoomValuePrev = 1;
-        LOGV("in initZoom :  mZoomValuePrev = %f ", mZoomValuePrev);
+        LOGV("in initZoom :  mZoomValuePrev = %d ", mZoomValuePrev);
 
         native_get_maxZoom(camerafd, (void *)&pZoom.maximum_value);
-        int stepsWithPrevZoom = (int) (mZoomValuePrev - 1)*2;
+
+        LOGV("initzoom : max zoom value = %d", pZoom.maximum_value);
+        mParameters.setMaxZoomValue(pZoom.maximum_value);
+
         pZoom.current_value = CAMERA_DEF_ZOOM;
         pZoom.step_value    = CAMERA_ZOOM_STEP;
         pZoom.minimum_value = CAMERA_MIN_ZOOM;
 
         if (pZoom.maximum_value != 0) {
             mZoomInitialised = TRUE;
-            pZoom.step_value = (int) (pZoom.maximum_value/MAX_ZOOM_STEPS);
+            pZoom.step_value = 1 ; // for smooth zoom
         }
-        if(stepsWithPrevZoom > 0)
-            pZoom.current_value = stepsWithPrevZoom * pZoom.step_value;
     }
     LOGV("in initZoom X");
-}
-
-void QualcommCameraHardware::performZoom(unsigned char ZoomDir) {
-    if (ZoomDir) {
-        LOGV(" performZoom :: Got Zoom value of %d %d %d Zoom In",
-             pZoom.current_value, pZoom.step_value, pZoom.maximum_value);
-
-        if ((pZoom.current_value + pZoom.step_value) < pZoom.maximum_value) {
-            pZoom.current_value += pZoom.step_value;
-            LOGV(" performZoom :: Setting Zoom value of %d ",
-                 pZoom.current_value);
-            native_set_zoom(camerafd, (void *)&pZoom.current_value);
-        } else {
-            LOGE(" performZoom :: Not able to Zoom In %d %d %d",
-                 pZoom.current_value, pZoom.step_value, pZoom.maximum_value);
-        }
-    } else {
-        LOGV(" performZoom :: Got Zoom value of %d %d %d Zoom Out",
-             pZoom.current_value, pZoom.step_value, pZoom.minimum_value);
-
-        if ((pZoom.current_value - pZoom.step_value) >= pZoom.minimum_value) {
-            pZoom.current_value -= pZoom.step_value;
-            LOGV(" performZoom :: Setting Zoom value of %d ",
-                 pZoom.current_value);
-            native_set_zoom(camerafd, (void *)&pZoom.current_value);
-        } else {
-            LOGE(" performZoom :: Not able to Zoom Out %d %d %d",
-                 pZoom.current_value, pZoom.step_value, pZoom.maximum_value);
-        }
-    }
 }
 
 void QualcommCameraHardware::setLensshadingValue(int camfd,

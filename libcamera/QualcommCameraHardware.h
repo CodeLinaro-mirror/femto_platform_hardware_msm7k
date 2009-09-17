@@ -135,7 +135,7 @@ class QualcommCameraHardware : public CameraHardwareInterface {
         int mRawSnapshotSize;
         unsigned int frame_size;
         int mbrightness;
-        float mZoomValuePrev, mZoomValueCurr;
+        int mZoomValuePrev, mZoomValueCurr;
         unsigned char mZoomInitialised;
         int mCameraRunning;
 
