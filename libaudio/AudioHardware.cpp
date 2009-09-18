@@ -88,14 +88,12 @@ static int fd_voice_device = -1;
 // Audio V2 implementation specific
 #ifdef AUDIOV2
 
-static int fd_voice_device = -1;
 static int fd_audio_devctl = -1;
 
 struct msm_snd_device_list dev_list;
 struct msm_audio_route_config route_cfg;
 
 #define AUDIO_DEV_CTRL "/dev/msm_audio_dev_ctrl"
-#define VOICE_NODE "/dev/msm_voice"
 #define PCM_DEC_DEVICE "/dev/msm_pcm_dec"
 #endif
 
@@ -944,8 +942,6 @@ status_t AudioHardware::setMasterVolume(float v)
 static status_t do_route_audio_rpc(int m7xsnddriverfd, uint32_t device,
                                    bool ear_mute, bool mic_mute)
 {
-    if (device == -1UL)
-        return NO_ERROR;
 
 #if LOG_SND_RPC
     LOGE("rpc_snd_set_device(%d, %d, %d)\n", device, ear_mute, mic_mute);
@@ -955,35 +951,14 @@ static status_t do_route_audio_rpc(int m7xsnddriverfd, uint32_t device,
 #if AUDIOV2
 
     // Voice call is connected
-    if (ear_mute == false && fd_voice_device == -1) {
-
-       fd_voice_device = open(VOICE_NODE, O_RDWR);
-
-       if (fd_voice_device < 0) {
-          LOGE("Unable to open voice driver\n");
-          return -EPERM;
-       } else {
-          if (fd_audio_devctl < 0)
-          {
-              LOGE("Driver did not open");
-              return -EPERM;
-          }
-
-          // Enable the MIC and Earpiece for the Voicecall processing
-          ioctl(fd_audio_devctl, AUDIO_ENABLE_SND_DEVICE, &dev_list.list[0].dev_id);
-          ioctl(fd_audio_devctl, AUDIO_ENABLE_SND_DEVICE, &dev_list.list[1].dev_id);
-
-          // Start Voice call
-          ioctl(fd_voice_device, AUDIO_START, 0);
-       }
+    if (ear_mute == false) {
+      // Enable the MIC and Earpiece for the Voicecall processing
+      ioctl(fd_audio_devctl, AUDIO_ENABLE_SND_DEVICE, &dev_list.list[0].dev_id);
+      ioctl(fd_audio_devctl, AUDIO_ENABLE_SND_DEVICE, &dev_list.list[1].dev_id);
     }
     // Voice call is disconnected
-    else if (ear_mute == true && fd_voice_device >=0)
+    else if (ear_mute == true)
     {
-       // Stop Voice call
-       close(fd_voice_device);
-       fd_voice_device = -1;
-
        // Disable the devices
        ioctl(fd_audio_devctl, AUDIO_DISABLE_SND_DEVICE, &dev_list.list[0].dev_id);
        ioctl(fd_audio_devctl, AUDIO_DISABLE_SND_DEVICE, &dev_list.list[1].dev_id);
@@ -996,6 +971,9 @@ static status_t do_route_audio_rpc(int m7xsnddriverfd, uint32_t device,
 
     return NO_ERROR;
 #endif
+
+    if (device == -1UL)
+        return NO_ERROR;
 
     if (m7xsnddriverfd < 0) {
         LOGE("Can not open snd device");
