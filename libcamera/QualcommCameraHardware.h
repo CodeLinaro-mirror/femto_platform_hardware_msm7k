@@ -116,6 +116,7 @@ class QualcommCameraHardware : public CameraHardwareInterface {
         friend void *auto_focus_thread(void *user);
         void runAutoFocus();
         void cancelAutoFocus();
+        void initCameraFeatures();
 
         static wp<QualcommCameraHardware> singleton;
 

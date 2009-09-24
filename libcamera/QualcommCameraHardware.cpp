@@ -419,6 +419,13 @@ static int pmemThumbnailfd = 0, pmemSnapshotfd = 0;
 static unsigned char *thumbnail_buf, *main_img_buf;
 static int handler_request[2];
 static int camera_running;
+int8_t mCurrentPreviewEffectValue;
+config3a_wb_t mCurrentWBLightingMode;
+camera_antibanding_type mCurrentAntiBandingMode;
+led_mode_t mCurrentLedflashValue;
+int8_t mCurrentLensshadingValue;
+camera_auto_exposure_mode_type mCurrentAutoexposureValue;
+camera_iso_mode_type mCurrentISOValue;
 
 void QualcommCameraHardware::initDefaultParameters() {
     CameraParameters p;
@@ -501,6 +508,8 @@ void QualcommCameraHardware::initDefaultParameters() {
     }
     /*Initialize the sensor_type */
     sensor_type = SENSOR_TYPE_MAX;
+
+    initCameraFeatures();
 }
 
 #define ROUND_TO_PAGE(x)  (((x)+0xfff)&~0xfff)
@@ -2453,10 +2462,20 @@ bool QualcommCameraHardware::previewEnabled(){
     return mPreviewCallback != NULL;
 }
 
+void QualcommCameraHardware::initCameraFeatures() {
+    // Initialize features.
+    mCurrentPreviewEffectValue = -1;
+    mCurrentWBLightingMode = CAMERA_WB_MIN_MINUS_1;
+    mCurrentISOValue = CAMERA_ISO_MAX;
+    mCurrentAntiBandingMode = CAMERA_MAX_ANTIBANDING ;
+    mCurrentAutoexposureValue = CAMERA_AEC_MAX_MODES;
+    mCurrentLensshadingValue = -1;
+    mCurrentLedflashValue = LED_MODE_OFF;
+}
+
 void  QualcommCameraHardware::setSensorPreviewEffect(int camfd,
                                                      const char* effect)
 {
-    LOGV("In setSensorPreviewEffect ... ");
     int ioctlRetVal = TRUE, effectsValue = 1;
     struct msm_ctrl_cmd ctrlCmd;
 
@@ -2468,14 +2487,15 @@ void  QualcommCameraHardware::setSensorPreviewEffect(int camfd,
 
     for (int i=0; i<MAX_COLOR_EFFECTS; i++) {
         if (! strcmp(color_effects[i], effect)) {
-            LOGV("In setSensorPreviewEffect: color effect match : "\
-                 "%s : %d ", effect, i);
+            LOGV("setSensorPreviewEffect: User selection = %s ", effect);
             effectsValue  = i;
             ctrlCmd.value = (void *)&effectsValue;
             break;
         }
     }
-    if(ctrlCmd.value != NULL) {
+    if( (ctrlCmd.value != NULL) &&
+        (effectsValue != mCurrentPreviewEffectValue ) ) {
+        mCurrentPreviewEffectValue = effectsValue;
         if((ioctlRetVal = ioctl(camfd, MSM_CAM_IOCTL_CTRL_COMMAND,
                                 &ctrlCmd)) < 0)
         {
@@ -2483,14 +2503,16 @@ void  QualcommCameraHardware::setSensorPreviewEffect(int camfd,
                  "value is %d \n", ioctlRetVal);
         }
     } else {
-        LOGE(" setSensorPreviewEffect : No match found for %s ", effect);
+        LOGV("setSensorPreviewEffect: Preview effect unchanged."\
+             "Skipping IOCTL ");
     }
 }
 
 void QualcommCameraHardware::setSensorWBLighting(int camfd,
                                                  const char* lighting)
 {
-    int ioctlRetVal = TRUE, lightingValue = 1;
+    int ioctlRetVal = TRUE;
+    config3a_wb_t lightingValue;
     struct msm_ctrl_cmd ctrlCmd;
 
     ctrlCmd.timeout_ms = CAMERA_IOCTL_TIMEOUT_MS;
@@ -2501,28 +2523,31 @@ void QualcommCameraHardware::setSensorWBLighting(int camfd,
 
     for (int i = 1; i < MAX_WBLIGHTING_EFFECTS; i++) {
         if (! strcmp(wb_lighting[i], lighting)) {
-            LOGV("In setSensorWBLighting : Match : %s : %d ", lighting, i);
-            lightingValue = i;
+            LOGV("setSensorWBLighting: User selection = %s", lighting);
+            lightingValue = (config3a_wb_t)i;
             ctrlCmd.value = (void *)&lightingValue;
             break;
         }
     }
-    if(ctrlCmd.value != NULL) {
+    if( (ctrlCmd.value != NULL) &&
+        (lightingValue != mCurrentWBLightingMode) ) {
+        mCurrentWBLightingMode = lightingValue;
         if((ioctlRetVal = ioctl(camfd, MSM_CAM_IOCTL_CTRL_COMMAND,
                                 &ctrlCmd)) < 0)
         {
-            LOGE("setSensorWBLighting  : ioctl failed. ioctl return "\
+            LOGE("setSensorWBLighting: ioctl failed. ioctl return "\
                  "value is %d \n", ioctlRetVal);
         }
     } else {
-        LOGE(" setSensorWBLighting : No match found for %s ", lighting);
+        LOGV("setSensorWBLighting: WB lighting unchanged. Skipping IOCTL");
     }
 }
 
 void  QualcommCameraHardware::setAntiBanding(int camfd,
                                              const char* antibanding)
 {
-    int ioctlRetVal = TRUE, antibandvalue = 0;
+    int ioctlRetVal = TRUE;
+    camera_antibanding_type antibandvalue;
     struct msm_ctrl_cmd ctrlCmd;
 
     ctrlCmd.timeout_ms = CAMERA_IOCTL_TIMEOUT_MS;
@@ -2532,21 +2557,27 @@ void  QualcommCameraHardware::setAntiBanding(int camfd,
 
     for (int i=0; i<MAX_ANTI_BANDING_VALUES; i++) {
         if (! strcmp(anti_banding_values[i], antibanding)) {
-            LOGV("In setAntiBanding ..., setting match : %s : %d ",
-                 antibanding, i);
+            LOGV("setAntiBanding: User selection = %s",
+                 antibanding);
             if (! strcmp("auto", antibanding)) {
                 ctrlCmd.type       = CAMERA_ENABLE_AFD;
                 ctrlCmd.length     = 0;
                 ctrlCmd.value      = NULL;
+                antibandvalue      = (camera_antibanding_type)i;
             } else {
-                antibandvalue      = i;
+                antibandvalue      = (camera_antibanding_type)i;
                 ctrlCmd.value      = (void *)&antibandvalue;
             }
-            if((ioctlRetVal = ioctl(camfd, MSM_CAM_IOCTL_CTRL_COMMAND,
+            if( antibandvalue != mCurrentAntiBandingMode ) {
+                mCurrentAntiBandingMode = antibandvalue;
+                if((ioctlRetVal = ioctl(camfd, MSM_CAM_IOCTL_CTRL_COMMAND,
                                     &ctrlCmd)) < 0) {
-                LOGE("setAntiBanding : ioctl failed. ioctl return "\
-                     "value is %d \n", ioctlRetVal);
-            }
+                    LOGE("setAntiBanding:  ioctl failed. ioctl return "\
+                         "value is %d \n", ioctlRetVal);
+                }
+            } else
+                LOGV("setAntiBanding: Antibanding value unchanged." \
+                     "Skipping IOCTL");
             break;
         }
     }
@@ -2662,16 +2693,22 @@ void QualcommCameraHardware::setLensshadingValue(int camfd,
     ctrlCmd.value      = &lens_shading_status;
     ctrlCmd.resp_fd    = camfd;
 
-    if( !strcmp("enable", lensshading)) {
+    if( !strcmp("enable", lensshading))
         lens_shading_status = TRUE;
-    } else {
+    else
         lens_shading_status = FALSE;
-    }
-    if ((ioctlRetVal = ioctl(camfd, MSM_CAM_IOCTL_CTRL_COMMAND,
-                             &ctrlCmd)) < 0)
-    {
-        LOGE("native_set_lens_shading: ioctl failed. ioctl return "\
-             "value is %d \n", ioctlRetVal);
+
+    if ( lens_shading_status != mCurrentLensshadingValue ) {
+        mCurrentLensshadingValue = lens_shading_status;
+        if ((ioctlRetVal = ioctl(camfd, MSM_CAM_IOCTL_CTRL_COMMAND,
+                                 &ctrlCmd)) < 0)
+        {
+            LOGE("setLensshadingValue: ioctl failed. ioctl return "\
+                 "value is %d \n", ioctlRetVal);
+        }
+    } else {
+        LOGV("setLensshadingValue: Lens shading value unchanged:" \
+              "Skipping IOCTL");
     }
 }
 
@@ -2690,8 +2727,8 @@ void QualcommCameraHardware::setAutoexposureValue(int camfd,
 
     for (int i=0; i<MAX_AUTOEXPOSURE_VALUES; i++) {
         if (! strcmp(autoexposurevalues[i], autoexposure)) {
-            LOGV("In setAutoexposureValue : setting match : %s : %d ",
-                  autoexposure , i);
+            LOGV("setAutoexposureValue: User selection = %s",
+                  autoexposure);
             switch(i)
             {
                 case 0:
@@ -2707,12 +2744,18 @@ void QualcommCameraHardware::setAutoexposureValue(int camfd,
                     LOGE("ERROR : wrong AE mode");
                 return;
             }
-            if ((ret = ioctl(camfd, MSM_CAM_IOCTL_CTRL_COMMAND,
-                             &ctrlCmd)) < 0)
-            {
-                LOGE("native_set_brightness: ioctl failed. ioctl return "\
-                     "value is %d \n",ret);
-            }
+            if( aec_mode != mCurrentAutoexposureValue) {
+                mCurrentAutoexposureValue = aec_mode;
+                if ((ret = ioctl(camfd, MSM_CAM_IOCTL_CTRL_COMMAND,
+                                 &ctrlCmd)) < 0)
+                {
+                    LOGE("setAutoexposureValue : ioctl failed. ioctl return "\
+                         "value is %d \n",ret);
+                }
+            } else
+                LOGV("setAutoexposureValue: AEC Mode unchanged."\
+                     "Skipping IOCTL ");
+
             break;
         }
     }
@@ -2758,20 +2801,24 @@ void  QualcommCameraHardware::setISOValue(int camfd, const char* iso) {
             LOGE("setISOValue : setHJR returned FALSE");
             return;
         }
-        LOGV("In setISOValue ..., setting ISO with HKR");
+        LOGV("setISOValue: User selection = ISO with HJR");
         iso_value = CAMERA_ISO_DEBLUR;
     } else {
         for (int i=0; i<MAX_ISO_VALUES; i++) {
             if (! strcmp(isovalues[i], iso)) {
-                LOGV("In setISOValue ..., setting match : %s : %d ", iso , i);
+                LOGV("setISOValue: User selection = %s", iso);
                 iso_value = (camera_iso_mode_type)i;
                 break;
             }
         }
     }
-    if ((ret = ioctl(camfd, MSM_CAM_IOCTL_CTRL_COMMAND, &ctrlCmd)) < 0) {
-        LOGE("native_set_iso: ioctl failed. ioctl return value is %d \n", ret);
-    }
+    if( iso_value != mCurrentISOValue ) {
+        mCurrentISOValue = iso_value;
+        if ((ret = ioctl(camfd, MSM_CAM_IOCTL_CTRL_COMMAND, &ctrlCmd)) < 0) {
+            LOGE("setISOValue: ioctl failed. ioctl return value is %d \n", ret);
+        }
+    } else
+        LOGV("setISOValue: ISO Value unchanged. Skipping IOCTL ");
 }
 
 
@@ -2790,15 +2837,18 @@ void QualcommCameraHardware::setLedflashValue(int camfd,
 
     for (int i=0; i<MAX_LEDFLASH_VALUES; i++) {
         if (! strcmp(ledflashvalues[i], ledflash)) {
-            LOGV("In setledflashValue ..., setting match : %s : %d ",
-                 ledflash , i);
             led_flash_value = (led_mode_t)i;
             ctrlCmd.value      = &led_flash_value;
-            if ((ioctlRetVal = ioctl(camfd, MSM_CAM_IOCTL_CTRL_COMMAND,
-                                     &ctrlCmd)) < 0) {
-                LOGE("native_set_lens_shading: ioctl failed. ioctl return "\
-                     "value is %d \n", ioctlRetVal);
-            }
+            if( led_flash_value != mCurrentLedflashValue ) {
+                mCurrentLedflashValue = led_flash_value;
+                LOGV("setLedflashValue: User selection = %s ",ledflash);
+                if ((ioctlRetVal = ioctl(camfd, MSM_CAM_IOCTL_CTRL_COMMAND,
+                                         &ctrlCmd)) < 0) {
+                    LOGE("setLedflashValue : ioctl failed. ioctl return "\
+                         "value is %d \n", ioctlRetVal);
+                }
+            } else
+                LOGV("setLedflashValue: LED Mode unchanged. Skipping IOCTL ");
             break;
         }
     }
