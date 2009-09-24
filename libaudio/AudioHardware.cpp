@@ -89,7 +89,7 @@ static int fd_voice_device = -1;
 #ifdef AUDIOV2
 
 static int fd_audio_devctl = -1;
-
+bool VoiceDeviceIsEnabled = false;
 struct msm_snd_device_list dev_list;
 struct msm_audio_route_config route_cfg;
 
@@ -253,6 +253,8 @@ AudioHardware::AudioHardware() :
                 }
           }
        }
+
+       VoiceDeviceIsEnabled = false;
 
        mInit = true;
     }
@@ -947,21 +949,30 @@ static status_t do_route_audio_rpc(int m7xsnddriverfd, uint32_t device,
     LOGE("rpc_snd_set_device(%d, %d, %d)\n", device, ear_mute, mic_mute);
 #endif
 
+
 // If AudioV2 is supported, then route voice call / enable audio devices
 #if AUDIOV2
 
     // Voice call is connected
     if (ear_mute == false) {
       // Enable the MIC and Earpiece for the Voicecall processing
-      ioctl(fd_audio_devctl, AUDIO_ENABLE_SND_DEVICE, &dev_list.list[0].dev_id);
-      ioctl(fd_audio_devctl, AUDIO_ENABLE_SND_DEVICE, &dev_list.list[1].dev_id);
+      if (VoiceDeviceIsEnabled == false)
+      {
+        ioctl(fd_audio_devctl, AUDIO_ENABLE_SND_DEVICE, &dev_list.list[0].dev_id);
+        ioctl(fd_audio_devctl, AUDIO_ENABLE_SND_DEVICE, &dev_list.list[1].dev_id);
+        VoiceDeviceIsEnabled = true;
+      }
     }
     // Voice call is disconnected
     else if (ear_mute == true)
     {
        // Disable the devices
-       ioctl(fd_audio_devctl, AUDIO_DISABLE_SND_DEVICE, &dev_list.list[0].dev_id);
-       ioctl(fd_audio_devctl, AUDIO_DISABLE_SND_DEVICE, &dev_list.list[1].dev_id);
+       if (VoiceDeviceIsEnabled == true)
+       {
+         ioctl(fd_audio_devctl, AUDIO_DISABLE_SND_DEVICE, &dev_list.list[0].dev_id);
+         ioctl(fd_audio_devctl, AUDIO_DISABLE_SND_DEVICE, &dev_list.list[1].dev_id);
+         VoiceDeviceIsEnabled = false;
+       }
     }
     else
     {
