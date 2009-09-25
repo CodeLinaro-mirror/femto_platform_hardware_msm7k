@@ -145,7 +145,8 @@ AudioHardware::AudioHardware() :
         }
         else LOGE("Could not retrieve number of MSM SND endpoints.");
 
-        int AUTO_VOLUME_ENABLED = 1; //setting enabled as default
+        int AUTO_VOLUME_ENABLED = 1; // setting enabled as default
+
         static const char *const path = "/system/etc/AutoVolumeControl.txt";
         int txtfd;
         struct stat st;
@@ -181,14 +182,8 @@ AudioHardware::AudioHardware() :
             close(txtfd);
         }
 
-	if (AUTO_VOLUME_ENABLED == 1){
-            ioctl(m7xsnddriverfd, SND_AVC_CTL, 1);
-            ioctl(m7xsnddriverfd, SND_AGC_CTL, 1);
-	}
-	else{
-            ioctl(m7xsnddriverfd, SND_AVC_CTL, 0);
-            ioctl(m7xsnddriverfd, SND_AGC_CTL, 0);
-	}
+        ioctl(m7xsnddriverfd, SND_AVC_CTL, &AUTO_VOLUME_ENABLED);
+        ioctl(m7xsnddriverfd, SND_AGC_CTL, &AUTO_VOLUME_ENABLED);
     }
     else LOGE("Could not open MSM SND driver.");
 #else
