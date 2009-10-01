@@ -1556,8 +1556,8 @@ status_t QualcommCameraHardware::startPreview(preview_callback cb,
     LOGV("Camera App is Running %d %s ",mCameraRunning,
          (mCameraRunning ? "Yes" : "No"));
 
-    setSensorPreviewEffect(camerafd, mParameters.getEffect());
     setSensorWBLighting(camerafd, mParameters.getWBLighting());
+    setSensorPreviewEffect(camerafd, mParameters.getEffect());
     setISOValue(camerafd, mParameters.getISOValue());
     setAntiBanding(camerafd, mParameters.getAntiBanding());
     setAutoexposureValue(camerafd, mParameters.getAutoexposureValue());
