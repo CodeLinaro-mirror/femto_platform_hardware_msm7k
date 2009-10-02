@@ -89,6 +89,7 @@ static int fd_voice_device = -1;
 #ifdef AUDIOV2
 
 static int fd_audio_devctl = -1;
+static uint32_t SND_DEVICE_FMRADIO_RX = -1;
 bool VoiceDeviceIsEnabled = false;
 struct msm_snd_device_list dev_list;
 struct msm_audio_route_config route_cfg;
@@ -249,9 +250,13 @@ AudioHardware::AudioHardware() :
           }
        }
 
+       mInit = true;
+
        VoiceDeviceIsEnabled = false;
 
-       mInit = true;
+       SND_DEVICE_HANDSET=AudioSystem::ROUTE_EARPIECE;
+       SND_DEVICE_FMRADIO_RX=AudioSystem::ROUTE_FMRADIO;
+
     }
     else
     {
@@ -948,6 +953,20 @@ static status_t do_route_audio_rpc(int m7xsnddriverfd, uint32_t device,
 // If AudioV2 is supported, then route voice call / enable audio devices
 #if AUDIOV2
 
+    // if the device is FM radio
+    if (device == SND_DEVICE_FMRADIO_RX)
+    {
+       // Disable earpiece and MIC device
+       ioctl(fd_audio_devctl, AUDIO_DISABLE_SND_DEVICE, &dev_list.list[0].dev_id);
+       ioctl(fd_audio_devctl, AUDIO_DISABLE_SND_DEVICE, &dev_list.list[1].dev_id);
+
+       LOGI("Enabling FM Radio Device /n");
+       // Enable FM radio device
+       ioctl(fd_audio_devctl, AUDIO_ENABLE_SND_DEVICE, &dev_list.list[2].dev_id); // FM radio device
+
+       return NO_ERROR;
+    }
+
     // Voice call is connected
     if (ear_mute == false) {
       // Enable the MIC and Earpiece for the Voicecall processing
@@ -967,6 +986,13 @@ static status_t do_route_audio_rpc(int m7xsnddriverfd, uint32_t device,
          ioctl(fd_audio_devctl, AUDIO_DISABLE_SND_DEVICE, &dev_list.list[0].dev_id);
          ioctl(fd_audio_devctl, AUDIO_DISABLE_SND_DEVICE, &dev_list.list[1].dev_id);
          VoiceDeviceIsEnabled = false;
+       }
+       // This is mMode not in call and requesting for ear piece route.
+       // for now, the FM radio is the only request sequence. Hence disabling FM radio device.
+       else
+       {
+         // Disable the FM radio device
+         ioctl(fd_audio_devctl, AUDIO_DISABLE_SND_DEVICE, &dev_list.list[2].dev_id);
        }
     }
     else
@@ -1197,6 +1223,11 @@ status_t AudioHardware::doRouting()
         LOGE("Routing audio to TTY device in VCO mode\n");
         ret = doAudioRouteOrMute(SND_DEVICE_TTY_VCO);
         msm72xx_enable_audpp(ADRC_DISABLE | EQ_DISABLE | RX_IIR_DISABLE, SND_DEVICE_TTY_VCO);
+    } else if (routes & AudioSystem::ROUTE_FMRADIO) { // FM radio
+#ifdef AUDIOV2
+        LOGE("Routing audio to FM Radio Rx device \n");
+        ret = doAudioRouteOrMute(SND_DEVICE_FMRADIO_RX);
+#endif
     } else {
         LOGI("Cannot route audio to unknown device\n");
     }
@@ -1399,6 +1430,10 @@ status_t AudioHardware::AudioStreamOutMSM72xx::standby()
     if (!mStandby && mFd > 0) {
         ::close(mFd);
         mFd = -1;
+#ifdef AUDIOV2
+        // Disable the Eapiece device, if there is nothing to render.
+       ioctl(fd_audio_devctl, AUDIO_DISABLE_SND_DEVICE, &dev_list.list[0].dev_id);
+#endif
     }
     mStandby = true;
     return status;
