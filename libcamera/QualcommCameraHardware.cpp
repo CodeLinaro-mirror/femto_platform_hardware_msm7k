@@ -502,6 +502,7 @@ void QualcommCameraHardware::initDefaultParameters() {
     p.set("ledflash", "off");
     p.set("lensshading", "enable");
     p.set("autofocus", "auto");
+    p.set("max-zoom-value", "0");
 
     if (setParameters(p) != NO_ERROR) {
         LOGE("Failed to set default parameters?!");
