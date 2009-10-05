@@ -58,6 +58,7 @@ static uint16_t adrc_flag[3];
 static uint16_t eq_flag;
 static uint16_t rx_iir_flag[3];
 static bool audpp_filter_inited = false;
+static bool mEnableTTYVoiceLevel = false;
 
 static uint32_t SND_DEVICE_CURRENT=-1;
 static uint32_t SND_DEVICE_HANDSET=-1;
@@ -915,6 +916,12 @@ status_t AudioHardware::setVoiceVolume(float v)
 #ifdef SURF8K
     set_volume_rpc(SND_DEVICE_CURRENT, SND_METHOD_VOICE, vol);
 #else
+    // TTY supports only 1 volume level while operating in FULL or VCO mode
+    if (mEnableTTYVoiceLevel)
+    {
+        vol = 1;
+        LOGI("For TTY device in FULL or VCO mode, the volume level is set to :%d \n", vol);
+    }
     set_volume_rpc(m7xsnddriverfd, SND_DEVICE_CURRENT, SND_METHOD_VOICE, vol);
 #endif
     return NO_ERROR;
@@ -1179,6 +1186,15 @@ status_t AudioHardware::doRouting()
             LOGW("Hardware does not support requested route combination (%#X),"
                  " picking closest possible route...", routes);
         }
+    }
+
+    // Control volume level if its a TTY device in FULL or VCO mode
+    if ((routes & AudioSystem::ROUTE_TTY_DEVICE_FULL) ||
+	 (routes & AudioSystem::ROUTE_TTY_DEVICE_VCO)) {
+        mEnableTTYVoiceLevel = true;
+    }
+    else {
+        mEnableTTYVoiceLevel = false;
     }
 
     status_t ret = NO_ERROR;
