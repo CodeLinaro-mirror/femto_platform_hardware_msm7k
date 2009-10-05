@@ -23,6 +23,34 @@ ifeq ($(BOARD_USES_QCOM_AUDIO_V2), true)
     LOCAL_CFLAGS += -DAUDIOV2
 endif
 
+# copy AudioFilter.csv to etc folder
+
+copy_from := AudioFilter.csv
+
+copy_to := $(addprefix $(TARGET_OUT_ETC)/,$(copy_from))
+copy_from := $(addprefix $(LOCAL_PATH)/,$(copy_from))
+
+$(copy_to) : PRIVATE_MODULE := system_etcdir
+$(copy_to) : $(TARGET_OUT_ETC)/% : $(LOCAL_PATH)/% | $(ACP)
+	$(transform-prebuilt-to-target)
+
+ALL_PREBUILT += $(copy_to)
+
+ifeq ($(strip $(BOARD_USES_QCOM_7x_CHIPSET)), true)
+
+#copy AutoVolumeControl.txt to etc folder (This support is only on 7K)
+
+copy_from := AutoVolumeControl.txt
+copy_to := $(addprefix $(TARGET_OUT_ETC)/,$(copy_from))
+copy_from := $(addprefix $(LOCAL_PATH)/,$(copy_from))
+
+$(copy_to) : PRIVATE_MODULE := system_etcdir
+$(copy_to) : $(TARGET_OUT_ETC)/% : $(LOCAL_PATH)/% | $(ACP)
+	$(transform-prebuilt-to-target)
+
+ALL_PREBUILT += $(copy_to)
+endif
+
 ifeq ($(strip $(BOARD_USES_QCOM_7x_CHIPSET)), true)
     LOCAL_CFLAGS += -DSURF
 else ifeq ($(strip $(BOARD_USES_QCOM_8x_CHIPSET)), true)
