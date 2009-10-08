@@ -909,19 +909,27 @@ status_t AudioHardware::setVoiceVolume(float v)
         v = 1.0;
     }
 
+#ifdef SURF8K
+    // 8K supports volume range from 20 - 100.
     int vol = lrint(v * 5.0);
     LOGD("setVoiceVolume(%f)\n", v);
     LOGI("Setting in-call volume to %d (available range is 0 to 5)\n", vol);
 
-#ifdef SURF8K
     set_volume_rpc(SND_DEVICE_CURRENT, SND_METHOD_VOICE, vol);
 #else
+
+    // 7K supports volume range from 1 - 7 (Maximum is set to 7)
+    int vol = lrint(v * 7.0);
+    LOGD("setVoiceVolume(%f)\n", v);
+    LOGI("Setting in-call volume to %d (available range is 0 to 7)\n", vol);
+
     // TTY supports only 1 volume level while operating in FULL or VCO mode
     if (mEnableTTYVoiceLevel)
     {
         vol = 1;
         LOGI("For TTY device in FULL or VCO mode, the volume level is set to :%d \n", vol);
     }
+
     set_volume_rpc(m7xsnddriverfd, SND_DEVICE_CURRENT, SND_METHOD_VOICE, vol);
 #endif
     return NO_ERROR;
@@ -931,12 +939,18 @@ status_t AudioHardware::setMasterVolume(float v)
 {
     Mutex::Autolock lock(mLock);
 
+#ifdef SURF8K
+
     int vol = ceil(v * 5.0);
     LOGE("Set master volume to %d.\n", vol);
 
-#ifdef SURF8K
     set_volume_rpc(SND_DEVICE_CURRENT, SND_METHOD_VOICE, vol);
 #else
+
+    // Volume level for 7K is from 1 - 7
+    int vol = ceil(v * 7.0);
+    LOGE("Set master volume to %d.\n", vol);
+
     set_volume_rpc(m7xsnddriverfd, SND_DEVICE_HANDSET, SND_METHOD_VOICE, vol);
     set_volume_rpc(m7xsnddriverfd, SND_DEVICE_SPEAKER, SND_METHOD_VOICE, vol);
     set_volume_rpc(m7xsnddriverfd, SND_DEVICE_BT,      SND_METHOD_VOICE, vol);
