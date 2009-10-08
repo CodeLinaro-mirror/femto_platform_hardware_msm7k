@@ -1569,6 +1569,11 @@ status_t QualcommCameraHardware::startPreview(preview_callback cb,
 
     doZoomIfRequired();
 
+    // Initialize AF state to AF_NOTSTARTED
+    mAfLock.lock();
+    mAfState = AF_NOTSTARTED;
+    mAfLock.unlock();
+
     LOGV("startPreview X");
     return NO_ERROR;
 }
@@ -1687,16 +1692,28 @@ void QualcommCameraHardware::runAutoFocus()
         }
     }
 
-    /*The decoupling of LED flash and Auto Focus needs a
-      new command CAMERA_PREPARE_SNAPSHOT.*/
-    if (native_prepare_snapshot(camerafd) == FALSE) {
-        LOGE("main:%d native_prepare_snapshot failed!\n", __LINE__);
-        return;
-    }
-
     /* This will block until either AF completes or is cancelled. */
     LOGV("af start (fd %d)", camerafd);
-    bool status = native_set_afmode(camerafd, afModeValue);
+
+    status_t err;
+    bool status = FALSE;
+    err = mAfLock.tryLock();
+    if(err == NO_ERROR) {
+        //Got Lock, so start AF if required.
+        if(mAfState != AF_CANCELLED) {
+            mAfState = AF_STARTED;
+            LOGV("Start AF");
+            status = native_set_afmode(camerafd, afModeValue);
+        }
+        mAfLock.unlock();
+    }
+    else {
+        //AF Cancel would have acquired the lock,
+        //so, no need to perform any AF
+        LOGV("Failed to obtain Lock...is busy");
+        status = FALSE;
+    }
+
     LOGV("af done: %d", (int)status);
     mAutoFocusThreadRunning = false;
     mAutoFocusThreadLock.unlock();
@@ -1724,7 +1741,20 @@ void QualcommCameraHardware::runAutoFocus()
 void QualcommCameraHardware::cancelAutoFocus()
 {
     LOGV("cancelAutoFocus E");
-    native_cancel_afmode(camerafd);
+    status_t err;
+    err = mAfLock.tryLock();
+    if(err == NO_ERROR) {
+        //Got Lock, means either AF hasn't started or
+        // AF is done. So no need to cancel it, just change the state
+        LOGV("Change AF State to Cancelled");
+        mAfState = AF_CANCELLED;
+        mAfLock.unlock();
+    }
+    else {
+        //AF is in Progess, So cancel it
+        LOGV("Lock busy...cancel AF");
+        native_cancel_afmode(camerafd);
+    }
     LOGV("cancelAutoFocus X");
 }
 
@@ -1779,6 +1809,14 @@ status_t QualcommCameraHardware::autoFocus(autofocus_callback af_cb,
     {
         mAutoFocusThreadLock.lock();
         if (!mAutoFocusThreadRunning) {
+            /*The decoupling of LED flash and Auto Focus needs a
+            new command CAMERA_PREPARE_SNAPSHOT.*/
+            if (native_prepare_snapshot(camerafd) == FALSE) {
+               LOGE("main:%d native_prepare_snapshot failed!\n", __LINE__);
+               mAutoFocusThreadLock.unlock();
+               return UNKNOWN_ERROR;
+            }
+
             // Create a detatched thread here so that we don't have to wait
             // for it when we cancel AF.
             pthread_t thr;

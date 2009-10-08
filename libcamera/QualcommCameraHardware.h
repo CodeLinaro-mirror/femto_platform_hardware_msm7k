@@ -280,6 +280,13 @@ class QualcommCameraHardware : public CameraHardwareInterface {
         Condition mRecordWait;
         Condition mStateWait;
 
+        enum af_state {
+            AF_NOTSTARTED,
+            AF_CANCELLED,
+            AF_STARTED
+        };
+        volatile af_state mAfState;
+        Mutex mAfLock;
         /* mJpegSize keeps track of the size of the accumulated JPEG.
          * We clear it when we are about to take a picture, so at any
          * time it contains either zero, or the size of the last JPEG
