@@ -503,7 +503,7 @@ void QualcommCameraHardware::initDefaultParameters() {
     p.set("whitebalance", "auto");
     p.set("antibanding", "off");
     p.set("luma-adaptation", "18");
-    p.set("zoom", "1.0");
+    p.set("zoom", "0");
     p.set("jpeg-quality", "85");
     p.set("iso", "auto");
     p.set("exposure", "frameaverage");
@@ -2877,7 +2877,7 @@ unsigned char QualcommCameraHardware::native_set_zoom(int camfd,
 void QualcommCameraHardware::initZoom() {
     LOGV("in initZoom E");
     if (mZoomInitialised == FALSE) {
-        mZoomValuePrev = 1;
+        mZoomValuePrev = 0;
         LOGV("in initZoom :  mZoomValuePrev = %d ", mZoomValuePrev);
 
         native_get_maxZoom(camerafd, (void *)&pZoom.maximum_value);
