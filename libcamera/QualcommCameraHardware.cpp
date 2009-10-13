@@ -503,6 +503,9 @@ void QualcommCameraHardware::initDefaultParameters() {
     p.set("lensshading", "enable");
     p.set("autofocus", "auto");
     p.set("max-zoom-value", "0");
+    p.set("preview-frame-rate", 10);
+    p.set("picture-format", "jpeg");
+    p.set("preview-format","yuv420sp");
 
     if (setParameters(p) != NO_ERROR) {
         LOGE("Failed to set default parameters?!");
