@@ -1461,8 +1461,11 @@ status_t AudioHardware::AudioStreamOutMSM72xx::standby()
         ::close(mFd);
         mFd = -1;
 #ifdef AUDIOV2
-        // Disable the Eapiece device, if there is nothing to render.
-       ioctl(fd_audio_devctl, AUDIO_DISABLE_SND_DEVICE, &dev_list.list[0].dev_id);
+        // Disable Rx device if only not in voice call
+        if (VoiceDeviceIsEnabled == false) {
+           // Disable the Eapiece device, if there is nothing to render.
+           ioctl(fd_audio_devctl, AUDIO_DISABLE_SND_DEVICE, &dev_list.list[0].dev_id);
+        }
 #endif
     }
     mStandby = true;
