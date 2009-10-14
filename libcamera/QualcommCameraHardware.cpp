@@ -26,6 +26,7 @@
 #include <utils/MemoryHeapPmem.h>
 #include <utils/String16.h>
 #include <cutils/properties.h>
+#include <math.h>
 
 #include <sys/types.h>
 #include <sys/stat.h>
@@ -256,6 +257,10 @@ static const int max_supported_snapshot_height [] = {
     1200  // fall back option
 };
 static int32_t prevWidth = 0;
+static int exif_table_numEntries = 0;
+#define MAX_EXIF_TABLE_ENTRIES 7
+exif_tags_info_t exif_data[MAX_EXIF_TABLE_ENTRIES];
+
 
 static inline void print_time() {
 #if PRINT_TIME
@@ -289,7 +294,7 @@ static inline void print_time() {
                    const cam_ctrl_dimension_t *dimen,
                    const unsigned char* thumbnailbuf, int thumbnailfd,
                    const unsigned char* snapshotbuf, int snapshotfd,
-                   common_crop_t *cropInfo);
+                   common_crop_t *cropInfo, exif_tags_info_t *exif_data, int exif_table_numEntries);
 
     void (**LINK_camframe_callback)(struct msm_frame *frame);
 
@@ -1172,7 +1177,7 @@ unsigned char QualcommCameraHardware::native_jpeg_encode (
 
     if ( !LINK_jpeg_encoder_encode(jpegFileName, dimension,
             thumbnail_buf, pmemThumbnailfd,
-            main_img_buf, pmemSnapshotfd, cropInfo)) {
+            main_img_buf, pmemSnapshotfd, cropInfo, exif_data, exif_table_numEntries )) {
         LOGV("native_jpeg_encode:%d@%s: jpeg_encoder_encode failed.\n",
              __LINE__, __FILE__);
         return FALSE;
@@ -1597,6 +1602,9 @@ status_t QualcommCameraHardware::startPreview(preview_callback cb,
     mAfState = AF_NOTSTARTED;
     mAfLock.unlock();
 
+    //Reset the Gps Information
+    exif_table_numEntries = 0;
+
     LOGV("startPreview X");
     return NO_ERROR;
 }
@@ -1868,6 +1876,138 @@ status_t QualcommCameraHardware::autoFocus(autofocus_callback af_cb,
     return NO_ERROR;
 }
 
+static rat_t latitude[3];
+static rat_t longitude[3];
+static char lonref[2];
+static char latref[2];
+static char dateTime[20];
+static rat_t altitude;
+
+static void addExifTag(exif_tag_id_t tagid, exif_tag_type_t type,
+                        uint32_t count, uint8_t copy, void *data) {
+
+    if(exif_table_numEntries == MAX_EXIF_TABLE_ENTRIES) {
+        LOGE("Number of entries exceeded limit");
+        return;
+    }
+
+    int index = exif_table_numEntries;
+    exif_data[index].tag_id = tagid;
+	exif_data[index].tag_entry.type = type;
+	exif_data[index].tag_entry.count = count;
+	exif_data[index].tag_entry.copy = copy;
+    if((type == EXIF_RATIONAL) && (count > 1))
+        exif_data[index].tag_entry.data._rats = (rat_t *)data;
+    if((type == EXIF_RATIONAL) && (count == 1))
+        exif_data[index].tag_entry.data._rat = *(rat_t *)data;
+    else if(type == EXIF_ASCII)
+        exif_data[index].tag_entry.data._ascii = (char *)data;
+    else if(type == EXIF_BYTE)
+        exif_data[index].tag_entry.data._byte = *(uint8_t *)data;
+
+    // Increase number of entries
+    exif_table_numEntries++;
+}
+
+static void parseLatLong(const char *latlonString, int *pDegrees,
+                           int *pMinutes, int *pSeconds ) {
+
+    double value = atof(latlonString);
+    value = fabs(value);
+    int degrees = (int) value;
+
+    double remainder = value - degrees;
+    int minutes = (int) (remainder * 60);
+    int seconds = (int) (((remainder * 60) - minutes) * 60 * 1000);
+
+    *pDegrees = degrees;
+    *pMinutes = minutes;
+    *pSeconds = seconds;
+}
+
+static void setLatLon(exif_tag_id_t tag, const char *latlonString) {
+
+    int degrees, minutes, seconds;
+
+    parseLatLong(latlonString, &degrees, &minutes, &seconds);
+
+    rat_t value[3] = { {degrees, 1},
+                       {minutes, 1},
+                       {seconds, 1000} };
+
+    if(tag == EXIFTAGID_GPS_LATITUDE) {
+        memcpy(latitude, value, sizeof(latitude));
+        addExifTag(EXIFTAGID_GPS_LATITUDE, EXIF_RATIONAL, 3,
+                    1, (void *)latitude);
+    } else {
+        memcpy(longitude, value, sizeof(longitude));
+        addExifTag(EXIFTAGID_GPS_LONGITUDE, EXIF_RATIONAL, 3,
+                    1, (void *)longitude);
+    }
+}
+
+void QualcommCameraHardware::setGpsParameters() {
+    const char *str = NULL;
+
+    //Set Latitude
+    str = mParameters.getLatitude();
+    if(str != NULL) {
+        setLatLon(EXIFTAGID_GPS_LATITUDE, str);
+        //set Latitude Ref
+        str = NULL;
+        str = mParameters.getLatitudeRef();
+        if(str != NULL) {
+            strncpy(latref, str, 1);
+            latref[1] = '\0';
+            addExifTag(EXIFTAGID_GPS_LATITUDE_REF, EXIF_ASCII, 2,
+                        1, (void *)latref);
+        }
+    }
+
+    //set Longitude
+    str = NULL;
+    str = mParameters.getLongitude();
+    if(str != NULL) {
+        setLatLon(EXIFTAGID_GPS_LONGITUDE, str);
+        //set Longitude Ref
+        str = NULL;
+        str = mParameters.getLongitudeRef();
+        if(str != NULL) {
+            strncpy(lonref, str, 1);
+            lonref[1] = '\0';
+            addExifTag(EXIFTAGID_GPS_LONGITUDE_REF, EXIF_ASCII, 2,
+                        1, (void *)lonref);
+	}
+    }
+
+    //set Altitude
+    str = NULL;
+    str = mParameters.getAltitude();
+    if(str != NULL) {
+        int value = atoi(str);
+        rat_t alt_value = {value, 1000};
+        memcpy(&altitude, &alt_value, sizeof(altitude));
+        addExifTag(EXIFTAGID_GPS_ALTITUDE, EXIF_RATIONAL, 1,
+                    1, (void *)&altitude);
+        //set AltitudeRef
+        int ref = mParameters.getAltitudeRef();
+        if( !(ref < 0 || ref > 1) )
+            addExifTag(EXIFTAGID_GPS_ALTITUDE_REF, EXIF_BYTE, 1,
+                        1, (void *)&ref);
+    }
+
+    //set TimeStamp
+    str = NULL;
+    str = mParameters.getDateTime();
+    if(str != NULL) {
+        strncpy(dateTime, str, 19);
+        dateTime[19] = '\0';
+        addExifTag(EXIFTAGID_EXIF_DATE_TIME_ORIGINAL, EXIF_ASCII,
+                    20, 1, (void *)dateTime);
+    }
+}
+
+
 status_t QualcommCameraHardware::takePicture(shutter_callback shutter_cb,
                                              raw_callback raw_cb,
                                              jpeg_callback jpeg_cb,
@@ -1896,6 +2036,9 @@ status_t QualcommCameraHardware::takePicture(shutter_callback shutter_cb,
     }
 
     stopPreviewInternal();
+
+    if(mParameters.getRecordLocation() == 1)
+        setGpsParameters();
 
     if(request == POST_TAKE_PICTURE) {
         if (!initRaw(jpeg_cb!=NULL)) {

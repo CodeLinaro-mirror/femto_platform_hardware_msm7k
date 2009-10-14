@@ -249,6 +249,7 @@ class QualcommCameraHardware : public CameraHardwareInterface {
         void  performZoom(unsigned char);
         void  initZoom();
         void doZoomIfRequired();
+        void setGpsParameters();
 
         // THE STATE MACHINE REMOVED FROM HAL
         // RETAINING THE STATE ENUM STRUCTURE and mStatelock mutex IF
