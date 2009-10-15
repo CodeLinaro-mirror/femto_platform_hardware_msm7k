@@ -108,6 +108,7 @@ class QualcommCameraHardware : public CameraHardwareInterface {
         void receiveJpegPictureFragment(uint8_t * buff_ptr,
                                         uint32_t buff_size);
         bool previewEnabled();
+        void receivecamf_timeout();
 
     private:
         QualcommCameraHardware();
@@ -270,6 +271,8 @@ class QualcommCameraHardware : public CameraHardwareInterface {
         volatile qualcomm_camera_state mCameraState;
         Mutex mStateLock;
         Mutex mLock;
+        bool camf_timeout_flag;
+        Mutex mCamfTimeout;
         bool mReleaseRecordingFrame;
 
         void notifyShutter();
