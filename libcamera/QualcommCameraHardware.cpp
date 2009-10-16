@@ -299,8 +299,6 @@ static inline void print_time() {
 
     void (**LINK_jpeg_callback)(void);
 
-    void (**LINK_camframe_timeout_callback)(void);
-
     unsigned char (*LINK_jpeg_encoder_setMainImageQuality)(uint32_t quality);
 
     int (*LINK_launch_camafctrl_thread)(void *data);
@@ -321,7 +319,6 @@ static void receivejpegfragment_callback(uint8_t *buff_ptr,
 static void receivejpeg_callback(void);
 static unsigned char *hal_mmap (uint32_t size, int *pmemFd);
 static int hal_munmap (int pmem_fd, void *addr, size_t size);
-static void camf_timeout_cb(void);
 
 static unsigned char *hal_mmap (uint32_t size, int *pmemFd) {
     void  *ret; /* returned virtual address */
@@ -517,10 +514,6 @@ void QualcommCameraHardware::initDefaultParameters() {
     sensor_type = SENSOR_TYPE_MAX;
 
     initCameraFeatures();
-
-    /* Initialize the  camf_timeout_flag*/
-    Mutex::Autolock l(&mCamfTimeout);
-    camf_timeout_flag = FALSE;
 }
 
 #define ROUND_TO_PAGE(x)  (((x)+0xfff)&~0xfff)
@@ -652,11 +645,6 @@ bool QualcommCameraHardware::startCameraIfNecessary() {
         ::dlsym(libqcamera, "jpeg_callback");
 
     *LINK_jpeg_callback = receivejpeg_callback;
-
-    *(void **)&LINK_camframe_timeout_callback =
-        ::dlsym(libqcamera, "camframe_timeout_callback");
-
-    *LINK_camframe_timeout_callback = camf_timeout_cb;
 
     *(void**)&LINK_jpeg_encoder_setMainImageQuality =
         ::dlsym(libqcamera, "jpeg_encoder_setMainImageQuality");
@@ -1443,66 +1431,58 @@ void QualcommCameraHardware::release() {
         ctrlCmd.value = NULL;
         ctrlCmd.type = (uint16_t)CAMERA_EXIT;
         ctrlCmd.resp_fd = camerafd;
-        Mutex::Autolock l(&mCamfTimeout);
-        if(!camf_timeout_flag) {
-            if (ioctl(camerafd, MSM_CAM_IOCTL_CTRL_COMMAND, &ctrlCmd) < 0) {
-                LOGE("ioctl with CAMERA_EXIT failed\n");
-            }
+        if (ioctl(camerafd, MSM_CAM_IOCTL_CTRL_COMMAND, &ctrlCmd) < 0) {
+            LOGE("ioctl with CAMERA_EXIT failed\n");
+        }
 
-            if (LINK_join_cam_conf_thread()) {
-                LOGE("config_thread exit failure!\n");
-            } else {
-                LOGI("pthread_cancel succeeded on conf_thread\n");
-            }
+        if (LINK_join_cam_conf_thread()) {
+            LOGE("config_thread exit failure!\n");
+        } else {
+            LOGI("pthread_cancel succeeded on conf_thread\n");
         }
     }
 
     if (!frame_count) {
-        Mutex::Autolock l(&mCamfTimeout);
-        if(!camf_timeout_flag) {
-            LINK_camframe_terminate();
+        LINK_camframe_terminate();
 
-            if (pthread_join(frame_thread, NULL) != 0) {
-                LOGE("frame_thread exit failure!\n");
-            } else {
-                LOGV("pthread_cancel succeeded on frame_thread\n");
-            }
+        if (pthread_join(frame_thread, NULL) != 0) {
+            LOGE("frame_thread exit failure!\n");
+        } else {
+            LOGV("pthread_cancel succeeded on frame_thread\n");
+        }
 
-            for (cnt = 0; cnt < PREVIEW_FRAMES_NUM-1; ++cnt) {
-                LOGV("unregisterPreviewBuf %d\n", cnt);
-                native_unregister_preview_bufs(camerafd,
-                    dimension,
-                    frames[cnt].fd,
-                    (unsigned char *)frames[cnt].buffer);
-                LOGV("do_munmap preview buffer %d, fd=%d, prev_buf=0x%x,"\
-                     "size=%d\n", cnt, frames[cnt].fd,
-                     (unsigned int)frames[cnt].buffer,frame_size);
-                LOGV("do_munmap done with return value %d\n", rc);
-            }
+        for (cnt = 0; cnt < PREVIEW_FRAMES_NUM-1; ++cnt) {
             LOGV("unregisterPreviewBuf %d\n", cnt);
             native_unregister_preview_bufs(camerafd,
-                                           dimension,
-                                           lastframe.fd,
-                                           (unsigned char *)lastframe.buffer);
+                dimension,
+                frames[cnt].fd,
+                (unsigned char *)frames[cnt].buffer);
+            LOGV("do_munmap preview buffer %d, fd=%d, prev_buf=0x%x,"\
+                 "size=%d\n", cnt, frames[cnt].fd,
+                 (unsigned int)frames[cnt].buffer,frame_size);
             LOGV("do_munmap done with return value %d\n", rc);
         }
+        LOGV("unregisterPreviewBuf %d\n", cnt);
+        native_unregister_preview_bufs(camerafd,
+                                       dimension,
+                                       lastframe.fd,
+                                       (unsigned char *)lastframe.buffer);
+        LOGV("do_munmap done with return value %d\n", rc);
+
         mPreviewHeap = NULL;
         frame_count = 1;
     }
-    {
-        Mutex::Autolock l(&mCamfTimeout);
-        if ((!camf_timeout_flag) &&  pmemThumbnailfd > 0
-            && pmemSnapshotfd > 0 && !pict_count) {
-            native_unregister_snapshot_bufs(camerafd,
-                                            dimension,
-                                            pmemThumbnailfd, pmemSnapshotfd,
-                                            thumbnail_buf, main_img_buf);
 
-            rc = hal_munmap(pmemThumbnailfd, thumbnail_buf,
-                            THUMBNAIL_BUFFER_SIZE);
-            LOGV("do_munmap thumbnail buffer return value: %d\n", rc);
-            pict_count++;
-        }
+    if (pmemThumbnailfd > 0 && pmemSnapshotfd > 0 && !pict_count) {
+        native_unregister_snapshot_bufs(camerafd,
+                                        dimension,
+                                        pmemThumbnailfd, pmemSnapshotfd,
+                                        thumbnail_buf, main_img_buf);
+
+        rc = hal_munmap(pmemThumbnailfd, thumbnail_buf,
+                        THUMBNAIL_BUFFER_SIZE);
+        LOGV("do_munmap thumbnail buffer return value: %d\n", rc);
+        pict_count++;
     }
     if(camera_running !=0) {
         free(dimension);
@@ -1647,31 +1627,25 @@ void QualcommCameraHardware::stopPreviewInternal()
         mPreviewstatus = NULL;
         mZoomInitialised = FALSE;
     }
-    {
-        Mutex::Autolock l(&mCamfTimeout);
-        if(!camf_timeout_flag) {
-            native_stop_preview(camerafd);
 
-            if (!frame_count) {
-                LINK_camframe_terminate();
-                if (pthread_join(frame_thread, NULL) != 0) {
-                    LOGE("frame_thread exit failure!\n");
-                } else {
-                    LOGV("pthread_cancel succeeded on frame_thread\n");
-                }
+    native_stop_preview(camerafd);
 
-                for (cnt = 0; cnt < PREVIEW_FRAMES_NUM-1; ++cnt) {
-                    native_unregister_preview_bufs(camerafd,
-                        dimension,frames[cnt].fd,
-                        (unsigned char *)frames[cnt].buffer);
-                }
-                native_unregister_preview_bufs(camerafd, dimension,
-                lastframe.fd,(unsigned char *)lastframe.buffer);
-                frame_count = 1;
-            }
+    if (!frame_count) {
+        LINK_camframe_terminate();
+        if (pthread_join(frame_thread, NULL) != 0) {
+            LOGE("frame_thread exit failure!\n");
+        } else {
+            LOGV("pthread_cancel succeeded on frame_thread\n");
         }
-    }
 
+        for (cnt = 0; cnt < PREVIEW_FRAMES_NUM-1; ++cnt) {
+            native_unregister_preview_bufs(camerafd,
+                dimension,frames[cnt].fd, (unsigned char *)frames[cnt].buffer);
+        }
+        native_unregister_preview_bufs(camerafd, dimension,
+            lastframe.fd,(unsigned char *)lastframe.buffer);
+        frame_count = 1;
+    }
     LOGV("stopPreviewInternal: Freeing preview heap.");
     mPreviewHeap = NULL;
     mPreviewCallback = NULL;
@@ -2525,12 +2499,6 @@ void QualcommCameraHardware::receiveJpegPicture(void) {
     LOGV("receiveJpegPicture: X callback done.");
 }
 
-void QualcommCameraHardware::receivecamf_timeout(void) {
-    LOGV("receivecamf_timeout: E");
-    Mutex::Autolock l(&mCamfTimeout);
-    camf_timeout_flag = TRUE;
-    LOGV("receivecamf_timeout: X");
-}
 bool QualcommCameraHardware::previewEnabled(){
     Mutex::Autolock l(&mLock);
     return mPreviewCallback != NULL;
@@ -3223,13 +3191,6 @@ static void receivejpeg_callback(void) {
     sp<QualcommCameraHardware> obj = QualcommCameraHardware::getInstance();
     if (obj != 0) {
         obj->receiveJpegPicture();
-    }
-}
-
-static void camf_timeout_cb(void) {
-    sp<QualcommCameraHardware> obj = QualcommCameraHardware::getInstance();
-    if (obj != 0) {
-        obj->receivecamf_timeout();
     }
 }
 
