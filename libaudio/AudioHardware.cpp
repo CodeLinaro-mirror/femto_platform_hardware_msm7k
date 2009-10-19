@@ -1612,7 +1612,6 @@ status_t AudioHardware::AudioStreamInMSM72xx::set(
 
       mChannelCount = config.channel_count;
       mSampleRate = config.sample_rate;
-      mBufferSize = 2048;
 
       // setting the values that we want
       switch(mInputSource)
@@ -1645,6 +1644,7 @@ status_t AudioHardware::AudioStreamInMSM72xx::set(
           gcfg.max_rate = RPC_VOC_AMR_RATE_1220; // Max rate (Fixed frame)
           gcfg.min_rate = RPC_VOC_AMR_RATE_1220; // Min rate (Fixed frame length)
           gcfg.frame_format = RPC_VOC_PB_AMR; // RPC_VOC_PB_AMR
+          mBufferSize = 3200;
           break;
         }
 
@@ -1654,6 +1654,7 @@ status_t AudioHardware::AudioStreamInMSM72xx::set(
           gcfg.max_rate = RPC_VOC_1_RATE; // Max rate (Fixed frame)
           gcfg.min_rate = RPC_VOC_1_RATE; // Min rate (Fixed frame length)
           gcfg.frame_format = RPC_VOC_PB_NATIVE_QCP;
+          mBufferSize = 2300;
           break;
         }
 
@@ -1663,6 +1664,7 @@ status_t AudioHardware::AudioStreamInMSM72xx::set(
           gcfg.max_rate = RPC_VOC_1_RATE; // Max rate (Fixed frame)
           gcfg.min_rate = RPC_VOC_1_RATE; // Min rate (Fixed frame length)
           gcfg.frame_format = RPC_VOC_PB_NATIVE_QCP;
+          mBufferSize = 3500;
           break;
         }
 
