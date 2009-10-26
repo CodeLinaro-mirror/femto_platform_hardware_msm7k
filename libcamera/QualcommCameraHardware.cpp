@@ -2030,15 +2030,6 @@ void QualcommCameraHardware::setGpsParameters() {
                         1, (void *)&ref);
     }
 
-    //set TimeStamp
-    str = NULL;
-    str = mParameters.getDateTime();
-    if(str != NULL) {
-        strncpy(dateTime, str, 19);
-        dateTime[19] = '\0';
-        addExifTag(EXIFTAGID_EXIF_DATE_TIME_ORIGINAL, EXIF_ASCII,
-                    20, 1, (void *)dateTime);
-    }
 }
 
 
@@ -2074,6 +2065,17 @@ status_t QualcommCameraHardware::takePicture(shutter_callback shutter_cb,
 
     if(mParameters.getRecordLocation() == 1)
         setGpsParameters();
+
+    //set TimeStamp
+    const char *str = NULL;
+    str = NULL;
+    str = mParameters.getDateTime();
+    if(str != NULL) {
+        strncpy(dateTime, str, 19);
+        dateTime[19] = '\0';
+        addExifTag(EXIFTAGID_EXIF_DATE_TIME_ORIGINAL, EXIF_ASCII,
+                    20, 1, (void *)dateTime);
+    }
 
     if(request == POST_TAKE_PICTURE) {
         if (!initRaw(jpeg_cb!=NULL)) {
