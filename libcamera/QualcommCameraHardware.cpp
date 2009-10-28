@@ -1716,6 +1716,13 @@ void QualcommCameraHardware::runAutoFocus()
         LOGE("FATAL ERROR: could not dlopen libqcamera.so: %s", dlerror());
         mAutoFocusThreadRunning = false;
         mAutoFocusThreadLock.unlock();
+        // If dlopen fails we change the camera state back to IDLE .Else if
+        // camera is exitted it will wait forever for state to become idle.
+        {
+            Mutex::Autolock lock(&mStateLock);
+            mCameraState = QCS_IDLE;
+            mStateWait.broadcast();
+        }
         return;
     }
 #endif
@@ -1773,6 +1780,14 @@ void QualcommCameraHardware::runAutoFocus()
         LOGV("AF: dlclose(libqcamera)");
     }
 #endif
+    {
+        Mutex::Autolock lock(&mStateLock);
+        LOGV(" LOCK ACQUIRED in autofocus");
+        mCameraState = QCS_IDLE;
+        mStateWait.broadcast();
+        LOGV(" SIGNALLED QCS_IDLE in autofocus");
+    }
+
 }
 
 void QualcommCameraHardware::cancelAutoFocus()
@@ -1811,6 +1826,7 @@ status_t QualcommCameraHardware::autoFocus(autofocus_callback af_cb,
                                            void *user)
 {
     LOGV("autoFocus E");
+    Mutex::Autolock l(&mLock);
     if( afSupport[sensor_type] == FALSE )
     {
         bool status = TRUE;
@@ -1826,7 +1842,6 @@ status_t QualcommCameraHardware::autoFocus(autofocus_callback af_cb,
     }
 
     print_time();
-    Mutex::Autolock l(&mLock);
     if (camerafd < 0) {
         LOGE("not starting autofocus: main control fd %d", camerafd);
         return UNKNOWN_ERROR;
@@ -1836,7 +1851,17 @@ status_t QualcommCameraHardware::autoFocus(autofocus_callback af_cb,
         LOGW("Auto focus is already in progress");
         return mAutoFocusCallback == af_cb ? NO_ERROR : INVALID_OPERATION;
     }
-
+    LOGV("Start autofocus operation\n");
+    {
+        Mutex::Autolock lock(&mStateLock);
+        while(mCameraState != QCS_IDLE) {
+            LOGV("Start autofocus wait if previous picture operation is not complete\n");
+            mStateWait.wait(mStateLock);
+        }
+        //The below state variable QCS_PREVIEW_IN_PROGRESS is to indicate when the autofocus is in
+        //progress
+        mCameraState = QCS_PREVIEW_IN_PROGRESS;
+    }
     {
         Mutex::Autolock cbl(&mCallbackLock);
         mAutoFocusCallback = af_cb;
@@ -1851,6 +1876,7 @@ status_t QualcommCameraHardware::autoFocus(autofocus_callback af_cb,
             if (native_prepare_snapshot(camerafd) == FALSE) {
                LOGE("main:%d native_prepare_snapshot failed!\n", __LINE__);
                mAutoFocusThreadLock.unlock();
+               mCameraState = QCS_IDLE;
                return UNKNOWN_ERROR;
             }
 
@@ -1866,6 +1892,7 @@ status_t QualcommCameraHardware::autoFocus(autofocus_callback af_cb,
             if (!mAutoFocusThreadRunning) {
                 LOGE("failed to start autofocus thread");
                 mAutoFocusThreadLock.unlock();
+                mCameraState = QCS_IDLE;
                 return UNKNOWN_ERROR;
             }
         }
@@ -2021,7 +2048,7 @@ status_t QualcommCameraHardware::takePicture(shutter_callback shutter_cb,
     char request = (!strcmp(mParameters.getPictureFormat(),"jpeg"))
                    ? POST_TAKE_PICTURE : POST_TAKE_RAW_SNAPSHOT;
 
-    if(request == POST_TAKE_PICTURE) {
+    {
         Mutex::Autolock lock(&mStateLock);
         while(mCameraState != QCS_IDLE)
         mStateWait.wait(mStateLock);
@@ -2471,7 +2498,7 @@ unsigned char  QualcommCameraHardware::receiveRawSnapshot() {
                 } else {
                     rete = FALSE;
                 }
-                usleep(500*1000);
+                usleep(200*1000);
             }
         }
     } else {
@@ -2485,6 +2512,15 @@ unsigned char  QualcommCameraHardware::receiveRawSnapshot() {
     mRawSnapshotHeap = NULL;
     int rc = hal_munmap(pmemSnapshotfd, main_img_buf,
                         mRawSnapshotSize);
+
+    {
+        Mutex::Autolock lock(&mStateLock);
+        LOGE(" LOCK ACQUIRED in receive RawsnapShot\n");
+        mCameraState = QCS_IDLE;
+        mStateWait.broadcast();
+        LOGE(" SIGNALLED QCS_IDLE in receiveRawSnapShot\n");
+    }
+
 
     LOGV("hal_munmap raw snapshot buffer return value: %d\n", rc);
     LOGE("receiveRawSnapshot: X");
