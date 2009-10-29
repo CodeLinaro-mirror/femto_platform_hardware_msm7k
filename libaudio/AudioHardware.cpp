@@ -74,7 +74,6 @@ static uint32_t SND_DEVICE_TTY_HCO=-1;
 static uint32_t SND_DEVICE_TTY_VCO=-1;
 
 #ifdef SURF8K
-#define SND_METHOD_MASTERVOL 1
 static int fd_voice_device = -1;
 
 #define PCM_OUT_DEVICE "/dev/msm_pcm"
@@ -831,35 +830,40 @@ static status_t set_volume_rpc(uint32_t device,
          return NO_ERROR;
     }
 
+    fd = open("/dev/msm_audio_dev_ctrl", O_RDWR);
+    if (fd < 0) {
+        LOGE("Cannot open msm_audio_dev_ctrl device\n");
+        return -1;
+    }
     //Audio driver expects volume in the range 20-100
     v *= 20;
-
-    if(method == SND_METHOD_MASTERVOL) {
-        fd = open("/dev/msm_audio_dev_ctrl", O_RDWR);
-        if (fd < 0) {
-            LOGE("Cannot open msm_audio_dev_ctrl device\n");
-            return -1;
-        }
-        LOGE("Setting device volume to %d \n", v);
-        if (ioctl(fd, AUDIO_SET_VOLUME, &v)) {
-            LOGE("Cannot set volume on current device\n");
-            close(fd);
-            return -1;
-        }
+    LOGE("Setting device volume to %d \n", v);
+    if (ioctl(fd, AUDIO_SET_VOLUME, &v)) {
+        LOGE("Cannot set volume on current device\n");
         close(fd);
+        return -1;
     }
-    else if(method == SND_METHOD_VOICE)
-    {
-        if(fd_voice_device == -1) {
-            LOGE("Invalid voice device.Not attempting to set stream volume on voice device");
-            return -1;
-        }
-        if(ioctl(fd_voice_device,AUDIO_SET_VOLUME,v)) {
-            LOGE("Cannot set volume on voice device");
-            return -1;
-        }
+    close(fd);
+    return NO_ERROR;
+}
+
+static status_t set_volume_all_rpc()
+{
+    int fd;
+
+    fd = open("/dev/msm_audio_dev_ctrl", O_RDWR);
+    if (fd < 0) {
+        LOGE("Cannot open msm_audio_dev_ctrl device\n");
+        return -1;
     }
 
+    LOGV("Setting device volume for all devices to MAX");
+    if (ioctl(fd, AUDIO_SET_MAX_VOL_ALL)) {
+        LOGE("Cannot set volume to max on all devices\n");
+        close(fd);
+        return -1;
+    }
+    close(fd);
     return NO_ERROR;
 }
 #endif
@@ -940,7 +944,7 @@ status_t AudioHardware::setMasterVolume(float v)
     int vol = ceil(v * 5.0);
     LOGE("Set master volume to %d.\n", vol);
 
-    set_volume_rpc(SND_DEVICE_CURRENT, SND_METHOD_MASTERVOL, vol);
+    set_volume_rpc(SND_DEVICE_CURRENT, SND_METHOD_VOICE, vol);
 #else
 
     // Volume level for 7K is from 1 - 7
@@ -1067,6 +1071,9 @@ static status_t do_route_audio_dev_ctrl(uint32_t device,
     else if (inCall == false && fd_voice_device >= 0) {
         close(fd_voice_device);
         fd_voice_device = -1;
+        // reset device volume to max for all devices,
+        // so that audio playback volume is not impacted
+        set_volume_all_rpc();
         LOGE("Closed msm_voice after voice call\n");
     }
 
