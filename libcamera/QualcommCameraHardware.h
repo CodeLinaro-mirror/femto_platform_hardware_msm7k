@@ -140,6 +140,7 @@ class QualcommCameraHardware : public CameraHardwareInterface {
         int mZoomValuePrev, mZoomValueCurr;
         unsigned char mZoomInitialised;
         int mCameraRunning;
+        int mReusePreviewBuffers;
 
         // This class represents a heap which maintains several contiguous
         // buffers.  The heap may be backed by pmem (when pmem_pool contains
