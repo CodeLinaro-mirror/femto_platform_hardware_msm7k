@@ -437,7 +437,7 @@ camera_iso_mode_type mCurrentISOValue;
 
 void QualcommCameraHardware::initDefaultParameters() {
     CameraParameters p;
-
+    mReusePreviewBuffers = 0;
     // List supported picture size values
     p.set("picture-size-values", "5MP,QXGA,HD1080,UXGA,WXGA,HD720,XGA,"\
         "SVGA,WVGA,VGA,CIF,QVGA,QCIF");
@@ -1194,12 +1194,15 @@ bool QualcommCameraHardware::initPreview() {
 
     // Init the SF buffers
     mPreviewFrameSize = mPreviewWidth * mPreviewHeight * 3/2;
-    mPreviewHeap = new PreviewPmemPool(kRawFrameHeaderSize +
-                                       mPreviewWidth * mPreviewHeight * 3/2,
-                                       kPreviewBufferCount,
-                                       mPreviewFrameSize,
-                                       kRawFrameHeaderSize,
-                                       "preview");
+    if (mReusePreviewBuffers == 0)
+	{
+       mPreviewHeap = new PreviewPmemPool(kRawFrameHeaderSize +
+                                          mPreviewWidth * mPreviewHeight * 3/2,
+                                          kPreviewBufferCount,
+                                          mPreviewFrameSize,
+                                          kRawFrameHeaderSize,
+                                          "preview");
+    }
 
     if(native_set_dimension(camerafd, dimension) == TRUE) {
         LOGV("Determine the sensor type, if not determined (%d)", sensor_type);
@@ -1681,7 +1684,10 @@ void QualcommCameraHardware::stopPreviewInternal()
     }
 
     LOGV("stopPreviewInternal: Freeing preview heap.");
-    mPreviewHeap = NULL;
+    if (mReusePreviewBuffers == 0)
+	{
+       mPreviewHeap = NULL;
+    }
     mPreviewCallback = NULL;
     prevWidth = 0;
 
@@ -1692,6 +1698,7 @@ void QualcommCameraHardware::stopPreview() {
     LOGV("stopPreview: E");
     Mutex::Autolock l(&mLock);
     {
+        mReusePreviewBuffers = 0;
         Mutex::Autolock lock(&mStateLock);
         LOGV("WAIT FOR QCS IDLE IN STOP PREVIEW");
         while(mCameraState != QCS_IDLE)
@@ -2035,6 +2042,7 @@ status_t QualcommCameraHardware::takePicture(shutter_callback shutter_cb,
          raw_cb, jpeg_cb);
     Mutex::Autolock l(&mLock);
     unsigned char  rc ;
+    mReusePreviewBuffers = 1;
     print_time();
     char request = (!strcmp(mParameters.getPictureFormat(),"jpeg"))
                    ? POST_TAKE_PICTURE : POST_TAKE_RAW_SNAPSHOT;
