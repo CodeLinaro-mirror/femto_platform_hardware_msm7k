@@ -108,6 +108,7 @@ class QualcommCameraHardware : public CameraHardwareInterface {
         void receiveJpegPictureFragment(uint8_t * buff_ptr,
                                         uint32_t buff_size);
         bool previewEnabled();
+        void receivecamf_timeout();
 
     private:
         QualcommCameraHardware();
@@ -248,6 +249,7 @@ class QualcommCameraHardware : public CameraHardwareInterface {
         void  performZoom(unsigned char);
         void  initZoom();
         void doZoomIfRequired();
+        void setGpsParameters();
 
         // THE STATE MACHINE REMOVED FROM HAL
         // RETAINING THE STATE ENUM STRUCTURE and mStatelock mutex IF
@@ -270,6 +272,8 @@ class QualcommCameraHardware : public CameraHardwareInterface {
         volatile qualcomm_camera_state mCameraState;
         Mutex mStateLock;
         Mutex mLock;
+        bool camf_timeout_flag;
+        Mutex mCamfTimeout;
         bool mReleaseRecordingFrame;
 
         void notifyShutter();

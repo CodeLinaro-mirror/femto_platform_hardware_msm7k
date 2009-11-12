@@ -26,6 +26,7 @@
 #include <utils/MemoryHeapPmem.h>
 #include <utils/String16.h>
 #include <cutils/properties.h>
+#include <math.h>
 
 #include <sys/types.h>
 #include <sys/stat.h>
@@ -256,6 +257,10 @@ static const int max_supported_snapshot_height [] = {
     1200  // fall back option
 };
 static int32_t prevWidth = 0;
+static int exif_table_numEntries = 0;
+#define MAX_EXIF_TABLE_ENTRIES 7
+exif_tags_info_t exif_data[MAX_EXIF_TABLE_ENTRIES];
+
 
 static inline void print_time() {
 #if PRINT_TIME
@@ -289,7 +294,7 @@ static inline void print_time() {
                    const cam_ctrl_dimension_t *dimen,
                    const unsigned char* thumbnailbuf, int thumbnailfd,
                    const unsigned char* snapshotbuf, int snapshotfd,
-                   common_crop_t *cropInfo);
+                   common_crop_t *cropInfo, exif_tags_info_t *exif_data, int exif_table_numEntries);
 
     void (**LINK_camframe_callback)(struct msm_frame *frame);
 
@@ -298,6 +303,8 @@ static inline void print_time() {
     void (**LINK_jpegfragment_callback)(uint8_t *buff_ptr, uint32_t buff_size);
 
     void (**LINK_jpeg_callback)(void);
+
+    void (**LINK_camframe_timeout_callback)(void);
 
     unsigned char (*LINK_jpeg_encoder_setMainImageQuality)(uint32_t quality);
 
@@ -319,6 +326,7 @@ static void receivejpegfragment_callback(uint8_t *buff_ptr,
 static void receivejpeg_callback(void);
 static unsigned char *hal_mmap (uint32_t size, int *pmemFd);
 static int hal_munmap (int pmem_fd, void *addr, size_t size);
+static void camf_timeout_cb(void);
 
 static unsigned char *hal_mmap (uint32_t size, int *pmemFd) {
     void  *ret; /* returned virtual address */
@@ -495,7 +503,7 @@ void QualcommCameraHardware::initDefaultParameters() {
     p.set("whitebalance", "auto");
     p.set("antibanding", "off");
     p.set("luma-adaptation", "18");
-    p.set("zoom", "1.0");
+    p.set("zoom", "0");
     p.set("jpeg-quality", "85");
     p.set("iso", "auto");
     p.set("exposure", "frameaverage");
@@ -514,6 +522,10 @@ void QualcommCameraHardware::initDefaultParameters() {
     sensor_type = SENSOR_TYPE_MAX;
 
     initCameraFeatures();
+
+    /* Initialize the  camf_timeout_flag*/
+    Mutex::Autolock l(&mCamfTimeout);
+    camf_timeout_flag = FALSE;
 }
 
 #define ROUND_TO_PAGE(x)  (((x)+0xfff)&~0xfff)
@@ -645,6 +657,11 @@ bool QualcommCameraHardware::startCameraIfNecessary() {
         ::dlsym(libqcamera, "jpeg_callback");
 
     *LINK_jpeg_callback = receivejpeg_callback;
+
+    *(void **)&LINK_camframe_timeout_callback =
+        ::dlsym(libqcamera, "camframe_timeout_callback");
+
+    *LINK_camframe_timeout_callback = camf_timeout_cb;
 
     *(void**)&LINK_jpeg_encoder_setMainImageQuality =
         ::dlsym(libqcamera, "jpeg_encoder_setMainImageQuality");
@@ -1160,7 +1177,7 @@ unsigned char QualcommCameraHardware::native_jpeg_encode (
 
     if ( !LINK_jpeg_encoder_encode(jpegFileName, dimension,
             thumbnail_buf, pmemThumbnailfd,
-            main_img_buf, pmemSnapshotfd, cropInfo)) {
+            main_img_buf, pmemSnapshotfd, cropInfo, exif_data, exif_table_numEntries )) {
         LOGV("native_jpeg_encode:%d@%s: jpeg_encoder_encode failed.\n",
              __LINE__, __FILE__);
         return FALSE;
@@ -1431,58 +1448,66 @@ void QualcommCameraHardware::release() {
         ctrlCmd.value = NULL;
         ctrlCmd.type = (uint16_t)CAMERA_EXIT;
         ctrlCmd.resp_fd = camerafd;
-        if (ioctl(camerafd, MSM_CAM_IOCTL_CTRL_COMMAND, &ctrlCmd) < 0) {
-            LOGE("ioctl with CAMERA_EXIT failed\n");
-        }
+        Mutex::Autolock l(&mCamfTimeout);
+        if(!camf_timeout_flag) {
+            if (ioctl(camerafd, MSM_CAM_IOCTL_CTRL_COMMAND, &ctrlCmd) < 0) {
+                LOGE("ioctl with CAMERA_EXIT failed\n");
+            }
 
-        if (LINK_join_cam_conf_thread()) {
-            LOGE("config_thread exit failure!\n");
-        } else {
-            LOGI("pthread_cancel succeeded on conf_thread\n");
+            if (LINK_join_cam_conf_thread()) {
+                LOGE("config_thread exit failure!\n");
+            } else {
+                LOGI("pthread_cancel succeeded on conf_thread\n");
+            }
         }
     }
 
     if (!frame_count) {
-        LINK_camframe_terminate();
+        Mutex::Autolock l(&mCamfTimeout);
+        if(!camf_timeout_flag) {
+            LINK_camframe_terminate();
 
-        if (pthread_join(frame_thread, NULL) != 0) {
-            LOGE("frame_thread exit failure!\n");
-        } else {
-            LOGV("pthread_cancel succeeded on frame_thread\n");
-        }
+            if (pthread_join(frame_thread, NULL) != 0) {
+                LOGE("frame_thread exit failure!\n");
+            } else {
+                LOGV("pthread_cancel succeeded on frame_thread\n");
+            }
 
-        for (cnt = 0; cnt < PREVIEW_FRAMES_NUM-1; ++cnt) {
+            for (cnt = 0; cnt < PREVIEW_FRAMES_NUM-1; ++cnt) {
+                LOGV("unregisterPreviewBuf %d\n", cnt);
+                native_unregister_preview_bufs(camerafd,
+                    dimension,
+                    frames[cnt].fd,
+                    (unsigned char *)frames[cnt].buffer);
+                LOGV("do_munmap preview buffer %d, fd=%d, prev_buf=0x%x,"\
+                     "size=%d\n", cnt, frames[cnt].fd,
+                     (unsigned int)frames[cnt].buffer,frame_size);
+                LOGV("do_munmap done with return value %d\n", rc);
+            }
             LOGV("unregisterPreviewBuf %d\n", cnt);
             native_unregister_preview_bufs(camerafd,
-                dimension,
-                frames[cnt].fd,
-                (unsigned char *)frames[cnt].buffer);
-            LOGV("do_munmap preview buffer %d, fd=%d, prev_buf=0x%x,"\
-                 "size=%d\n", cnt, frames[cnt].fd,
-                 (unsigned int)frames[cnt].buffer,frame_size);
+                                           dimension,
+                                           lastframe.fd,
+                                           (unsigned char *)lastframe.buffer);
             LOGV("do_munmap done with return value %d\n", rc);
         }
-        LOGV("unregisterPreviewBuf %d\n", cnt);
-        native_unregister_preview_bufs(camerafd,
-                                       dimension,
-                                       lastframe.fd,
-                                       (unsigned char *)lastframe.buffer);
-        LOGV("do_munmap done with return value %d\n", rc);
-
         mPreviewHeap = NULL;
         frame_count = 1;
     }
+    {
+        Mutex::Autolock l(&mCamfTimeout);
+        if ((!camf_timeout_flag) &&  pmemThumbnailfd > 0
+            && pmemSnapshotfd > 0 && !pict_count) {
+            native_unregister_snapshot_bufs(camerafd,
+                                            dimension,
+                                            pmemThumbnailfd, pmemSnapshotfd,
+                                            thumbnail_buf, main_img_buf);
 
-    if (pmemThumbnailfd > 0 && pmemSnapshotfd > 0 && !pict_count) {
-        native_unregister_snapshot_bufs(camerafd,
-                                        dimension,
-                                        pmemThumbnailfd, pmemSnapshotfd,
-                                        thumbnail_buf, main_img_buf);
-
-        rc = hal_munmap(pmemThumbnailfd, thumbnail_buf,
-                        THUMBNAIL_BUFFER_SIZE);
-        LOGV("do_munmap thumbnail buffer return value: %d\n", rc);
-        pict_count++;
+            rc = hal_munmap(pmemThumbnailfd, thumbnail_buf,
+                            THUMBNAIL_BUFFER_SIZE);
+            LOGV("do_munmap thumbnail buffer return value: %d\n", rc);
+            pict_count++;
+        }
     }
     if(camera_running !=0) {
         free(dimension);
@@ -1577,6 +1602,9 @@ status_t QualcommCameraHardware::startPreview(preview_callback cb,
     mAfState = AF_NOTSTARTED;
     mAfLock.unlock();
 
+    //Reset the Gps Information
+    exif_table_numEntries = 0;
+
     LOGV("startPreview X");
     return NO_ERROR;
 }
@@ -1627,25 +1655,31 @@ void QualcommCameraHardware::stopPreviewInternal()
         mPreviewstatus = NULL;
         mZoomInitialised = FALSE;
     }
+    {
+        Mutex::Autolock l(&mCamfTimeout);
+        if(!camf_timeout_flag) {
+            native_stop_preview(camerafd);
 
-    native_stop_preview(camerafd);
+            if (!frame_count) {
+                LINK_camframe_terminate();
+                if (pthread_join(frame_thread, NULL) != 0) {
+                    LOGE("frame_thread exit failure!\n");
+                } else {
+                    LOGV("pthread_cancel succeeded on frame_thread\n");
+                }
 
-    if (!frame_count) {
-        LINK_camframe_terminate();
-        if (pthread_join(frame_thread, NULL) != 0) {
-            LOGE("frame_thread exit failure!\n");
-        } else {
-            LOGV("pthread_cancel succeeded on frame_thread\n");
+                for (cnt = 0; cnt < PREVIEW_FRAMES_NUM-1; ++cnt) {
+                    native_unregister_preview_bufs(camerafd,
+                        dimension,frames[cnt].fd,
+                        (unsigned char *)frames[cnt].buffer);
+                }
+                native_unregister_preview_bufs(camerafd, dimension,
+                lastframe.fd,(unsigned char *)lastframe.buffer);
+                frame_count = 1;
+            }
         }
-
-        for (cnt = 0; cnt < PREVIEW_FRAMES_NUM-1; ++cnt) {
-            native_unregister_preview_bufs(camerafd,
-                dimension,frames[cnt].fd, (unsigned char *)frames[cnt].buffer);
-        }
-        native_unregister_preview_bufs(camerafd, dimension,
-            lastframe.fd,(unsigned char *)lastframe.buffer);
-        frame_count = 1;
     }
+
     LOGV("stopPreviewInternal: Freeing preview heap.");
     mPreviewHeap = NULL;
     mPreviewCallback = NULL;
@@ -1682,6 +1716,13 @@ void QualcommCameraHardware::runAutoFocus()
         LOGE("FATAL ERROR: could not dlopen libqcamera.so: %s", dlerror());
         mAutoFocusThreadRunning = false;
         mAutoFocusThreadLock.unlock();
+        // If dlopen fails we change the camera state back to IDLE .Else if
+        // camera is exitted it will wait forever for state to become idle.
+        {
+            Mutex::Autolock lock(&mStateLock);
+            mCameraState = QCS_IDLE;
+            mStateWait.broadcast();
+        }
         return;
     }
 #endif
@@ -1739,6 +1780,14 @@ void QualcommCameraHardware::runAutoFocus()
         LOGV("AF: dlclose(libqcamera)");
     }
 #endif
+    {
+        Mutex::Autolock lock(&mStateLock);
+        LOGV(" LOCK ACQUIRED in autofocus");
+        mCameraState = QCS_IDLE;
+        mStateWait.broadcast();
+        LOGV(" SIGNALLED QCS_IDLE in autofocus");
+    }
+
 }
 
 void QualcommCameraHardware::cancelAutoFocus()
@@ -1777,6 +1826,7 @@ status_t QualcommCameraHardware::autoFocus(autofocus_callback af_cb,
                                            void *user)
 {
     LOGV("autoFocus E");
+    Mutex::Autolock l(&mLock);
     if( afSupport[sensor_type] == FALSE )
     {
         bool status = TRUE;
@@ -1792,7 +1842,6 @@ status_t QualcommCameraHardware::autoFocus(autofocus_callback af_cb,
     }
 
     print_time();
-    Mutex::Autolock l(&mLock);
     if (camerafd < 0) {
         LOGE("not starting autofocus: main control fd %d", camerafd);
         return UNKNOWN_ERROR;
@@ -1802,7 +1851,17 @@ status_t QualcommCameraHardware::autoFocus(autofocus_callback af_cb,
         LOGW("Auto focus is already in progress");
         return mAutoFocusCallback == af_cb ? NO_ERROR : INVALID_OPERATION;
     }
-
+    LOGV("Start autofocus operation\n");
+    {
+        Mutex::Autolock lock(&mStateLock);
+        while(mCameraState != QCS_IDLE) {
+            LOGV("Start autofocus wait if previous picture operation is not complete\n");
+            mStateWait.wait(mStateLock);
+        }
+        //The below state variable QCS_PREVIEW_IN_PROGRESS is to indicate when the autofocus is in
+        //progress
+        mCameraState = QCS_PREVIEW_IN_PROGRESS;
+    }
     {
         Mutex::Autolock cbl(&mCallbackLock);
         mAutoFocusCallback = af_cb;
@@ -1817,6 +1876,7 @@ status_t QualcommCameraHardware::autoFocus(autofocus_callback af_cb,
             if (native_prepare_snapshot(camerafd) == FALSE) {
                LOGE("main:%d native_prepare_snapshot failed!\n", __LINE__);
                mAutoFocusThreadLock.unlock();
+               mCameraState = QCS_IDLE;
                return UNKNOWN_ERROR;
             }
 
@@ -1832,6 +1892,7 @@ status_t QualcommCameraHardware::autoFocus(autofocus_callback af_cb,
             if (!mAutoFocusThreadRunning) {
                 LOGE("failed to start autofocus thread");
                 mAutoFocusThreadLock.unlock();
+                mCameraState = QCS_IDLE;
                 return UNKNOWN_ERROR;
             }
         }
@@ -1841,6 +1902,138 @@ status_t QualcommCameraHardware::autoFocus(autofocus_callback af_cb,
     LOGV("autoFocus X");
     return NO_ERROR;
 }
+
+static rat_t latitude[3];
+static rat_t longitude[3];
+static char lonref[2];
+static char latref[2];
+static char dateTime[20];
+static rat_t altitude;
+
+static void addExifTag(exif_tag_id_t tagid, exif_tag_type_t type,
+                        uint32_t count, uint8_t copy, void *data) {
+
+    if(exif_table_numEntries == MAX_EXIF_TABLE_ENTRIES) {
+        LOGE("Number of entries exceeded limit");
+        return;
+    }
+
+    int index = exif_table_numEntries;
+    exif_data[index].tag_id = tagid;
+	exif_data[index].tag_entry.type = type;
+	exif_data[index].tag_entry.count = count;
+	exif_data[index].tag_entry.copy = copy;
+    if((type == EXIF_RATIONAL) && (count > 1))
+        exif_data[index].tag_entry.data._rats = (rat_t *)data;
+    if((type == EXIF_RATIONAL) && (count == 1))
+        exif_data[index].tag_entry.data._rat = *(rat_t *)data;
+    else if(type == EXIF_ASCII)
+        exif_data[index].tag_entry.data._ascii = (char *)data;
+    else if(type == EXIF_BYTE)
+        exif_data[index].tag_entry.data._byte = *(uint8_t *)data;
+
+    // Increase number of entries
+    exif_table_numEntries++;
+}
+
+static void parseLatLong(const char *latlonString, int *pDegrees,
+                           int *pMinutes, int *pSeconds ) {
+
+    double value = atof(latlonString);
+    value = fabs(value);
+    int degrees = (int) value;
+
+    double remainder = value - degrees;
+    int minutes = (int) (remainder * 60);
+    int seconds = (int) (((remainder * 60) - minutes) * 60 * 1000);
+
+    *pDegrees = degrees;
+    *pMinutes = minutes;
+    *pSeconds = seconds;
+}
+
+static void setLatLon(exif_tag_id_t tag, const char *latlonString) {
+
+    int degrees, minutes, seconds;
+
+    parseLatLong(latlonString, &degrees, &minutes, &seconds);
+
+    rat_t value[3] = { {degrees, 1},
+                       {minutes, 1},
+                       {seconds, 1000} };
+
+    if(tag == EXIFTAGID_GPS_LATITUDE) {
+        memcpy(latitude, value, sizeof(latitude));
+        addExifTag(EXIFTAGID_GPS_LATITUDE, EXIF_RATIONAL, 3,
+                    1, (void *)latitude);
+    } else {
+        memcpy(longitude, value, sizeof(longitude));
+        addExifTag(EXIFTAGID_GPS_LONGITUDE, EXIF_RATIONAL, 3,
+                    1, (void *)longitude);
+    }
+}
+
+void QualcommCameraHardware::setGpsParameters() {
+    const char *str = NULL;
+
+    //Set Latitude
+    str = mParameters.getLatitude();
+    if(str != NULL) {
+        setLatLon(EXIFTAGID_GPS_LATITUDE, str);
+        //set Latitude Ref
+        str = NULL;
+        str = mParameters.getLatitudeRef();
+        if(str != NULL) {
+            strncpy(latref, str, 1);
+            latref[1] = '\0';
+            addExifTag(EXIFTAGID_GPS_LATITUDE_REF, EXIF_ASCII, 2,
+                        1, (void *)latref);
+        }
+    }
+
+    //set Longitude
+    str = NULL;
+    str = mParameters.getLongitude();
+    if(str != NULL) {
+        setLatLon(EXIFTAGID_GPS_LONGITUDE, str);
+        //set Longitude Ref
+        str = NULL;
+        str = mParameters.getLongitudeRef();
+        if(str != NULL) {
+            strncpy(lonref, str, 1);
+            lonref[1] = '\0';
+            addExifTag(EXIFTAGID_GPS_LONGITUDE_REF, EXIF_ASCII, 2,
+                        1, (void *)lonref);
+	}
+    }
+
+    //set Altitude
+    str = NULL;
+    str = mParameters.getAltitude();
+    if(str != NULL) {
+        int value = atoi(str);
+        rat_t alt_value = {value, 1000};
+        memcpy(&altitude, &alt_value, sizeof(altitude));
+        addExifTag(EXIFTAGID_GPS_ALTITUDE, EXIF_RATIONAL, 1,
+                    1, (void *)&altitude);
+        //set AltitudeRef
+        int ref = mParameters.getAltitudeRef();
+        if( !(ref < 0 || ref > 1) )
+            addExifTag(EXIFTAGID_GPS_ALTITUDE_REF, EXIF_BYTE, 1,
+                        1, (void *)&ref);
+    }
+
+    //set TimeStamp
+    str = NULL;
+    str = mParameters.getDateTime();
+    if(str != NULL) {
+        strncpy(dateTime, str, 19);
+        dateTime[19] = '\0';
+        addExifTag(EXIFTAGID_EXIF_DATE_TIME_ORIGINAL, EXIF_ASCII,
+                    20, 1, (void *)dateTime);
+    }
+}
+
 
 status_t QualcommCameraHardware::takePicture(shutter_callback shutter_cb,
                                              raw_callback raw_cb,
@@ -1855,7 +2048,7 @@ status_t QualcommCameraHardware::takePicture(shutter_callback shutter_cb,
     char request = (!strcmp(mParameters.getPictureFormat(),"jpeg"))
                    ? POST_TAKE_PICTURE : POST_TAKE_RAW_SNAPSHOT;
 
-    if(request == POST_TAKE_PICTURE) {
+    {
         Mutex::Autolock lock(&mStateLock);
         while(mCameraState != QCS_IDLE)
         mStateWait.wait(mStateLock);
@@ -1870,6 +2063,9 @@ status_t QualcommCameraHardware::takePicture(shutter_callback shutter_cb,
     }
 
     stopPreviewInternal();
+
+    if(mParameters.getRecordLocation() == 1)
+        setGpsParameters();
 
     if(request == POST_TAKE_PICTURE) {
         if (!initRaw(jpeg_cb!=NULL)) {
@@ -2302,7 +2498,7 @@ unsigned char  QualcommCameraHardware::receiveRawSnapshot() {
                 } else {
                     rete = FALSE;
                 }
-                usleep(500*1000);
+                usleep(200*1000);
             }
         }
     } else {
@@ -2316,6 +2512,15 @@ unsigned char  QualcommCameraHardware::receiveRawSnapshot() {
     mRawSnapshotHeap = NULL;
     int rc = hal_munmap(pmemSnapshotfd, main_img_buf,
                         mRawSnapshotSize);
+
+    {
+        Mutex::Autolock lock(&mStateLock);
+        LOGE(" LOCK ACQUIRED in receive RawsnapShot\n");
+        mCameraState = QCS_IDLE;
+        mStateWait.broadcast();
+        LOGE(" SIGNALLED QCS_IDLE in receiveRawSnapShot\n");
+    }
+
 
     LOGV("hal_munmap raw snapshot buffer return value: %d\n", rc);
     LOGE("receiveRawSnapshot: X");
@@ -2499,6 +2704,12 @@ void QualcommCameraHardware::receiveJpegPicture(void) {
     LOGV("receiveJpegPicture: X callback done.");
 }
 
+void QualcommCameraHardware::receivecamf_timeout(void) {
+    LOGV("receivecamf_timeout: E");
+    Mutex::Autolock l(&mCamfTimeout);
+    camf_timeout_flag = TRUE;
+    LOGV("receivecamf_timeout: X");
+}
 bool QualcommCameraHardware::previewEnabled(){
     Mutex::Autolock l(&mLock);
     return mPreviewCallback != NULL;
@@ -2702,7 +2913,7 @@ unsigned char QualcommCameraHardware::native_set_zoom(int camfd,
 void QualcommCameraHardware::initZoom() {
     LOGV("in initZoom E");
     if (mZoomInitialised == FALSE) {
-        mZoomValuePrev = 1;
+        mZoomValuePrev = 0;
         LOGV("in initZoom :  mZoomValuePrev = %d ", mZoomValuePrev);
 
         native_get_maxZoom(camerafd, (void *)&pZoom.maximum_value);
@@ -3191,6 +3402,13 @@ static void receivejpeg_callback(void) {
     sp<QualcommCameraHardware> obj = QualcommCameraHardware::getInstance();
     if (obj != 0) {
         obj->receiveJpegPicture();
+    }
+}
+
+static void camf_timeout_cb(void) {
+    sp<QualcommCameraHardware> obj = QualcommCameraHardware::getInstance();
+    if (obj != 0) {
+        obj->receivecamf_timeout();
     }
 }
 
