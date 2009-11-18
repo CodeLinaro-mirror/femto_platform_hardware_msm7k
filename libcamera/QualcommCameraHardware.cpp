@@ -1360,7 +1360,7 @@ bool QualcommCameraHardware::initRaw(bool initJpegHeap) {
     mRawSize = mRawWidth * mRawHeight * 1.5 ;
     property_get("ro.product.device",value," ");
 
-    if(!strcmp(value,"msm7627_surf"))
+    if(!strcmp(value,"msm7627_surf") || !strcmp(value,"msm7625_surf"))
         mJpegMaxSize = CEILING16(mRawWidth) * CEILING16(mRawHeight) * 1.5;
     else
         mJpegMaxSize = mRawWidth * mRawHeight * 1.5;
