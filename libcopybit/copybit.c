@@ -43,6 +43,7 @@ struct copybit_context_t {
     int     mFD;
     uint8_t mAlpha;
     uint8_t mFlags;
+    int     mCropPrescaled;
 };
 
 /**
@@ -129,6 +130,7 @@ static void set_rects(struct copybit_context_t *dev,
                       const struct copybit_rect_t *dst,
                       const struct copybit_rect_t *src,
                       const struct copybit_rect_t *scissor) {
+    int prescaled = dev->mCropPrescaled;
     struct copybit_rect_t clip;
     intersect(&clip, scissor, dst);
 
@@ -139,28 +141,49 @@ static void set_rects(struct copybit_context_t *dev,
 
     uint32_t W, H;
     if (dev->mFlags & COPYBIT_TRANSFORM_ROT_90) {
-        e->src_rect.x = (clip.t - dst->t) + src->t;
-        e->src_rect.y = (dst->r - clip.r) + src->l;
-        e->src_rect.w = (clip.b - clip.t);
-        e->src_rect.h = (clip.r - clip.l);
-        W = dst->b - dst->t;
-        H = dst->r - dst->l;
+	if (prescaled) {
+		e->src_rect.x = (clip.t - dst->t) + src->t;
+		e->src_rect.y = (dst->r - clip.r) + src->l;
+		e->src_rect.w = src->b - src->t;
+		e->src_rect.h = src->r - src->l;
+	}
+        else {
+		e->src_rect.x = (clip.t - dst->t) + src->t;
+		e->src_rect.y = (dst->r - clip.r) + src->l;
+		e->src_rect.w = (clip.b - clip.t);
+		e->src_rect.h = (clip.r - clip.l);
+		W = dst->b - dst->t;
+		H = dst->r - dst->l;
+	}
     } else {
-        e->src_rect.x  = (clip.l - dst->l) + src->l;
-        e->src_rect.y  = (clip.t - dst->t) + src->t;
-        e->src_rect.w  = (clip.r - clip.l);
-        e->src_rect.h  = (clip.b - clip.t);
-        W = dst->r - dst->l;
-        H = dst->b - dst->t;
-    }
-    MULDIV(&e->src_rect.x, &e->src_rect.w, src->r - src->l, W);
-    MULDIV(&e->src_rect.y, &e->src_rect.h, src->b - src->t, H);
-    if (dev->mFlags & COPYBIT_TRANSFORM_FLIP_V) {
-        e->src_rect.y = e->src.height - (e->src_rect.y + e->src_rect.h);
-    }
-    if (dev->mFlags & COPYBIT_TRANSFORM_FLIP_H) {
-        e->src_rect.x = e->src.width  - (e->src_rect.x + e->src_rect.w);
-    }
+	if (prescaled) {
+		e->src_rect.x  = (clip.l - dst->l) + src->l;
+		e->src_rect.y  = (clip.t - dst->t) + src->t;
+		e->src_rect.w  = src->r - src->l;
+		e->src_rect.h  = src->b - src->t;
+	}
+	else {
+		e->src_rect.x  = (clip.l - dst->l) + src->l;
+		e->src_rect.y  = (clip.t - dst->t) + src->t;
+		e->src_rect.w  = (clip.r - clip.l);
+		e->src_rect.h  = (clip.b - clip.t);
+		W = dst->r - dst->l;
+		H = dst->b - dst->t;
+	}
+   }
+
+   if (!prescaled) {
+	MULDIV(&e->src_rect.x, &e->src_rect.w, src->r - src->l, W);
+	MULDIV(&e->src_rect.y, &e->src_rect.h, src->b - src->t, H);
+   }
+
+   if (dev->mFlags & COPYBIT_TRANSFORM_FLIP_V) {
+	e->src_rect.y = e->src.height - (e->src_rect.y + e->src_rect.h);
+   }
+
+   if (dev->mFlags & COPYBIT_TRANSFORM_FLIP_H) {
+	e->src_rect.x = e->src.width  - (e->src_rect.x + e->src_rect.w);
+   }
 }
 
 /** setup mdp request */
@@ -239,6 +262,9 @@ static int set_parameter_copybit(
         case COPYBIT_TRANSFORM:
             ctx->mFlags &= ~0x7;
             ctx->mFlags |= value & 0x7;
+            break;
+        case COPYBIT_CROP_PRESCALED:
+            ctx->mCropPrescaled = value;
             break;
         default:
             status = -EINVAL;
@@ -328,6 +354,8 @@ static int stretch_copybit(
     } else {
         status = -EINVAL;
     }
+
+    ctx->mCropPrescaled = COPYBIT_DISABLE;
     return status;
 }
 
@@ -371,6 +399,7 @@ static int open_copybit(const struct hw_module_t* module, const char* name,
     ctx->device.stretch = stretch_copybit;
     ctx->mAlpha = MDP_ALPHA_NOP;
     ctx->mFlags = 0;
+    ctx->mCropPrescaled = COPYBIT_DISABLE;
     ctx->mFD = open("/dev/graphics/fb0", O_RDWR, 0);
     
     if (ctx->mFD < 0) {
