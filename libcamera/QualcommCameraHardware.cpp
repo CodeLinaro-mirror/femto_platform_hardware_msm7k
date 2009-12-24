@@ -374,6 +374,46 @@ static int hal_munmap (int pmem_fd, void *addr, size_t size) {
     return rc;
 }
 
+enum surf_type{
+    MSM7625 = 0,
+    MSM7627,
+    MSM7630,
+    QSD8250,
+    QSD8650,
+    UNAVAILABLE
+};
+
+
+struct surf_map {
+    const char * const str;
+    surf_type surfType;
+};
+
+static surf_map surfs[] = {
+    {"msm7625", MSM7625},
+    {"msm7627", MSM7627},
+    {"msm7630", MSM7630},
+    {"qsd8250", QSD8250},
+    {"qsd8650", QSD8650}
+};
+
+static surf_type find_surf_type(){
+    char value[PROPERTY_VALUE_MAX];
+    property_get("ro.product.device",value," ");
+    int count = sizeof(surfs)/sizeof(surf_map);
+    int i = 0;
+    for(i=0;i<count;i++){
+        if(!strncmp(value, surfs[i].str, strlen(surfs[i].str))){
+            return surfs[i].surfType;
+        }
+    }
+    return UNAVAILABLE;
+}
+
+static surf_type surfType = UNAVAILABLE;
+
+
+
 QualcommCameraHardware::QualcommCameraHardware()
     : mParameters(),
     mPreviewHeight(-1),
@@ -479,6 +519,18 @@ void QualcommCameraHardware::initDefaultParameters() {
     // List of AF mode values
     p.set("autofocus-values", "normal,macro,auto");
 
+    //find surf type
+    surfType = find_surf_type();
+    //List of recording modes
+    switch(surfType){
+        case MSM7625:
+            p.set("video-quality-values", "QVGA,QCIF");
+            break;
+        default:
+            p.set("video-quality-values", "WVGA,VGA,CIF,QVGA,QCIF");
+            break;
+    }
+
     /**********INITIALIZING CAMERA DIMENSIONS********/
     dimension = (cam_ctrl_dimension_t *)malloc(sizeof(cam_ctrl_dimension_t));
     if (!dimension) {
@@ -514,6 +566,15 @@ void QualcommCameraHardware::initDefaultParameters() {
     p.set("preview-frame-rate", 10);
     p.set("picture-format", "jpeg");
     p.set("preview-format","yuv420sp");
+
+    switch(surfType){
+        case MSM7625:
+            p.set("video-quality", "QVGA");
+            break;
+        default:
+            p.set("video-quality", "WVGA");
+            break;
+    }
 
     if (setParameters(p) != NO_ERROR) {
         LOGE("Failed to set default parameters?!");
