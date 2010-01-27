@@ -140,6 +140,7 @@ static void amr_transcode(unsigned char *src, unsigned char *dst);
 enum STREAM_TYPES {
 PCM_PLAY=1,
 PCM_REC,
+TUNNEL_DECODE,
 VOICE_CALL,
 FM_RADIO
 };
@@ -398,6 +399,27 @@ AudioStreamOut* AudioHardware::openOutputStream(
         }
     }
     return mOutput;
+}
+
+AudioStreamOut* AudioHardware::openOutputSession(
+        uint32_t devices, int *format, status_t *status, int sessionId)
+{
+    AudioSessionOutMSM7xxx* out;
+    { // scope for the lock
+        Mutex::Autolock lock(mLock);
+
+        // create new output stream
+        out = new AudioSessionOutMSM7xxx();
+        status_t lStatus = out->set(this, devices, format, sessionId);
+        if (status) {
+            *status = lStatus;
+        }
+        if (lStatus != NO_ERROR) {
+            delete out;
+            out = NULL;
+        }
+    }
+    return out;
 }
 
 void AudioHardware::closeOutputStream(AudioStreamOut* out) {
@@ -865,6 +887,25 @@ static status_t do_route_audio_rpc(uint32_t device,
             msm_en_device(DEV_ID(temp->dev_id),0);
             msm_en_device(DEV_ID(temp->dev_id_tx),0);
         }
+
+        if(isStreamOnAndActive(TUNNEL_DECODE)) {
+            temp = getNodeByStreamType(TUNNEL_DECODE);
+            if(temp == NULL)
+                return 0;
+            if(new_rx_device != INVALID_DEVICE) {
+                if(msm_en_device(DEV_ID(new_rx_device),1)) {
+                     LOGV("msm_en_device[%d],0 failed errno = %d",DEV_ID(new_rx_device),errno);
+                }
+                if(msm_route_stream(PCM_PLAY,temp->dec_id,DEV_ID(temp->dev_id),0)) {
+                    LOGV("msm_route_stream(PCM_PLAY,%d,%d,0) failed",temp->dec_id,DEV_ID(temp->dev_id));
+                }
+                if(msm_route_stream(PCM_PLAY,temp->dec_id,DEV_ID(new_rx_device),1)) {
+                     LOGV("msm_route_stream(PCM_PLAY,%d,%d,1) failed",temp->dec_id,DEV_ID(new_rx_device));
+                 }
+             }
+             modifyActiveDeviceOfStream(TUNNEL_DECODE,new_rx_device,INVALID_DEVICE);
+        }
+
         if(isStreamOnAndActive(PCM_PLAY)) {
             temp = getNodeByStreamType(PCM_PLAY);
             if(temp == NULL)
@@ -958,6 +999,26 @@ static status_t do_route_audio_rpc(uint32_t device,
              cur_rx = new_rx_device;
              cur_tx = new_tx_device;
              modifyActiveDeviceOfStream(VOICE_CALL,cur_rx,cur_tx);
+
+             if(isStreamOnAndActive(TUNNEL_DECODE)) {
+                 //device switch during pcm playback
+                 LOGV("device switch during pcm play old dev = %d,new dev = %d",DEV_ID(cur_rx),DEV_ID(new_rx_device));
+                 temp = getNodeByStreamType(TUNNEL_DECODE);
+                 if(temp == NULL)
+                     return 0;
+                 if(temp->dev_id != INVALID_DEVICE) {
+                     if(msm_route_stream(PCM_PLAY,temp->dec_id,DEV_ID(temp->dev_id),0)) {
+                         LOGV("msm_route_stream(PCM_PLAY,%d,%d,0) failed",temp->dec_id,DEV_ID(temp->dev_id));
+                     }
+                 }
+                 if(new_rx_device != INVALID_DEVICE ) {
+                     if(msm_route_stream(PCM_PLAY,temp->dec_id,DEV_ID(new_rx_device),1)) {
+                         LOGV("msm_route_stream(PCM_PLAY,%d,%d,1) failed",temp->dec_id,DEV_ID(new_rx_device));
+                     }
+                 }
+                 modifyActiveDeviceOfStream(TUNNEL_DECODE,new_rx_device,INVALID_DEVICE);
+             }
+
              if(isStreamOnAndActive(PCM_PLAY)) {
                  //device switch during pcm playback
                  LOGV("device switch during pcm play old dev = %d,new dev = %d",DEV_ID(cur_rx),DEV_ID(new_rx_device));
@@ -1028,6 +1089,32 @@ static status_t do_route_audio_rpc(uint32_t device,
             //clear the fm routing info so that future routing to other devices
             //are not affected
             fmDevice = INVALID_DEVICE;
+        }
+        else if(isStreamOnAndActive(TUNNEL_DECODE)) {
+            //device switch during Tunnel audio decoding
+            LOGV("device switch during pcm play old dev = %d,new dev = %d",DEV_ID(cur_rx),DEV_ID(new_rx_device));
+             temp = getNodeByStreamType(TUNNEL_DECODE);
+             if(temp == NULL)
+                 return 0;
+             if(temp->dev_id != INVALID_DEVICE) {
+                 if(msm_en_device(DEV_ID(temp->dev_id),0)) {
+                     LOGV("msm_en_device[%d],0 failed errno = %d",DEV_ID(temp->dev_id),errno);
+                 }
+                 if(msm_route_stream(PCM_PLAY,temp->dec_id,DEV_ID(temp->dev_id),0)) {
+                     LOGV("msm_route_stream(PCM_PLAY,%d,%d,0) failed",temp->dec_id,DEV_ID(temp->dev_id));
+                 }
+             }
+             if(new_rx_device != INVALID_DEVICE ) {
+                 if(msm_en_device(DEV_ID(new_rx_device),1)) {
+                     LOGV("msm_en_device[%d],1 failed errno = %d",DEV_ID(new_rx_device),errno);
+                 }
+                 if(msm_route_stream(PCM_PLAY,temp->dec_id,DEV_ID(new_rx_device),1)) {
+                     LOGV("msm_route_stream(PCM_PLAY,%d,%d,1) failed",temp->dec_id,DEV_ID(new_rx_device));
+                 }
+             }
+             modifyActiveDeviceOfStream(TUNNEL_DECODE,new_rx_device,INVALID_DEVICE);
+             cur_rx = new_rx_device ;
+             cur_tx = new_tx_device ;
         }
         else if(isStreamOnAndActive(PCM_PLAY)) {
             //device switch during pcm playback
@@ -1122,13 +1209,15 @@ status_t AudioHardware::doAudioRouteOrMute(uint32_t device)
                               mMode != AudioSystem::MODE_IN_CALL, mMicMute);
 }
 
-status_t AudioHardware::doRouting(AudioStreamInMSM72xx *input)
+status_t AudioHardware::doRouting(AudioStreamInMSM72xx *input,uint32_t outputDevices)
 {
     Mutex::Autolock lock(mLock);
-    uint32_t outputDevices = mOutput->devices();
     status_t ret = NO_ERROR;
     int audProcess = (ADRC_DISABLE | EQ_DISABLE | RX_IIR_DISABLE);
     int sndDevice = -1;
+    if(outputDevices == -1) {
+        outputDevices = mOutput->devices();
+    }
 
     // handle fm device routing separately
     if(fmState != FM_INVALID && fmDevice != INVALID_DEVICE) {
@@ -1237,6 +1326,7 @@ status_t AudioHardware::doRouting(AudioStreamInMSM72xx *input)
         }
     }
 
+    LOGI("Routing sndDevice = %d mCurSndDevice = %d\n",sndDevice, mCurSndDevice);
     if (sndDevice != -1 && sndDevice != mCurSndDevice) {
         ret = doAudioRouteOrMute(sndDevice);
         mCurSndDevice = sndDevice;
@@ -1298,6 +1388,138 @@ uint32_t AudioHardware::getInputSampleRate(uint32_t sampleRate)
     }
     // i is always > 0 here
     return inputSamplingRates[i-1];
+}
+
+// ----------------------------------------------------------------------------
+
+AudioHardware::AudioSessionOutMSM7xxx::AudioSessionOutMSM7xxx() :
+    mHardware(0), mStartCount(0), mRetryCount(0), mStandby(true), mDevices(0), mSessionId(-1)
+{
+}
+
+status_t AudioHardware::AudioSessionOutMSM7xxx::set(
+        AudioHardware* hw, uint32_t devices, int *pFormat, int32_t sessionId)
+{
+    int lFormat = pFormat ? *pFormat : 0;
+
+    mHardware = hw;
+    mDevices = devices;
+
+    if(sessionId >= 0) {
+        LOGE("AudioSessionOutMSM7xxx::set() Adding TUNNEL_DECODE Node to Table");
+        addToTable(sessionId,cur_rx,INVALID_DEVICE,TUNNEL_DECODE,true);
+
+        LOGV("msm_en_device(cur_rx = %d, dev_id = %d)",cur_rx,DEV_ID(cur_rx));
+        if(msm_en_device(DEV_ID(cur_rx), 1)) {
+            LOGE("msm_en_device failed for device cur_rx %d", cur_rx);
+            return 0;
+        }
+
+        LOGV("msm_route_stream(PCM_PLAY,%d,%d,0)",sessionId,DEV_ID(cur_rx));
+        if(msm_route_stream(PCM_PLAY,sessionId,DEV_ID(cur_rx),1)) {
+            LOGV("msm_route_stream(PCM_PLAY,%d,%d,1) failed",sessionId,DEV_ID(cur_rx));
+        }
+        mSessionId = sessionId;
+    }
+    return NO_ERROR;
+}
+
+AudioHardware::AudioSessionOutMSM7xxx::~AudioSessionOutMSM7xxx()
+{
+}
+
+status_t AudioHardware::AudioSessionOutMSM7xxx::standby()
+{
+    Routing_table* temp = NULL;
+    LOGV("AudioSessionOutMSM7xxx::standby()");
+    status_t status = NO_ERROR;
+
+    temp = getNodeByStreamType(TUNNEL_DECODE);
+
+    if(temp == NULL)
+        return NO_ERROR;
+
+    LOGV("Deroute tunnel playback stream");
+    if(msm_route_stream(PCM_PLAY, temp->dec_id,DEV_ID(temp->dev_id), 0)) {
+        LOGE("could not set stream routing\n");
+        deleteFromTable(PCM_PLAY);
+        return -1;
+    }
+    deleteFromTable(TUNNEL_DECODE);
+    if(!getNodeByStreamType(VOICE_CALL)) {
+        if(msm_en_device(DEV_ID(cur_rx), 0)) {
+            LOGE("Disabling device failed for cur_rx %d", cur_rx);
+            return 0;
+        }
+    }
+
+    mStandby = true;
+    return status;
+}
+
+bool AudioHardware::AudioSessionOutMSM7xxx::checkStandby()
+{
+    return mStandby;
+}
+
+
+status_t AudioHardware::AudioSessionOutMSM7xxx::setParameters(const String8& keyValuePairs)
+{
+    AudioParameter param = AudioParameter(keyValuePairs);
+    String8 key = String8(AudioParameter::keyRouting);
+    status_t status = NO_ERROR;
+    int device;
+    LOGV("AudioSessionOutMSM7xxx::setParameters() %s", keyValuePairs.string());
+
+    if (param.getInt(key, device) == NO_ERROR) {
+        mDevices = device;
+        LOGV("set output routing %x", mDevices);
+        status = mHardware->doRouting(NULL, device);
+        param.remove(key);
+    }
+
+    if (param.size()) {
+        status = BAD_VALUE;
+    }
+    return status;
+}
+
+String8 AudioHardware::AudioSessionOutMSM7xxx::getParameters(const String8& keys)
+{
+    AudioParameter param = AudioParameter(keys);
+    String8 value;
+    String8 key = String8(AudioParameter::keyRouting);
+
+    if (param.get(key, value) == NO_ERROR) {
+        LOGV("get routing %x", mDevices);
+        param.addInt(key, (int)mDevices);
+    }
+
+    LOGV("AudioSessionOutMSM7xxx::getParameters() %s", param.toString().string());
+    return param.toString();
+}
+
+status_t AudioHardware::AudioSessionOutMSM7xxx::setVolume(float left, float right)
+{
+    float v = (left + right) / 2;
+    if (v < 0.0) {
+        LOGW("AudioSessionOutMSM7xxx::setVolume(%f) under 0.0, assuming 0.0\n", v);
+        v = 0.0;
+    } else if (v > 1.0) {
+        LOGW("AudioSessionOutMSM7xxx::setVolume(%f) over 1.0, assuming 1.0\n", v);
+        v = 1.0;
+    }
+
+    int vol = lrint(v * 100.0);
+    LOGD("AudioSessionOutMSM7xxx::setVolume(%f)\n", v);
+    LOGI("Setting session volume to %d (available range is 0 to 100)\n", vol);
+
+    if(msm_set_volume(mSessionId, vol)) {
+        LOGE("msm_set_volume(%d %d) failed errno = %d",mSessionId, vol,errno);
+        return -1;
+    }
+    LOGV("msm_set_volume(%d) succeeded",vol);
+    return NO_ERROR;
 }
 
 // ----------------------------------------------------------------------------
