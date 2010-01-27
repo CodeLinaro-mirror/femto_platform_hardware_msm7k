@@ -59,6 +59,11 @@ public:
                                             uint32_t format,
                                             uint32_t channels,
                                             AudioSystem::output_flags flags);
+        virtual audio_io_handle_t getSession(AudioSystem::stream_type stream,
+                                            uint32_t format,
+                                            AudioSystem::output_flags flags,
+                                            int32_t  sessionId);
+        virtual void releaseSession(audio_io_handle_t output);
         virtual status_t startOutput(audio_io_handle_t output, AudioSystem::stream_type stream);
         virtual status_t stopOutput(audio_io_handle_t output, AudioSystem::stream_type stream);
         virtual void releaseOutput(audio_io_handle_t output);
@@ -181,6 +186,7 @@ private:
         void handleIncallSonification(int stream, bool starting, bool stateChange);
 
         AudioPolicyClientInterface *mpClientInterface;  // audio policy client interface
+        audio_io_handle_t mLPADecodeOutput;           // active output handler
         audio_io_handle_t mHardwareOutput;              // hardware output handler
         audio_io_handle_t mA2dpOutput;                  // A2DP output handler
         audio_io_handle_t mDuplicatedOutput;            // duplicated output handler: outputs to hardware and A2DP.

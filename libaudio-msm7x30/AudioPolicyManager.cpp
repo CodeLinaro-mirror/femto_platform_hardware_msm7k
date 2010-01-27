@@ -207,10 +207,14 @@ status_t AudioPolicyManager::setDeviceConnectionState(AudioSystem::audio_devices
                         mOutputs.valueFor(mHardwareOutput)->isUsedByStrategy(STRATEGY_PHONE))) {
                         newDevice = device;
                     } else if ((getDeviceForStrategy(STRATEGY_SONIFICATION) & device) &&
-                               mOutputs.valueFor(mHardwareOutput)->isUsedByStrategy(STRATEGY_SONIFICATION)){
+                               mOutputs.valueFor(mHardwareOutput)->isUsedByStrategy(STRATEGY_SONIFICATION) ||
+                        (mLPADecodeOutput != -1 &&
+                        mOutputs.valueFor(mLPADecodeOutput)->isUsedByStrategy(STRATEGY_SONIFICATION))){
                         newDevice = getDeviceForStrategy(STRATEGY_SONIFICATION);
                     } else if ((getDeviceForStrategy(STRATEGY_MEDIA) == device) &&
-                               mOutputs.valueFor(mHardwareOutput)->isUsedByStrategy(STRATEGY_MEDIA)){
+                               mOutputs.valueFor(mHardwareOutput)->isUsedByStrategy(STRATEGY_MEDIA) ||
+                        (mLPADecodeOutput != -1 &&
+                        mOutputs.valueFor(mLPADecodeOutput)->isUsedByStrategy(STRATEGY_MEDIA))){
                         newDevice = device;
                     } else if (getDeviceForStrategy(STRATEGY_DTMF) == device &&
                             mOutputs.valueFor(mHardwareOutput)->isUsedByStrategy(STRATEGY_DTMF)) {
@@ -356,10 +360,14 @@ status_t AudioPolicyManager::setDeviceConnectionState(AudioSystem::audio_devices
                          mOutputs.valueFor(mHardwareOutput)->isUsedByStrategy(STRATEGY_PHONE))) {
                         newDevice = getDeviceForStrategy(STRATEGY_PHONE);
                     } else if (wasUsedForSonification &&
-                               mOutputs.valueFor(mHardwareOutput)->isUsedByStrategy(STRATEGY_SONIFICATION)){
+                               mOutputs.valueFor(mHardwareOutput)->isUsedByStrategy(STRATEGY_SONIFICATION) ||
+                        (mLPADecodeOutput != -1 &&
+                        mOutputs.valueFor(mLPADecodeOutput)->isUsedByStrategy(STRATEGY_SONIFICATION))){
                         newDevice = getDeviceForStrategy(STRATEGY_SONIFICATION);
                     } else if (wasUsedForMedia &&
-                               mOutputs.valueFor(mHardwareOutput)->isUsedByStrategy(STRATEGY_MEDIA)){
+                               mOutputs.valueFor(mHardwareOutput)->isUsedByStrategy(STRATEGY_MEDIA) ||
+                        (mLPADecodeOutput != -1 &&
+                        mOutputs.valueFor(mLPADecodeOutput)->isUsedByStrategy(STRATEGY_MEDIA))){
                         newDevice = getDeviceForStrategy(STRATEGY_MEDIA);
                     } else if (wasUsedforDtmf &&
                                mOutputs.valueFor(mHardwareOutput)->isUsedByStrategy(STRATEGY_DTMF)){
@@ -796,6 +804,59 @@ audio_io_handle_t AudioPolicyManager::getOutput(AudioSystem::stream_type stream,
     return output;
 }
 
+audio_io_handle_t AudioPolicyManager::getSession(AudioSystem::stream_type stream,
+                                    uint32_t format,
+                                    AudioSystem::output_flags flags,
+                                    int32_t sessionId)
+{
+    audio_io_handle_t output = 0;
+    uint32_t latency = 0;
+    routing_strategy strategy = getStrategy((AudioSystem::stream_type)stream);
+    uint32_t device = getDeviceForStrategy(strategy);
+    LOGV("getSession() stream %d, format %d, sessionId %x, flags %x", stream, format, sessionId, flags);
+
+    LOGV("getSession() opening direct output device %x", device);
+    AudioOutputDescriptor *outputDesc = new AudioOutputDescriptor();
+    outputDesc->mDevice = device;
+    outputDesc->mSamplingRate = 0;
+    outputDesc->mFormat = format;
+    outputDesc->mChannels = 2;
+    outputDesc->mLatency = 0;
+    outputDesc->mFlags = (AudioSystem::output_flags)(flags | AudioSystem::OUTPUT_FLAG_DIRECT);
+    outputDesc->mRefCount[stream] = 1;
+    output = mpClientInterface->openSession(&outputDesc->mDevice,
+                                    &outputDesc->mFormat,
+                                    outputDesc->mFlags,
+                                    sessionId);
+
+    // only accept an output with the requeted parameters
+    if ((format != 0 && format != outputDesc->mFormat) ) {
+        LOGV("openSession() failed opening direct output: format %d, sessionId %d",
+                format, sessionId);
+        mpClientInterface->closeOutput(output);
+        delete outputDesc;
+        return 0;
+    }
+    outputDesc->changeRefCount(stream, 1);
+    mOutputs.add(output, outputDesc);
+    mLPADecodeOutput = output;
+
+    return output;
+}
+
+void AudioPolicyManager::releaseSession(audio_io_handle_t output)
+{
+    LOGV("releaseSession() %d", output);
+    ssize_t index = mOutputs.indexOfKey(output);
+    if (index < 0) {
+        LOGW("releaseSession() releasing unknown output %d", output);
+        return;
+    }
+    delete mOutputs.valueAt(index);
+    mOutputs.removeItem(output);
+    mLPADecodeOutput = -1;
+}
+
 status_t AudioPolicyManager::startOutput(audio_io_handle_t output, AudioSystem::stream_type stream)
 {
     LOGV("startOutput() output %d, stream %d", output, stream);
@@ -804,6 +865,7 @@ status_t AudioPolicyManager::startOutput(audio_io_handle_t output, AudioSystem::
         LOGW("startOutput() unknow output %d", output);
         return BAD_VALUE;
     }
+
 
     AudioOutputDescriptor *outputDesc = mOutputs.valueAt(index);
     routing_strategy strategy = getStrategy((AudioSystem::stream_type)stream);
@@ -901,11 +963,15 @@ status_t AudioPolicyManager::stopOutput(audio_io_handle_t output, AudioSystem::s
             uint32_t newDevice = 0;
             if (outputDesc->isUsedByStrategy(STRATEGY_PHONE)) {
                 newDevice = getDeviceForStrategy(STRATEGY_PHONE);
-            } else if (outputDesc->isUsedByStrategy(STRATEGY_SONIFICATION)) {
+            } else if (outputDesc->isUsedByStrategy(STRATEGY_SONIFICATION) ||
+                 (mLPADecodeOutput != -1 &&
+                  mOutputs.valueFor(mLPADecodeOutput)->isUsedByStrategy(STRATEGY_SONIFICATION)) ){
                 newDevice = getDeviceForStrategy(STRATEGY_SONIFICATION);
             } else if (mPhoneState == AudioSystem::MODE_IN_CALL) {
                 newDevice = getDeviceForStrategy(STRATEGY_PHONE);
-            } else if (outputDesc->isUsedByStrategy(STRATEGY_MEDIA)) {
+            } else if (outputDesc->isUsedByStrategy(STRATEGY_MEDIA) ||
+                 (mLPADecodeOutput != -1 &&
+                  mOutputs.valueFor(mLPADecodeOutput)->isUsedByStrategy(STRATEGY_MEDIA)) ){
                 newDevice = getDeviceForStrategy(STRATEGY_MEDIA);
             } else if (outputDesc->isUsedByStrategy(STRATEGY_DTMF)) {
                 newDevice = getDeviceForStrategy(STRATEGY_DTMF);
@@ -1201,6 +1267,7 @@ AudioPolicyManager::AudioPolicyManager(AudioPolicyClientInterface *clientInterfa
     char device_name[10];
 
     mpClientInterface = clientInterface;
+    mLPADecodeOutput = -1;
 
     for (int i = 0; i < AudioSystem::NUM_FORCE_USE; i++) {
         mForceUse[i] = AudioSystem::FORCE_NONE;
@@ -1247,7 +1314,6 @@ AudioPolicyManager::AudioPolicyManager(AudioPolicyClientInterface *clientInterfa
                                     &outputDesc->mChannels,
                                     &outputDesc->mLatency,
                                     outputDesc->mFlags);
-
     if (mHardwareOutput == 0) {
         LOGE("Failed to initialize hardware output stream, samplingRate: %d, format %d, channels %d",
                 outputDesc->mSamplingRate, outputDesc->mFormat, outputDesc->mChannels);
