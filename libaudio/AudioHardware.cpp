@@ -1052,9 +1052,11 @@ static status_t do_route_audio_dev_ctrl(uint32_t device,
                                         bool inCall, bool mic_mute)
 {
     int fd = 0,cur_rx_device = 0,cur_tx_device = 0;
+    bool isNewCall = 0;
 
     if (inCall == true && fd_voice_device == -1) {
         fd_voice_device = open("/dev/msm_voice", O_RDWR);
+        isNewCall = 1;
         if (fd_voice_device < 0) {
             LOGE("Cannot open msm_voice device\n");
             fd_voice_device = -1;
@@ -1142,11 +1144,22 @@ static status_t do_route_audio_dev_ctrl(uint32_t device,
     minfo.path = 1; //TX
 
     // mute/unmute tx device
-    if (ioctl(fd, AUDIO_SET_MUTE, &minfo)) {
-        LOGE("Cannot mute/unmute tx device\n");
-        close(fd);
-        return -1;
-    }
+    // Call device mute during start of a voice call
+     if(isNewCall) {
+        if (ioctl(fd, AUDIO_SET_MUTE, &minfo)) {
+            LOGE("Cannot mute/unmute tx device\n");
+            close(fd);
+            return -1;
+        }
+     }
+     // Call voice stream mute during user mute/unmute action from android ui
+     else if(fd_voice_device != -1){
+        if (ioctl(fd_voice_device, AUDIO_SET_MUTE, &minfo)) {
+            LOGE("Cannot mute/unmute voice tx device");
+            close(fd);
+            return -1;
+        }
+     }
     close(fd);
     return NO_ERROR;
 }
