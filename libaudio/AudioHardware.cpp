@@ -1742,6 +1742,7 @@ ssize_t AudioHardware::AudioStreamInMSM72xx::read( void* buffer, ssize_t bytes)
             return -1;
         }
         mState = AUDIO_INPUT_STARTED;
+        mFirstread = false;
     }
 
     if (mFormat == AudioSystem::FORMAT_AMR_IETF)
@@ -1780,6 +1781,13 @@ ssize_t AudioHardware::AudioStreamInMSM72xx::read( void* buffer, ssize_t bytes)
             p += bytesRead;
           bytes += bytesRead;
           LOGV("Total Number of Bytes read = %d", bytes);
+
+          if  ( (!mFirstread) &&
+                (mFormat != AudioSystem::PCM_16_BIT))
+          {
+              mFirstread = true;
+              break;
+          }
 
           // Ensure that the minimum buffer that can be sent is checked for 320 bytes
           if ((mFormat == AudioSystem::FORMAT_AMR_IETF) && (count < 320))
