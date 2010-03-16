@@ -219,6 +219,7 @@ private:
 				        int         mInputSource;
                 size_t      mBufferSize;
                 AudioSystem::audio_in_acoustics mAcoustics;
+                bool        mFirstread;
     };
 
             static const uint32_t inputSamplingRates[];
