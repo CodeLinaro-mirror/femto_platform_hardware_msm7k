@@ -284,6 +284,7 @@ public:
 		ri->src_rect.w = w;
 		ri->src_rect.h = h;
 		ri->rotations = 0;
+		ri->enable = 0;
 
 		/* let's start the engine and get the session id assigned */
 		result = ioctl(fd, MSM_ROTATOR_IOCTL_START, ri);
@@ -475,11 +476,10 @@ public:
 
 		ri->rotations = flag;
 
-		/* for now, stop here to return to the same session id */
-		ioctl(rotator, MSM_ROTATOR_IOCTL_FINISH, &ri->session_id);
-
 		if (flag == MDP_ROT_NOP)
-			return 0;
+			ri->enable = 0;
+		else
+			ri->enable = 1;
 
 		result = ioctl(rotator, MSM_ROTATOR_IOCTL_START, ri);
 		if (result < 0)
