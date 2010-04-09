@@ -40,10 +40,6 @@
 
 struct overlay_control_context_t {
 	struct overlay_control_device_t device;
-
-	/* our private state goes below here */
-	struct overlay_t* overlay;
-	struct msm_rotator_img_info rotInfo;
 };
 
 struct overlay_data_context_t {
@@ -90,10 +86,10 @@ struct handle_t : public native_handle {
 	/* add the data fields we need here, for instance: */
 	int ov_fd;
 	int rot_fd;
-	int rot_ssid;
 	int size;
 	struct mdp_overlay ov;
 	struct overlay_hw_info ovHwInfo;
+	struct msm_rotator_img_info rotInfo;
 };
 
 static int handle_get_ovId(const overlay_handle_t overlay) {
@@ -101,8 +97,9 @@ static int handle_get_ovId(const overlay_handle_t overlay) {
 }
 
 static int handle_get_rotId(const overlay_handle_t overlay) {
-	return static_cast<const struct handle_t *>(overlay)->rot_ssid;
+	return static_cast<const struct handle_t *>(overlay)->rotInfo.session_id;
 }
+
 
 static int handle_get_size(const overlay_handle_t overlay) {
 	return static_cast<const struct handle_t *>(overlay)->size;
@@ -176,7 +173,7 @@ class overlay_object : public overlay_t {
 	}
 
 public:
-	overlay_object(int fb, int rotator, int rot_ssid, int w, int h, int format, int size,
+	overlay_object(int fb, int rotator, int w, int h, int format, int size,
 				   int dW, int dH, int dBpp, int dYstride) {
 		this->overlay_t::getHandleRef = getHandleRef;
 		mHandle.version = sizeof(native_handle);
@@ -185,7 +182,6 @@ public:
 
 		mHandle.ov_fd = fb;
 		mHandle.rot_fd = rotator;
-		mHandle.rot_ssid = rot_ssid;
 
 		memset((void *)&mHandle.ov, 0, sizeof(mHandle.ov));
 		mHandle.ov.id = MSMFB_NEW_REQUEST;
@@ -230,6 +226,10 @@ public:
 	}
 	int getOvFd(void) {return mHandle.ov_fd;}
 	int getRotFd(void) {return mHandle.rot_fd;}
+        int getRotSessionId(void) {return mHandle.rotInfo.session_id;}
+	struct msm_rotator_img_info * getRot(void) {
+		return &mHandle.rotInfo;
+	}
 };
 
 // ****************************************************************************
@@ -285,6 +285,7 @@ public:
 		ri->src_rect.h = h;
 		ri->rotations = 0;
 		ri->enable = 0;
+		ri->session_id = 0;
 
 		/* let's start the engine and get the session id assigned */
 		result = ioctl(fd, MSM_ROTATOR_IOCTL_START, ri);
@@ -345,20 +346,22 @@ public:
 			LOGE("%s: error opening rotator device!", __FUNCTION__);
 			goto overlay_create_fail;
 		}
-
-		if (overlay_start_rotator(rotator, &ctx->rotInfo, w, h, hw_format)) {
-			LOGE("%s: error starting rotator device!", __FUNCTION__);
-			goto overlay_create_fail2;
-		}
 #endif
 		/* number of buffer is not being used as overlay buffers are coming from client */
-		overlay = new overlay_object(fb, rotator, ctx->rotInfo.session_id, w, h, hw_format,
+		overlay = new overlay_object(fb, rotator, w, h, hw_format,
 				get_size(format, w, h), vinfo.xres, vinfo.yres, vinfo.bits_per_pixel, finfo.line_length);
 
 		if (overlay == NULL) {
 			LOGE("%s: can't create overlay object!", __FUNCTION__);
 			return NULL;
 		}
+
+#ifdef USE_MSM_ROTATOR
+		if (overlay_start_rotator(rotator, overlay->getRot(), w, h, hw_format)) {
+			LOGE("%s: error starting rotator device!", __FUNCTION__);
+			goto overlay_create_fail3;
+		}
+#endif
 
 		hwOv = overlay->getHwOv();
 
@@ -367,7 +370,6 @@ public:
 			goto overlay_create_fail3;
 		}
 
-		ctx->overlay = overlay;
 		return overlay;
 
 		overlay_create_fail3:
@@ -393,8 +395,9 @@ public:
 		if (obj) {
 			ovId = obj->getHwOvId();
 #ifdef USE_MSM_ROTATOR
+			int session_id = obj->getRotSessionId();
 			ioctl(obj->getRotFd(), MSM_ROTATOR_IOCTL_FINISH,
-				&ctx->rotInfo.session_id);
+				&session_id);
 #endif
 			ioctl(obj->getOvFd(), MSMFB_OVERLAY_UNSET, &ovId);
 			close(obj->getOvFd());
@@ -552,7 +555,7 @@ public:
 					default: return -EINVAL;
 				}
 
-				result = overlay_setRot(obj->getRotFd(), &ctx->rotInfo, flag);
+				result = overlay_setRot(obj->getRotFd(), obj->getRot(), flag);
 
 				if (ioctl(obj->getOvFd(), MSMFB_OVERLAY_SET, &ov))
 					LOGE("%s: MSMFB_OVERLAY_SET error!", __FUNCTION__);
