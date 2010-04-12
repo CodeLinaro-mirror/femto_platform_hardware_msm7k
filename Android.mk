@@ -20,7 +20,7 @@ qsd8k_dirs := $(common_msm_dirs) libaudio-qsd8k
 msm7x30_dirs := $(common_msm_dirs) libaudio-msm7x30 liboverlay
 
 ifeq ($(TARGET_BOARD_PLATFORM),msm7k)
-    ifeq ($(BOARD_USES_QCOM_AUDIO_V2), true)
+    ifeq "$(findstring msm7630,$(TARGET_PRODUCT))" "msm7630"
         include $(call all-named-subdir-makefiles,$(msm7x30_dirs))
     else
         include $(call all-named-subdir-makefiles,$(msm7k_dirs))
