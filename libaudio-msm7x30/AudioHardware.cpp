@@ -29,7 +29,7 @@
 #include <sys/stat.h>
 #include <dlfcn.h>
 #include <fcntl.h>
-#include "inc/control.h"
+#include "control.h"
 // hardware specific functions
 
 #include "AudioHardware.h"
