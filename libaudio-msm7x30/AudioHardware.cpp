@@ -1835,7 +1835,7 @@ status_t AudioHardware::AudioStreamInMSM72xx::set(
           LOGV("The Config frame_format is %d", amr_nb_cfg.frame_format);
 
           amr_nb_cfg.band_mode = 7; /* Bit Rate 12.2 kbps MR122 */
-          amr_nb_cfg.dtx_enable= 1;
+          amr_nb_cfg.dtx_enable= 0;
           amr_nb_cfg.frame_format = 0; /* IF1 */
 
           if (ioctl(mFd, AUDIO_SET_AMRNB_ENC_CONFIG_V2, &amr_nb_cfg))
