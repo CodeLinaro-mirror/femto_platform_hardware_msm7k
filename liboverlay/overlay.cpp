@@ -356,13 +356,6 @@ public:
 			return NULL;
 		}
 
-#ifdef USE_MSM_ROTATOR
-		if (overlay_start_rotator(rotator, overlay->getRot(), w, h, hw_format)) {
-			LOGE("%s: error starting rotator device!", __FUNCTION__);
-			goto overlay_create_fail3;
-		}
-#endif
-
 		hwOv = overlay->getHwOv();
 
 		if (ioctl(fb, MSMFB_OVERLAY_SET, hwOv)) {
@@ -370,11 +363,17 @@ public:
 			goto overlay_create_fail3;
 		}
 
+#ifdef USE_MSM_ROTATOR
+		if (overlay_start_rotator(rotator, overlay->getRot(), w, h, hw_format)) {
+			LOGE("%s: error starting rotator device!", __FUNCTION__);
+			goto overlay_create_fail3;
+		}
+#endif
+
 		return overlay;
 
 		overlay_create_fail3:
 		delete overlay;
-		overlay_create_fail2:
 #ifdef USE_MSM_ROTATOR
 		close(rotator);
 #endif
