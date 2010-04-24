@@ -230,6 +230,11 @@ public:
 	struct msm_rotator_img_info * getRot(void) {
 		return &mHandle.rotInfo;
 	}
+    void rotator_dest_swap (void) {
+        int tmp = mHandle.rotInfo.dst.width;
+        mHandle.rotInfo.dst.width = mHandle.rotInfo.dst.height;
+        mHandle.rotInfo.dst.height = tmp;
+    }
 };
 
 // ****************************************************************************
@@ -294,8 +299,6 @@ public:
 			return result;
 		}
 
-		ri->dst.height = w;
-		ri->dst.width = h;
 		return 0;
 	}
 
@@ -536,6 +539,7 @@ public:
 							ov.src_rect.y = ov.src.width - (ov.src_rect.x + ov.src_rect.w);
 							ov.src_rect.x = tmp;
 							overlay_src_swap(&ov);
+							obj->rotator_dest_swap();
 						}
 						flag = MDP_ROT_NOP;
 						ov.user_data[0] = flag;
@@ -547,6 +551,7 @@ public:
 							ov.src_rect.x = ov.src.height - (ov.src_rect.y + ov.src_rect.h);
 							ov.src_rect.y = tmp;
 							overlay_src_swap(&ov);
+							obj->rotator_dest_swap();
 						}
 						flag = MDP_ROT_90;
 						ov.user_data[0] = flag;
