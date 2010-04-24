@@ -140,7 +140,7 @@ static void amr_transcode(unsigned char *src, unsigned char *dst);
 enum STREAM_TYPES {
 PCM_PLAY=1,
 PCM_REC,
-TUNNEL_DECODE,
+LPA_DECODE,
 VOICE_CALL,
 FM_RADIO
 };
@@ -268,6 +268,141 @@ void deleteFromTable(int Stream_type) {
     }
 
 }
+
+bool isDeviceListEmpty() {
+    if(head->next == NULL)
+        return true;
+    else
+        return false;
+}
+
+int enableDevice(int device,short enable) {
+    LOGE("value of device and enable is %d %d",device,enable);
+    if( msm_en_device(DEV_ID(device), enable)) {
+        LOGE("msm_en_device[%d],1 failed errno = %d",DEV_ID(device),errno);
+        return -1;
+    }
+    return 0;
+}
+
+static status_t updateDeviceInfo(int rx_device,int tx_device) {
+    bool isRxDeviceEnabled = false,isTxDeviceEnabled = false;
+    Routing_table *temp_ptr,*temp_head;
+    temp_head = head;
+
+    if(temp_head->next == NULL) {
+        LOGE("simple device switch");
+    if(cur_rx!=INVALID_DEVICE)
+        enableDevice(cur_rx,0);
+    if(cur_tx != INVALID_DEVICE)
+        enableDevice(cur_tx,0);
+    cur_rx = rx_device;
+    cur_tx = tx_device;
+    return NO_ERROR;
+    }
+
+    while(temp_head->next != NULL) {
+        temp_ptr = temp_head->next;
+        switch(temp_ptr->stream_type) {
+            case PCM_PLAY:
+            case LPA_DECODE:
+            LOGE("case PCM_PLAY");
+                if(rx_device == INVALID_DEVICE)
+                    return -1;
+                LOGE("rx_device = %d,temp_ptr->dev_id = %d",rx_device,temp_ptr->dev_id);
+                enableDevice(temp_ptr->dev_id,0);
+                if(msm_route_stream(PCM_PLAY,temp_ptr->dec_id,DEV_ID(temp_ptr->dev_id),0)) {
+                     LOGV("msm_route_stream(PCM_PLAY,%d,%d,0) failed",temp_ptr->dec_id,DEV_ID(temp_ptr->dev_id));
+                }
+                if(isRxDeviceEnabled == false) {
+                    LOGE("enabling device");
+                    enableDevice(rx_device,1);
+                   isRxDeviceEnabled = true;
+                }
+                if(msm_route_stream(PCM_PLAY,temp_ptr->dec_id,DEV_ID(rx_device),1)) {
+                    LOGV("msm_route_stream(PCM_PLAY,%d,%d,1) failed",temp_ptr->dec_id,DEV_ID(rx_device));
+                }
+                modifyActiveDeviceOfStream(temp_ptr->stream_type,rx_device,INVALID_DEVICE);
+                cur_tx = tx_device ;
+                cur_rx = rx_device ;
+                break;
+            case PCM_REC:
+
+                if(tx_device == INVALID_DEVICE)
+                    return -1;
+
+            LOGE("case PCM_REC");
+                if(isTxDeviceEnabled == false) {
+                    enableDevice(temp_ptr->dev_id,0);
+                    enableDevice(tx_device,1);
+                   isTxDeviceEnabled = true;
+                }
+                if(msm_route_stream(PCM_REC,temp_ptr->dec_id,DEV_ID(temp_ptr->dev_id),0)) {
+                    LOGV("msm_route_stream(PCM_PLAY,%d,%d,0) failed",temp_ptr->dec_id,DEV_ID(temp_ptr->dev_id));
+                }
+                if(msm_route_stream(PCM_REC,temp_ptr->dec_id,DEV_ID(tx_device),1)) {
+                    LOGV("msm_route_stream(PCM_REC,%d,%d,1) failed",temp_ptr->dec_id,DEV_ID(tx_device));
+                }
+                modifyActiveDeviceOfStream(PCM_REC,tx_device,INVALID_DEVICE);
+                cur_tx = tx_device ;
+                cur_rx = rx_device ;
+                break;
+            case VOICE_CALL:
+
+                if(rx_device == INVALID_DEVICE || tx_device == INVALID_DEVICE)
+                    return -1;
+                LOGE("case VOICE_CALL");
+                msm_route_voice(DEV_ID(rx_device),DEV_ID(tx_device),1);
+
+                // Temporary work around for Speaker mode. The driver is not
+                // supporting Speaker Rx and Handset Tx combo
+                if(isRxDeviceEnabled == false) {
+                    if (rx_device != temp_ptr->dev_id)
+                    {
+                        enableDevice(temp_ptr->dev_id,0);
+                    }
+                    isRxDeviceEnabled = true;
+                }
+                if(isTxDeviceEnabled == false) {
+                    if (tx_device != temp_ptr->dev_id_tx)
+                    {
+                        enableDevice(temp_ptr->dev_id_tx,0);
+                    }
+                    isTxDeviceEnabled = true;
+                }
+
+                if (rx_device != temp_ptr->dev_id)
+                {
+                    enableDevice(rx_device,1);
+                }
+
+                if (tx_device != temp_ptr->dev_id_tx)
+                {
+                    enableDevice(tx_device,1);
+                }
+
+                cur_rx = rx_device;
+                cur_tx = tx_device;
+                modifyActiveDeviceOfStream(VOICE_CALL,cur_rx,cur_tx);
+                break;
+            default:
+                break;
+        }
+        temp_head = temp_head->next;
+    }
+    return NO_ERROR;
+}
+
+void freeMemory() {
+    Routing_table *temp;
+    while(head != NULL) {
+        temp = head->next;
+        free(head);
+        head = temp;
+    }
+free(device_list);
+}
+
 //
 // ----------------------------------------------------------------------------
 
@@ -363,6 +498,7 @@ AudioHardware::~AudioHardware()
         acoustic = 0;
     }
     msm_mixer_close();
+    freeMemory();
 
     mInit = false;
 }
@@ -807,12 +943,6 @@ static status_t do_route_audio_rpc(uint32_t device,
 
     if (ear_mute == false && !isStreamOn(VOICE_CALL)) {
         LOGV("Going to enable RX/TX device for voice stream");
-            if(isStreamOnAndActive(FM_RADIO)) {
-                modifyActiveStateOfStream(FM_RADIO,false);
-                temp = getNodeByStreamType(FM_RADIO);
-                msm_en_device(DEV_ID(temp->dev_id),0);
-            }
-
             // Routing Voice
             if ( (new_rx_device != INVALID_DEVICE) && (new_tx_device != INVALID_DEVICE))
             {
@@ -824,46 +954,20 @@ static status_t do_route_audio_rpc(uint32_t device,
                 return -1;
             }
 
+            if(cur_rx != INVALID_DEVICE && (enableDevice(cur_rx,0) == -1))
+                    return -1;
 
-            if(cur_rx != INVALID_DEVICE /*&& cur_rx != new_rx_device*/) {
-                if(msm_en_device(DEV_ID(cur_rx),0)) {
-                    LOGE("msm_en_device[%d],0 failed errno = %d",DEV_ID(cur_rx),errno);
-                    return 0;
-                }
-            }
-            if(cur_tx != INVALID_DEVICE /*&& cur_tx != new_tx_device*/) {
-                if(msm_en_device(DEV_ID(cur_tx),0)) {
-                    LOGE("msm_en_device[%d],0 failed errno = %d",DEV_ID(cur_tx),errno);
-                    return 0;
-                }
-            }
+            if(cur_tx != INVALID_DEVICE&&(enableDevice(cur_tx,0) == -1))
+                    return -1;
 
            //Enable RX device
-            if(new_rx_device != INVALID_DEVICE /*&& new_rx_device != cur_rx*/ && msm_en_device(DEV_ID(new_rx_device), 1)) {
-                LOGE("msm_en_device[%d],1 failed errno = %d",DEV_ID(new_rx_device),errno);
-                return 0;
-            }
+           if(new_rx_device !=INVALID_DEVICE && (enableDevice(new_rx_device,1) == -1))
+               return -1;
             //Enable TX device
-            if(new_tx_device != INVALID_DEVICE /*&& new_tx_device != cur_tx*/ && msm_en_device(DEV_ID(new_tx_device), 1)) {
-                LOGE("msm_en_device[%d],1 failed errno = %d",DEV_ID(new_tx_device),errno);
-                return 0;
-            }
-
-            // Deroute existing PCM stream to the new device during start of a
-            // voice call
-            if(isStreamOnAndActive(PCM_PLAY)) {
-                temp = getNodeByStreamType(PCM_PLAY);
-                if(new_rx_device != INVALID_DEVICE) {
-                    if(msm_route_stream(PCM_PLAY,temp->dec_id,DEV_ID(temp->dev_id),0)) {
-                        LOGV("msm_route_stream(PCM_PLAY,%d,%d,0) failed",temp->dec_id,DEV_ID(temp->dev_id));
-                    }
-                    if(msm_route_stream(PCM_PLAY,temp->dec_id,DEV_ID(new_rx_device),1)) {
-                        LOGV("msm_route_stream(PCM_PLAY,%d,%d,1) failed",temp->dec_id,DEV_ID(new_rx_device));
-                    }
-                }
-                modifyActiveDeviceOfStream(PCM_PLAY,new_rx_device,INVALID_DEVICE);
-            }
-
+           if(new_tx_device !=INVALID_DEVICE && (enableDevice(new_tx_device,1) == -1))
+               return -1;
+           if(!isDeviceListEmpty()) 
+               updateDeviceInfo(new_rx_device,new_tx_device);
             // start Voice call
             LOGE("Starting voice call and UnMuting the call");
             msm_start_voice();
@@ -871,7 +975,6 @@ static status_t do_route_audio_rpc(uint32_t device,
             cur_rx = new_rx_device;
             cur_tx = new_tx_device;
             addToTable(0,cur_rx,cur_tx,VOICE_CALL,true);
-          //  VoiceDeviceIsEnabled = true;
     }
     else if (ear_mute == true && isStreamOnAndActive(VOICE_CALL)) {
         LOGV("Going to disable RX/TX device during end of voice call");
@@ -884,307 +987,19 @@ static status_t do_route_audio_rpc(uint32_t device,
         msm_end_voice();
 
         if(temp->dev_id != INVALID_DEVICE && temp->dev_id_tx != INVALID_DEVICE) {
-            msm_en_device(DEV_ID(temp->dev_id),0);
-            msm_en_device(DEV_ID(temp->dev_id_tx),0);
+           enableDevice(temp->dev_id,0);
+           enableDevice(temp->dev_id_tx,0);
         }
-
-        if(isStreamOnAndActive(TUNNEL_DECODE)) {
-            temp = getNodeByStreamType(TUNNEL_DECODE);
-            if(temp == NULL)
-                return 0;
-            if(new_rx_device != INVALID_DEVICE) {
-                if(msm_en_device(DEV_ID(new_rx_device),1)) {
-                     LOGV("msm_en_device[%d],0 failed errno = %d",DEV_ID(new_rx_device),errno);
-                }
-                if(msm_route_stream(PCM_PLAY,temp->dec_id,DEV_ID(temp->dev_id),0)) {
-                    LOGV("msm_route_stream(PCM_PLAY,%d,%d,0) failed",temp->dec_id,DEV_ID(temp->dev_id));
-                }
-                if(msm_route_stream(PCM_PLAY,temp->dec_id,DEV_ID(new_rx_device),1)) {
-                     LOGV("msm_route_stream(PCM_PLAY,%d,%d,1) failed",temp->dec_id,DEV_ID(new_rx_device));
-                 }
-             }
-             modifyActiveDeviceOfStream(TUNNEL_DECODE,new_rx_device,INVALID_DEVICE);
-        }
-
-        if(isStreamOnAndActive(PCM_PLAY)) {
-            temp = getNodeByStreamType(PCM_PLAY);
-            if(temp == NULL)
-                return 0;
-            if(new_rx_device != INVALID_DEVICE) {
-                if(msm_en_device(DEV_ID(new_rx_device),1)) {
-                     LOGV("msm_en_device[%d],0 failed errno = %d",DEV_ID(new_rx_device),errno);
-                 }
-                 if(msm_route_stream(PCM_PLAY,temp->dec_id,DEV_ID(temp->dev_id),0)) {
-                     LOGV("msm_route_stream(PCM_PLAY,%d,%d,0) failed",temp->dec_id,DEV_ID(temp->dev_id));
-                 }
-                 if(msm_route_stream(PCM_PLAY,temp->dec_id,DEV_ID(new_rx_device),1)) {
-                     LOGV("msm_route_stream(PCM_PLAY,%d,%d,1) failed",temp->dec_id,DEV_ID(new_rx_device));
-                 }
-             }
-             modifyActiveDeviceOfStream(PCM_PLAY,new_rx_device,INVALID_DEVICE);
-        }
-        if(isStreamOnAndActive(PCM_REC)) {
-            //device switch during pcm recording
-            temp = getNodeByStreamType(PCM_REC);
-            if(temp == NULL)
-                 return 0;
-            if(new_tx_device != INVALID_DEVICE) {
-                if(msm_en_device(DEV_ID(new_tx_device),1)) {
-                LOGV("msm_en_device[%d],1 failed errno = %d",DEV_ID(new_tx_device),errno);
-                }
-            }
-            if(temp->dev_id != INVALID_DEVICE) {
-                if(msm_route_stream(PCM_REC,temp->dec_id,DEV_ID(temp->dev_id),0)) {
-                    LOGV("msm_route_stream(PCM_PLAY,%d,%d,0) failed",temp->dec_id,DEV_ID(temp->dev_id));
-                }
-            }
-            if(new_tx_device != INVALID_DEVICE ) {
-                if(msm_route_stream(PCM_REC,temp->dec_id,DEV_ID(new_tx_device),1)) {
-                    LOGV("msm_route_stream(PCM_REC,%d,%d,1) failed",temp->dec_id,DEV_ID(new_rx_device));
-                }
-            }
-            modifyActiveDeviceOfStream(PCM_REC,new_tx_device,INVALID_DEVICE);
-         }
-        if(isStreamOnAndInactive(FM_RADIO)) {
-            msm_en_device(DEV_ID(DEVICE_FMRADIO_HANDSET_RX),1);
-            cur_tx = INVALID_DEVICE;
-            cur_rx = DEVICE_FMRADIO_HANDSET_RX;
-            modifyActiveStateOfStream(FM_RADIO,true);
-        }
+        deleteFromTable(VOICE_CALL);
+        updateDeviceInfo(new_rx_device,new_tx_device);
         if(new_rx_device != INVALID_DEVICE && new_tx_device != INVALID_DEVICE) {
             cur_rx = new_rx_device;
             cur_tx = new_tx_device;
         }
-        deleteFromTable(VOICE_CALL);
         }
-        else if(isStreamOnAndActive(VOICE_CALL)) { //TODO INCALL +
-                //device switch during voice call + FM_RADIO +  Basically iterate thtrough node and update device ids . Do special handling
-            LOGE("Device switch during voice call old Rx, Tx = %d,%d and new Rx, Tx = %d,%d",
-                        DEV_ID(cur_rx),DEV_ID(cur_tx),DEV_ID(new_rx_device),DEV_ID(new_tx_device));
-            temp = getNodeByStreamType(VOICE_CALL);
-            if(temp == NULL)
-                return 0;
-
-            // Routing Voice to new device
-            msm_route_voice(DEV_ID(new_rx_device),DEV_ID(new_tx_device),1);
-
-            if(temp->dev_id != INVALID_DEVICE && temp->dev_id_tx != INVALID_DEVICE) {
-
-                // Temporary work around for Speaker mode. The driver is not
-                // supporting Speaker Rx and Handset Tx combo
-                if (new_rx_device != temp->dev_id)
-                {
-                   msm_en_device(DEV_ID(temp->dev_id),0);
-                }
-
-                if (new_tx_device != temp->dev_id_tx)
-                {
-                   msm_en_device(DEV_ID(temp->dev_id_tx),0);
-                }
-             }
-
-             if(new_rx_device != INVALID_DEVICE && new_tx_device != INVALID_DEVICE) {
-
-                 if (new_rx_device != temp->dev_id)
-                 {
-                    msm_en_device(DEV_ID(new_rx_device),1);
-                 }
-
-                 if (new_tx_device != temp->dev_id_tx)
-                 {
-                     msm_en_device(DEV_ID(new_tx_device),1);
-                 }
-             }
-
-             cur_rx = new_rx_device;
-             cur_tx = new_tx_device;
-             modifyActiveDeviceOfStream(VOICE_CALL,cur_rx,cur_tx);
-
-             if(isStreamOnAndActive(TUNNEL_DECODE)) {
-                 //device switch during pcm playback
-                 LOGV("device switch during pcm play old dev = %d,new dev = %d",DEV_ID(cur_rx),DEV_ID(new_rx_device));
-                 temp = getNodeByStreamType(TUNNEL_DECODE);
-                 if(temp == NULL)
-                     return 0;
-                 if(temp->dev_id != INVALID_DEVICE) {
-                     if(msm_route_stream(PCM_PLAY,temp->dec_id,DEV_ID(temp->dev_id),0)) {
-                         LOGV("msm_route_stream(PCM_PLAY,%d,%d,0) failed",temp->dec_id,DEV_ID(temp->dev_id));
-                     }
-                 }
-                 if(new_rx_device != INVALID_DEVICE ) {
-                     if(msm_route_stream(PCM_PLAY,temp->dec_id,DEV_ID(new_rx_device),1)) {
-                         LOGV("msm_route_stream(PCM_PLAY,%d,%d,1) failed",temp->dec_id,DEV_ID(new_rx_device));
-                     }
-                 }
-                 modifyActiveDeviceOfStream(TUNNEL_DECODE,new_rx_device,INVALID_DEVICE);
-             }
-
-             if(isStreamOnAndActive(PCM_PLAY)) {
-                 //device switch during pcm playback
-                 LOGV("device switch during pcm play old dev = %d,new dev = %d",DEV_ID(cur_rx),DEV_ID(new_rx_device));
-                 temp = getNodeByStreamType(PCM_PLAY);
-                 if(temp == NULL)
-                     return 0;
-                 if(temp->dev_id != INVALID_DEVICE) {
-                     if(msm_route_stream(PCM_PLAY,temp->dec_id,DEV_ID(temp->dev_id),0)) {
-                         LOGV("msm_route_stream(PCM_PLAY,%d,%d,0) failed",temp->dec_id,DEV_ID(temp->dev_id));
-                     }
-                 }
-                 if(new_rx_device != INVALID_DEVICE ) {
-                     if(msm_route_stream(PCM_PLAY,temp->dec_id,DEV_ID(new_rx_device),1)) {
-                         LOGV("msm_route_stream(PCM_PLAY,%d,%d,1) failed",temp->dec_id,DEV_ID(new_rx_device));
-                     }
-                 }
-                 modifyActiveDeviceOfStream(PCM_PLAY,new_rx_device,INVALID_DEVICE);
-             }
-             if(isStreamOnAndActive(PCM_REC)) {
-                 //device switch during pcm recording
-                 temp = getNodeByStreamType(PCM_REC);
-                 if(temp == NULL)
-                     return 0;
-                 if(temp->dev_id != INVALID_DEVICE) {
-                     if(msm_route_stream(PCM_REC,temp->dec_id,DEV_ID(temp->dev_id),0)) {
-                         LOGV("msm_route_stream(PCM_PLAY,%d,%d,0) failed",temp->dec_id,DEV_ID(temp->dev_id));
-                     }
-                 }
-                 if(new_tx_device != INVALID_DEVICE ) {
-                     if(msm_route_stream(PCM_REC,temp->dec_id,DEV_ID(new_tx_device),1)) {
-                         LOGV("msm_route_stream(PCM_REC,%d,%d,1) failed",temp->dec_id,DEV_ID(new_rx_device));
-                     }
-                 }
-                 modifyActiveDeviceOfStream(PCM_REC,new_tx_device,INVALID_DEVICE);
-             }
-        }
-        else if(fmState == FM_OFF && isStreamOnAndActive(FM_RADIO)) {
-            //disable FM RADIO
-            LOGV("Disable FM");
-            temp = getNodeByStreamType(FM_RADIO);
-            if(temp == NULL)
-                return -1;
-
-            msm_en_device(DEV_ID(temp->dev_id),0);
-            deleteFromTable(FM_RADIO);
-            fmState = FM_INVALID;
-            fmDevice = INVALID_DEVICE;
-        }
-        else if(fmState == FM_ON && isStreamOnAndInactive(FM_RADIO)) {
-            LOGV("Enable FM which was in dormant mode");
-            temp = getNodeByStreamType(FM_RADIO);
-            if(temp == NULL)
-                return -1;
-            modifyActiveStateOfStream(FM_RADIO,true);
-            msm_en_device(DEV_ID(temp->dev_id),1);
-        }
-        else if(fmState == FM_ON &&  fmDevice != INVALID_DEVICE) {
-            LOGV("Going to enable fm radio");
-            if(cur_rx != INVALID_DEVICE)
-                msm_en_device(DEV_ID(cur_rx),0);
-            if(fm_device != INVALID_DEVICE) {
-               if(msm_en_device(DEV_ID(fm_device), 1)) {
-                    LOGE("msm_en_device[%d],1 failed errno = %d",DEV_ID(fm_device),errno);
-                    return 0;
-                }
-                addToTable(0,fm_device,INVALID_DEVICE,FM_RADIO,true);
-            }
-            //clear the fm routing info so that future routing to other devices
-            //are not affected
-            fmDevice = INVALID_DEVICE;
-        }
-        else if(isStreamOnAndActive(TUNNEL_DECODE)) {
-            //device switch during Tunnel audio decoding
-            LOGV("device switch during pcm play old dev = %d,new dev = %d",DEV_ID(cur_rx),DEV_ID(new_rx_device));
-             temp = getNodeByStreamType(TUNNEL_DECODE);
-             if(temp == NULL)
-                 return 0;
-             if(temp->dev_id != INVALID_DEVICE) {
-                 if(msm_en_device(DEV_ID(temp->dev_id),0)) {
-                     LOGV("msm_en_device[%d],0 failed errno = %d",DEV_ID(temp->dev_id),errno);
-                 }
-                 if(msm_route_stream(PCM_PLAY,temp->dec_id,DEV_ID(temp->dev_id),0)) {
-                     LOGV("msm_route_stream(PCM_PLAY,%d,%d,0) failed",temp->dec_id,DEV_ID(temp->dev_id));
-                 }
-             }
-             if(new_rx_device != INVALID_DEVICE ) {
-                 if(msm_en_device(DEV_ID(new_rx_device),1)) {
-                     LOGV("msm_en_device[%d],1 failed errno = %d",DEV_ID(new_rx_device),errno);
-                 }
-                 if(msm_route_stream(PCM_PLAY,temp->dec_id,DEV_ID(new_rx_device),1)) {
-                     LOGV("msm_route_stream(PCM_PLAY,%d,%d,1) failed",temp->dec_id,DEV_ID(new_rx_device));
-                 }
-             }
-             modifyActiveDeviceOfStream(TUNNEL_DECODE,new_rx_device,INVALID_DEVICE);
-             cur_rx = new_rx_device ;
-             cur_tx = new_tx_device ;
-        }
-        else if(isStreamOnAndActive(PCM_PLAY)) {
-            //device switch during pcm playback
-            LOGV("device switch during pcm play old dev = %d,new dev = %d",DEV_ID(cur_rx),DEV_ID(new_rx_device));
-             temp = getNodeByStreamType(PCM_PLAY);
-             if(temp == NULL)
-                 return 0;
-             if(temp->dev_id != INVALID_DEVICE) {
-                 if(msm_en_device(DEV_ID(temp->dev_id),0)) {
-                     LOGV("msm_en_device[%d],0 failed errno = %d",DEV_ID(temp->dev_id),errno);
-                 }
-                 if(msm_route_stream(PCM_PLAY,temp->dec_id,DEV_ID(temp->dev_id),0)) {
-                     LOGV("msm_route_stream(PCM_PLAY,%d,%d,0) failed",temp->dec_id,DEV_ID(temp->dev_id));
-                 }
-             }
-             if(new_rx_device != INVALID_DEVICE ) {
-                 if(msm_en_device(DEV_ID(new_rx_device),1)) {
-                     LOGV("msm_en_device[%d],1 failed errno = %d",DEV_ID(new_rx_device),errno);
-                 }
-                 if(msm_route_stream(PCM_PLAY,temp->dec_id,DEV_ID(new_rx_device),1)) {
-                     LOGV("msm_route_stream(PCM_PLAY,%d,%d,1) failed",temp->dec_id,DEV_ID(new_rx_device));
-                 }
-             }
-             modifyActiveDeviceOfStream(PCM_PLAY,new_rx_device,INVALID_DEVICE);
-             cur_rx = new_rx_device ;
-             cur_tx = new_tx_device ;
-        }
-        else if(isStreamOnAndActive(PCM_REC)) {
-            //device switch during pcm recording
-            LOGV("device switch during pcm recording");
-             temp = getNodeByStreamType(PCM_REC);
-                 if(temp == NULL)
-                     return 0;
-             if(temp->dev_id != INVALID_DEVICE) {
-                 if(msm_en_device(DEV_ID(temp->dev_id),0)) {
-                     LOGV("msm_en_device[%d],0 failed errno = %d",DEV_ID(temp->dev_id),errno);
-                 }
-                 if(msm_route_stream(PCM_REC,temp->dec_id,DEV_ID(temp->dev_id),0)) {
-                     LOGV("msm_route_stream(PCM_PLAY,%d,%d,0) failed",temp->dec_id,DEV_ID(temp->dev_id));
-                 }
-             }
-             if(new_tx_device != INVALID_DEVICE ) {
-                 if(msm_en_device(DEV_ID(new_tx_device),1)) {
-                     LOGV("msm_en_device[%d],1 failed errno = %d",DEV_ID(new_tx_device),errno);
-                 }
-                 if(msm_route_stream(PCM_REC,temp->dec_id,DEV_ID(new_tx_device),1)) {
-                     LOGV("msm_route_stream(PCM_REC,%d,%d,1) failed",temp->dec_id,DEV_ID(new_rx_device));
-                 }
-             }
-             modifyActiveDeviceOfStream(PCM_REC,new_tx_device,INVALID_DEVICE);
-             cur_tx = new_tx_device ;
-             cur_rx = new_rx_device ;
-        }
-        else if(new_rx_device != INVALID_DEVICE || new_tx_device != INVALID_DEVICE) {
-            LOGE("simple device switch ");
-             if(cur_rx != INVALID_DEVICE && msm_en_device(DEV_ID(cur_rx),0)) {
-                LOGE("msm_en_device[%d],0 failed errno = %d",DEV_ID(cur_rx),errno);
-                return 0;
-            }
-             if(cur_tx != INVALID_DEVICE && msm_en_device(DEV_ID(cur_tx),0)) {
-                LOGE("msm_en_device[%d],0 failed errno = %d",DEV_ID(cur_tx),errno);
-                return 0;
-            }
-            cur_rx = new_rx_device;
-            cur_tx = new_tx_device;
-        }
-        else {
-                LOGE("Unknown route combination (%d, %d, %d)\n", device, ear_mute, mic_mute);
-                return -EINVAL;
-
+    else {
+        LOGE("else with updateDeviceInfo");
+        updateDeviceInfo(new_rx_device,new_tx_device);
     }
     return NO_ERROR;
 }
@@ -1406,8 +1221,8 @@ status_t AudioHardware::AudioSessionOutMSM7xxx::set(
     mDevices = devices;
 
     if(sessionId >= 0) {
-        LOGE("AudioSessionOutMSM7xxx::set() Adding TUNNEL_DECODE Node to Table");
-        addToTable(sessionId,cur_rx,INVALID_DEVICE,TUNNEL_DECODE,true);
+        LOGE("AudioSessionOutMSM7xxx::set() Adding LPA_DECODE Node to Table");
+        addToTable(sessionId,cur_rx,INVALID_DEVICE,LPA_DECODE,true);
 
         LOGV("msm_en_device(cur_rx = %d, dev_id = %d)",cur_rx,DEV_ID(cur_rx));
         if(msm_en_device(DEV_ID(cur_rx), 1)) {
@@ -1434,19 +1249,19 @@ status_t AudioHardware::AudioSessionOutMSM7xxx::standby()
     LOGV("AudioSessionOutMSM7xxx::standby()");
     status_t status = NO_ERROR;
 
-    temp = getNodeByStreamType(TUNNEL_DECODE);
+    temp = getNodeByStreamType(LPA_DECODE);
 
     if(temp == NULL)
         return NO_ERROR;
 
-    LOGV("Deroute tunnel playback stream");
+    LOGV("Deroute lpa playback stream");
     if(msm_route_stream(PCM_PLAY, temp->dec_id,DEV_ID(temp->dev_id), 0)) {
         LOGE("could not set stream routing\n");
-        deleteFromTable(PCM_PLAY);
+        deleteFromTable(LPA_DECODE);
         return -1;
     }
-    deleteFromTable(TUNNEL_DECODE);
-    if(!getNodeByStreamType(VOICE_CALL)) {
+    deleteFromTable(LPA_DECODE);
+    if(!getNodeByStreamType(VOICE_CALL) && !getNodeByStreamType(PCM_PLAY)) {
         if(msm_en_device(DEV_ID(cur_rx), 0)) {
             LOGE("Disabling device failed for cur_rx %d", cur_rx);
             return 0;
@@ -1686,7 +1501,7 @@ status_t AudioHardware::AudioStreamOutMSM72xx::standby()
         return -1;
     }
     deleteFromTable(PCM_PLAY);
-    if(!getNodeByStreamType(VOICE_CALL)) {
+    if(!getNodeByStreamType(VOICE_CALL) && !getNodeByStreamType(LPA_DECODE)) {
         if(msm_en_device(DEV_ID(cur_rx), 0)) {
             LOGE("Disabling device failed for cur_rx %d", cur_rx);
             return 0;
@@ -2368,7 +2183,7 @@ status_t AudioHardware::AudioStreamInMSM72xx::standby()
     }
     LOGV("Disable device");
     deleteFromTable(PCM_REC);
-    if(!getNodeByStreamType(VOICE_CALL)) {
+    if(!getNodeByStreamType(VOICE_CALL) && !getNodeByStreamType(LPA_DECODE)) {
         if(msm_en_device(DEV_ID(cur_tx), 0)) {
             LOGE("Disabling device failed for cur_tx %d", cur_tx);
             return 0;
