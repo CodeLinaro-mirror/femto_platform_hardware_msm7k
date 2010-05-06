@@ -29,7 +29,27 @@
 #include <sys/stat.h>
 #include <dlfcn.h>
 #include <fcntl.h>
+#if defined(QC_PROP)
 #include "control.h"
+#else
+        #define msm_mixer_count() (-EPERM)
+        #define msm_mixer_open(name, card) (-EPERM)
+        #define msm_mixer_close() (-EPERM)
+        #define msm_get_device(name) (-EPERM)
+        #define msm_en_device(dev_id, set) (-EPERM)
+        #define msm_route_stream(dir, dec_id, dev_id, set) (-EPERM)
+        #define msm_route_voice(tx, rx, set) (-EPERM)
+        #define msm_set_volume(dec_id, vol) (-EPERM)
+        #define msm_get_device_class(device_id) (-EPERM)
+        #define msm_get_device_capability(device_id) (-EPERM)
+        #define msm_get_device_list() (-EPERM)
+        #define msm_get_device_count() (-EPERM)
+        #define msm_start_voice() (-EPERM)
+        #define msm_end_voice() (-EPERM)
+        #define msm_set_voice_tx_mute(mute) (-EPERM)
+        #define msm_set_voice_rx_vol(volume) (-EPERM)
+        #define msm_set_device_volume(dev_id,volume) (-EPERM)
+#endif
 // hardware specific functions
 
 #include "AudioHardware.h"
