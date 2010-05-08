@@ -1465,10 +1465,7 @@ status_t AudioHardware::AudioStreamOutMSM72xx::standby()
     Routing_table* temp = NULL;
     LOGV("Out::standby()");
     status_t status = NO_ERROR;
-    if (!mStandby && mFd >= 0) {
-        ::close(mFd);
-        mFd = -1;
-    }
+
     temp = getNodeByStreamType(PCM_PLAY);
 
     if(temp == NULL)
@@ -1486,6 +1483,11 @@ status_t AudioHardware::AudioStreamOutMSM72xx::standby()
             LOGE("Disabling device failed for cur_rx %d", cur_rx);
             return 0;
         }
+    }
+
+    if (!mStandby && mFd >= 0) {
+        ::close(mFd);
+        mFd = -1;
     }
 
     mStandby = true;
