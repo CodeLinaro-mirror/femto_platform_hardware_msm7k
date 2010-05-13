@@ -524,7 +524,9 @@ void AudioPolicyManager::setPhoneState(int state)
         newDevice = getDeviceForStrategy(STRATEGY_SONIFICATION);
     } else if (mPhoneState == AudioSystem::MODE_IN_CALL) {
         newDevice = getDeviceForStrategy(STRATEGY_PHONE);
-    } else if (hwOutputDesc->isUsedByStrategy(STRATEGY_MEDIA)) {
+    } else if (hwOutputDesc->isUsedByStrategy(STRATEGY_MEDIA) ||
+               (mLPADecodeOutput != -1 &&
+               mOutputs.valueFor(mLPADecodeOutput)->isUsedByStrategy(STRATEGY_MEDIA))) {
         newDevice = getDeviceForStrategy(STRATEGY_MEDIA);
     } else if (hwOutputDesc->isUsedByStrategy(STRATEGY_DTMF)) {
         newDevice = getDeviceForStrategy(STRATEGY_DTMF);
@@ -920,6 +922,10 @@ status_t AudioPolicyManager::startOutput(audio_io_handle_t output, AudioSystem::
         setOutputDevice(mHardwareOutput, newDevice);
     }
 
+    if((mLPADecodeOutput == output &&
+       mOutputs.valueFor(output)->isUsedByStrategy(strategy))) {
+        setOutputDevice(mHardwareOutput, device, 1);
+    }
     // incremenent usage count for this stream on the requested output:
     // NOTE that the usage count is the same for duplicated output and hardware output which is
     // necassary for a correct control of hardware output routing by startOutput() and stopOutput()
