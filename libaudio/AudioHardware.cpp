@@ -1700,7 +1700,7 @@ status_t AudioHardware::AudioStreamInMSM72xx::set(
       }
 
       gcfg.dtx_enable = 0;
-      gcfg.data_req_ms = 200;
+      gcfg.data_req_ms = 20;
 
       /* Set Via  config param */
       if (ioctl(mFd, AUDIO_SET_VOICEMEMO_CONFIG, &gcfg))
@@ -1869,40 +1869,6 @@ ssize_t AudioHardware::AudioStreamInMSM72xx::read( void* buffer, ssize_t bytes)
         }
         mState = AUDIO_INPUT_STARTED;
     }
-
-    if (mFormat == AudioSystem::AMR_NB)
-    {
-      if (bytes < 320) // This is the minimum buffer size that needs to be passed to kernel driver.
-      {
-        LOGE("Error, the buffer size passed is not compatible %d", bytes);
-        return -1;
-      }
-    }
-    else if (mFormat == AudioSystem::EVRC)
-    {
-      if (bytes < 230)
-      {
-        LOGE("Error, the buffer size passed is not compatible %d", bytes);
-        return -1;
-      }
-    }
-    else if (mFormat == AudioSystem::QCELP)
-    {
-      if (bytes < 350)
-      {
-        LOGE("Error, the buffer size passed is not compatible %d", bytes);
-        return -1;
-      }
-    }
-    else if (mFormat == AudioSystem::AAC)
-    {
-      if (bytes < 2048)
-      {
-        LOGE("Error, the buffer size passed is not compatible %d", bytes);
-        return -1;
-      }
-    }
-
     // Resetting the bytes value, to return the appropriate read value
     bytes = 0;
     if (mFormat == AudioSystem::AAC)
@@ -1942,22 +1908,6 @@ ssize_t AudioHardware::AudioStreamInMSM72xx::read( void* buffer, ssize_t bytes)
                break;
             }
 
-            // Ensure that the minimum buffer that can be sent is checked for 320 bytes
-            if ((mFormat == AudioSystem::AMR_NB) && (count < 320))
-            {
-               LOGI("The buffer passed to driver for read %d, is less than the min 320 bytes, breaking loop", count);
-               break;
-            }
-            else if ((mFormat == AudioSystem::EVRC) && (count < 230))
-            {
-               LOGI("The buffer passed to driver for read %d, is less than the min 230 bytes, breaking loop", count);
-               break;
-            }
-            else if ((mFormat == AudioSystem::QCELP) && (count < 350))
-            {
-                LOGI("The buffer passed to driver for read %d, is less than the min 350 bytes, breaking loop", count);
-                break;
-             }
         }
         else if(bytesRead == 0)
         {
