@@ -306,11 +306,13 @@ static status_t updateDeviceInfo(int rx_device,int tx_device) {
         switch(temp_ptr->stream_type) {
             case PCM_PLAY:
             case LPA_DECODE:
-            LOGE("case PCM_PLAY");
+            LOGV("The node type is %d and decoder id is set to %d", temp_ptr->stream_type, temp_ptr->dec_id);
                 if(rx_device == INVALID_DEVICE)
                     return -1;
-                LOGE("rx_device = %d,temp_ptr->dev_id = %d",rx_device,temp_ptr->dev_id);
-                enableDevice(temp_ptr->dev_id,0);
+                LOGV("rx_device = %d,temp_ptr->dev_id = %d",rx_device,temp_ptr->dev_id);
+                if(rx_device != temp_ptr->dev_id) {
+                    enableDevice(temp_ptr->dev_id,0);
+                }
                 if(msm_route_stream(PCM_PLAY,temp_ptr->dec_id,DEV_ID(temp_ptr->dev_id),0)) {
                      LOGV("msm_route_stream(PCM_PLAY,%d,%d,0) failed",temp_ptr->dec_id,DEV_ID(temp_ptr->dev_id));
                 }
@@ -1221,7 +1223,7 @@ status_t AudioHardware::AudioSessionOutMSM7xxx::set(
     mDevices = devices;
 
     if(sessionId >= 0) {
-        LOGE("AudioSessionOutMSM7xxx::set() Adding LPA_DECODE Node to Table");
+        LOGV("AudioSessionOutMSM7xxx::set() Adding LPA_DECODE Node to Table");
         addToTable(sessionId,cur_rx,INVALID_DEVICE,LPA_DECODE,true);
 
         LOGV("msm_en_device(cur_rx = %d, dev_id = %d)",cur_rx,DEV_ID(cur_rx));
@@ -1326,8 +1328,8 @@ status_t AudioHardware::AudioSessionOutMSM7xxx::setVolume(float left, float righ
     }
 
     int vol = lrint(v * 100.0);
-    LOGD("AudioSessionOutMSM7xxx::setVolume(%f)\n", v);
-    LOGI("Setting session volume to %d (available range is 0 to 100)\n", vol);
+    LOGV("AudioSessionOutMSM7xxx::setVolume(%f)\n", v);
+    LOGV("Setting session volume to %d (available range is 0 to 100)\n", vol);
 
     if(msm_set_volume(mSessionId, vol)) {
         LOGE("msm_set_volume(%d %d) failed errno = %d",mSessionId, vol,errno);

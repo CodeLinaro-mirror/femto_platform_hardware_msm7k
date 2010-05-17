@@ -815,9 +815,7 @@ audio_io_handle_t AudioPolicyManager::getSession(AudioSystem::stream_type stream
     uint32_t latency = 0;
     routing_strategy strategy = getStrategy((AudioSystem::stream_type)stream);
     uint32_t device = getDeviceForStrategy(strategy);
-    LOGV("getSession() stream %d, format %d, sessionId %x, flags %x", stream, format, sessionId, flags);
-
-    LOGV("getSession() opening direct output device %x", device);
+    LOGV("getSession() stream %d, format %d, sessionId %x, flags %x device %d", stream, format, sessionId, flags, device);
     AudioOutputDescriptor *outputDesc = new AudioOutputDescriptor();
     outputDesc->mDevice = device;
     outputDesc->mSamplingRate = 0;
@@ -1497,8 +1495,8 @@ uint32_t AudioPolicyManager::getDeviceForStrategy(routing_strategy strategy)
         if (mPhoneState == AudioSystem::MODE_IN_CALL &&
             !AudioSystem::isA2dpDevice((AudioSystem::audio_devices)device) &&
             device != getDeviceForStrategy(STRATEGY_PHONE)) {
-            device = 0;
-            LOGV("getDeviceForStrategy() incompatible media and phone devices");
+            device = getDeviceForStrategy(STRATEGY_PHONE);
+            LOGV("getDeviceForStrategy() Incall, so returning phone device for media strategy");
         }
         } break;
 
