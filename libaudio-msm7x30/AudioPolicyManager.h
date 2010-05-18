@@ -204,6 +204,8 @@ private:
         String8 mScoDeviceAddress;                                          // SCO device MAC address
         nsecs_t mMusicStopTime;                                             // time when last music stream was stopped
         bool    mLimitRingtoneVolume;                                       // limit ringtone volume to music volume if headset connected
+        bool    mLPAMuted;
+        AudioSystem::stream_type  mLPAStreamType;
 };
 
 };
