@@ -827,6 +827,7 @@ audio_io_handle_t AudioPolicyManager::getSession(AudioSystem::stream_type stream
     output = mpClientInterface->openSession(&outputDesc->mDevice,
                                     &outputDesc->mFormat,
                                     outputDesc->mFlags,
+                                    stream,
                                     sessionId);
 
     // only accept an output with the requeted parameters
@@ -840,7 +841,7 @@ audio_io_handle_t AudioPolicyManager::getSession(AudioSystem::stream_type stream
     outputDesc->changeRefCount(stream, 1);
     mOutputs.add(output, outputDesc);
     mLPADecodeOutput = output;
-
+    mLPAStreamType   = stream;
     return output;
 }
 
@@ -1272,6 +1273,8 @@ AudioPolicyManager::AudioPolicyManager(AudioPolicyClientInterface *clientInterfa
 
     mpClientInterface = clientInterface;
     mLPADecodeOutput = -1;
+    mLPAMuted = false;
+    mLPAStreamType = AudioSystem::DEFAULT;
 
     for (int i = 0; i < AudioSystem::NUM_FORCE_USE; i++) {
         mForceUse[i] = AudioSystem::FORCE_NONE;
@@ -1549,6 +1552,12 @@ void AudioPolicyManager::setOutputDevice(audio_io_handle_t output, uint32_t devi
     if (device == (AudioSystem::DEVICE_OUT_SPEAKER | AudioSystem::DEVICE_OUT_WIRED_HEADSET) ||
         device == (AudioSystem::DEVICE_OUT_SPEAKER | AudioSystem::DEVICE_OUT_WIRED_HEADPHONE)) {
         setStrategyMute(STRATEGY_MEDIA, true, output);
+        // Mute LPA output also if it belongs to STRATEGY_MEDIA
+        if((mLPADecodeOutput != -1 &&
+            mOutputs.valueFor(mLPADecodeOutput)->isUsedByStrategy(STRATEGY_MEDIA))) {
+            LOGV("setOutputDevice: Muting mLPADecodeOutput");
+            setStrategyMute(STRATEGY_MEDIA, true, mLPADecodeOutput);
+        }
         // wait for the PCM output buffers to empty before proceeding with the rest of the command
         usleep(mOutputs.valueFor(output)->mLatency*2*1000);
     }
@@ -1564,6 +1573,10 @@ void AudioPolicyManager::setOutputDevice(audio_io_handle_t output, uint32_t devi
     mpClientInterface->setParameters(mHardwareOutput, param.toString(), delayMs);
     // update stream volumes according to new device
     applyStreamVolumes(output, device, delayMs);
+    if((mLPADecodeOutput != -1 &&
+        mOutputs.valueFor(mLPADecodeOutput)->isUsedByStrategy(STRATEGY_MEDIA))) {
+        applyStreamVolumes(mLPADecodeOutput, device, delayMs);
+    }
 
     // if disconnecting SCO device, restore A2DP output
     if (AudioSystem::isBluetoothScoDevice((AudioSystem::audio_devices)oldDevice)) {
@@ -1576,6 +1589,12 @@ void AudioPolicyManager::setOutputDevice(audio_io_handle_t output, uint32_t devi
     if (oldDevice == (AudioSystem::DEVICE_OUT_SPEAKER | AudioSystem::DEVICE_OUT_WIRED_HEADSET) ||
         oldDevice == (AudioSystem::DEVICE_OUT_SPEAKER | AudioSystem::DEVICE_OUT_WIRED_HEADPHONE)) {
         setStrategyMute(STRATEGY_MEDIA, false, output, delayMs);
+        // Unmute LPA output also if it belongs to STRATEGY_MEDIA
+        if((mLPADecodeOutput != -1 &&
+            mOutputs.valueFor(mLPADecodeOutput)->isUsedByStrategy(STRATEGY_MEDIA))) {
+            LOGV("setOutputDevice: Unmuting mLPADecodeOutput");
+            setStrategyMute(STRATEGY_MEDIA, false, mLPADecodeOutput, delayMs);
+        }
     }
 }
 
@@ -1667,7 +1686,8 @@ status_t AudioPolicyManager::checkAndSetVolume(int stream, int index, audio_io_h
 {
 
     // do not change actual stream volume if the stream is muted
-    if (mStreams[stream].mMuteCount != 0) {
+    if ((mStreams[stream].mMuteCount != 0 && output != mLPADecodeOutput) ||
+        (output == mLPADecodeOutput && stream == mLPAStreamType && mLPAMuted == true)) {
         LOGV("checkAndSetVolume() stream %d muted count %d", stream, mStreams[stream].mMuteCount);
         return NO_ERROR;
     }
@@ -1734,20 +1754,35 @@ void AudioPolicyManager::setStreamMute(int stream, bool on, audio_io_handle_t ou
     LOGV("setStreamMute() stream %d, mute %d, output %d, mMuteCount %d", stream, on, output, streamDesc.mMuteCount);
 
     if (on) {
-        if (streamDesc.mMuteCount == 0) {
+        if ((streamDesc.mMuteCount == 0 && output != mLPADecodeOutput) ||
+            (output == mLPADecodeOutput && stream == mLPAStreamType && false == mLPAMuted)) {
             if (streamDesc.mCanBeMuted) {
                 checkAndSetVolume(stream, 0, output, device, delayMs);
             }
         }
         // increment mMuteCount after calling checkAndSetVolume() so that volume change is not ignored
-        streamDesc.mMuteCount++;
+        if(output == mLPADecodeOutput) {
+            if(stream == mLPAStreamType && false == mLPAMuted) {
+                mLPAMuted = true;
+            }
+        } else {
+            streamDesc.mMuteCount++;
+        }
     } else {
-        if (streamDesc.mMuteCount == 0) {
+        if ((streamDesc.mMuteCount == 0 && output != mLPADecodeOutput) ||
+            (output == mLPADecodeOutput && stream == mLPAStreamType && false == mLPAMuted)) {
             LOGW("setStreamMute() unmuting non muted stream!");
             return;
         }
-        if (--streamDesc.mMuteCount == 0) {
-            checkAndSetVolume(stream, streamDesc.mIndexCur, output, device, delayMs);
+        if(output == mLPADecodeOutput) {
+            if(stream == mLPAStreamType && true == mLPAMuted) {
+                mLPAMuted = false;
+                checkAndSetVolume(stream, streamDesc.mIndexCur, output, device, delayMs);
+            }
+        } else {
+            if(--streamDesc.mMuteCount == 0){
+                checkAndSetVolume(stream, streamDesc.mIndexCur, output, device, delayMs);
+            }
         }
     }
 }
