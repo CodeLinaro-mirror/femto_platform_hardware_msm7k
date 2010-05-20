@@ -95,6 +95,7 @@ static uint32_t SND_DEVICE_TTY_VCO=13;
 static uint32_t SND_DEVICE_TTY_FULL=14;
 static uint32_t SND_DEVICE_CARKIT=-1;
 static uint32_t SND_DEVICE_NO_MIC_HEADSET=-1;
+static uint32_t SND_DEVICE_HDMI=15;
 
 static uint32_t DEVICE_HANDSET_RX = 0; // handset_rx
 static uint32_t DEVICE_HANDSET_TX = 1;//handset_tx
@@ -113,6 +114,8 @@ static uint32_t DEVICE_BT_SCO_RX = 17; //bt_sco_rx
 static uint32_t DEVICE_BT_SCO_TX = 18; //bt_sco_tx
 static uint32_t DEVICE_SPEAKER_HEADSET_RX = 13; //headset_stereo_speaker_stereo_rx
 static uint32_t DEVICE_FMRADIO_STEREO_TX = 14;
+static uint32_t DEVICE_HDMI_STERO_RX = 15; //hdmi_stereo_rx
+
 
 int dev_cnt = 0;
 const char ** name = NULL;
@@ -478,6 +481,8 @@ AudioHardware::AudioHardware() :
                 index = DEVICE_SPEAKER_HEADSET_RX;
             else if(strcmp((char*)name[i],"fmradio_stereo_tx") == 0)
                 index = DEVICE_FMRADIO_STEREO_TX;
+            else if(strcmp((char*)name[i],"hdmi_stereo_rx") == 0)
+                index = DEVICE_HDMI_STERO_RX;
             else
                 continue;
             LOGV("index = %d",index);
@@ -863,6 +868,7 @@ status_t AudioHardware::setMasterVolume(float v)
     set_volume_rpc(SND_DEVICE_SPEAKER, SND_METHOD_VOICE, vol);
     set_volume_rpc(SND_DEVICE_BT,      SND_METHOD_VOICE, vol);
     set_volume_rpc(SND_DEVICE_HEADSET, SND_METHOD_VOICE, vol);
+    //TBD - does HDMI require this handling
 
     // We return an error code here to let the audioflinger do in-software
     // volume on top of the maximum volume that we set through the SND API.
@@ -941,6 +947,11 @@ static status_t do_route_audio_rpc(uint32_t device,
         new_rx_device = DEVICE_SPEAKER_HEADSET_RX;
         new_tx_device = DEVICE_HEADSET_TX;
         LOGV("In DEVICE_SPEAKER_HEADSET_RX and DEVICE_HEADSET_TX");
+    }
+    else if (device == SND_DEVICE_HDMI) {
+        new_rx_device = DEVICE_HDMI_STERO_RX;
+        new_tx_device = cur_tx;
+        LOGV("In DEVICE_HDMI_STERO_RX and cur_tx");
     }
 
     if(new_rx_device != INVALID_DEVICE)
@@ -1106,6 +1117,9 @@ status_t AudioHardware::doRouting(AudioStreamInMSM72xx *input,uint32_t outputDev
         } else if (outputDevices & AudioSystem::DEVICE_OUT_BLUETOOTH_SCO_CARKIT) {
             LOGI("Routing audio to Bluetooth PCM\n");
             sndDevice = SND_DEVICE_CARKIT;
+        } else if (outputDevices & AudioSystem::DEVICE_OUT_HDMI) {
+            LOGI("Routing audio to HDMI\n");
+            sndDevice = SND_DEVICE_HDMI;
         } else if ((outputDevices & AudioSystem::DEVICE_OUT_WIRED_HEADSET) &&
                    (outputDevices & AudioSystem::DEVICE_OUT_SPEAKER)) {
             LOGI("Routing audio to Wired Headset and Speaker\n");

@@ -227,6 +227,17 @@ status_t AudioPolicyManager::setDeviceConnectionState(AudioSystem::audio_devices
                     if(newDevice == 0){
                      newDevice = getDeviceForStrategy(STRATEGY_MEDIA);
                     }
+                } else if (device == AudioSystem::DEVICE_OUT_HDMI) {
+                    // connecting a HDMI device
+                    // HDMI device is currently only availabe for Strategy MEDIA
+                    // TBD - Sonification & DTMF
+                    if ((getDeviceForStrategy(STRATEGY_MEDIA) == device) &&
+                         mOutputs.valueFor(mHardwareOutput)->isUsedByStrategy(STRATEGY_MEDIA) ||
+                        (mLPADecodeOutput != -1 &&
+                        mOutputs.valueFor(mLPADecodeOutput)->isUsedByStrategy(STRATEGY_MEDIA))){
+                        newDevice = device;
+                        LOGV("setDeviceConnectionState() hdmi device selected for STRATEGY_MEDIA");
+                    }
                 }
 
 
@@ -387,6 +398,14 @@ status_t AudioPolicyManager::setDeviceConnectionState(AudioSystem::audio_devices
                     mOutputs.valueFor(mHardwareOutput)->changeRefCount(AudioSystem::FM, -1);
                     if(newDevice == 0){
                         newDevice = getDeviceForStrategy(STRATEGY_MEDIA);
+                    }
+                } else if (device == AudioSystem::DEVICE_OUT_HDMI) {
+                    if (wasUsedForMedia &&
+                        mOutputs.valueFor(mHardwareOutput)->isUsedByStrategy(STRATEGY_MEDIA) ||
+                        (mLPADecodeOutput != -1 &&
+                         mOutputs.valueFor(mLPADecodeOutput)->isUsedByStrategy(STRATEGY_MEDIA))){
+                        newDevice = getDeviceForStrategy(STRATEGY_MEDIA);
+                        LOGV("setDeviceConnectionState() hdmi device unavailable, newdevice 0x%x", newDevice);
                     }
                 }
             }
@@ -1502,17 +1521,20 @@ uint32_t AudioPolicyManager::getDeviceForStrategy(routing_strategy strategy)
                         if (device2 == 0) {
                             device2 = mAvailableOutputDevices & AudioSystem::DEVICE_OUT_BLUETOOTH_A2DP_SPEAKER;
                             if (device2 == 0) {
-                                device2 = mAvailableOutputDevices & AudioSystem::DEVICE_OUT_WIRED_HEADPHONE;
+                                device2 = mAvailableOutputDevices & AudioSystem::DEVICE_OUT_HDMI;
                                 if (device2 == 0) {
-                                    device2 = mAvailableOutputDevices & AudioSystem::DEVICE_OUT_WIRED_HEADSET;
+                                    device2 = mAvailableOutputDevices & AudioSystem::DEVICE_OUT_WIRED_HEADPHONE;
                                     if (device2 == 0) {
-                                        device = mAvailableOutputDevices & AudioSystem::DEVICE_OUT_SPEAKER;
-                                         if (device == 0) {
-                                             device = mAvailableOutputDevices & AudioSystem::DEVICE_OUT_EARPIECE;
-                                             if (device == 0) {
-                                                 LOGE("getDeviceForStrategy() Earpiece device not found");
-                                             }
-                                         }
+                                        device2 = mAvailableOutputDevices & AudioSystem::DEVICE_OUT_WIRED_HEADSET;
+                                        if (device2 == 0) {
+                                            device = mAvailableOutputDevices & AudioSystem::DEVICE_OUT_SPEAKER;
+                                            if (device == 0) {
+                                                device = mAvailableOutputDevices & AudioSystem::DEVICE_OUT_EARPIECE;
+                                                if (device == 0) {
+                                                    LOGE("getDeviceForStrategy() Earpiece device not found");
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
