@@ -524,7 +524,9 @@ void AudioPolicyManager::setPhoneState(int state)
         newDevice = getDeviceForStrategy(STRATEGY_SONIFICATION);
     } else if (mPhoneState == AudioSystem::MODE_IN_CALL) {
         newDevice = getDeviceForStrategy(STRATEGY_PHONE);
-    } else if (hwOutputDesc->isUsedByStrategy(STRATEGY_MEDIA)) {
+    } else if (hwOutputDesc->isUsedByStrategy(STRATEGY_MEDIA) ||
+               (mLPADecodeOutput != -1 &&
+               mOutputs.valueFor(mLPADecodeOutput)->isUsedByStrategy(STRATEGY_MEDIA))) {
         newDevice = getDeviceForStrategy(STRATEGY_MEDIA);
     } else if (hwOutputDesc->isUsedByStrategy(STRATEGY_DTMF)) {
         newDevice = getDeviceForStrategy(STRATEGY_DTMF);
@@ -813,9 +815,7 @@ audio_io_handle_t AudioPolicyManager::getSession(AudioSystem::stream_type stream
     uint32_t latency = 0;
     routing_strategy strategy = getStrategy((AudioSystem::stream_type)stream);
     uint32_t device = getDeviceForStrategy(strategy);
-    LOGV("getSession() stream %d, format %d, sessionId %x, flags %x", stream, format, sessionId, flags);
-
-    LOGV("getSession() opening direct output device %x", device);
+    LOGV("getSession() stream %d, format %d, sessionId %x, flags %x device %d", stream, format, sessionId, flags, device);
     AudioOutputDescriptor *outputDesc = new AudioOutputDescriptor();
     outputDesc->mDevice = device;
     outputDesc->mSamplingRate = 0;
@@ -827,6 +827,7 @@ audio_io_handle_t AudioPolicyManager::getSession(AudioSystem::stream_type stream
     output = mpClientInterface->openSession(&outputDesc->mDevice,
                                     &outputDesc->mFormat,
                                     outputDesc->mFlags,
+                                    stream,
                                     sessionId);
 
     // only accept an output with the requeted parameters
@@ -840,7 +841,7 @@ audio_io_handle_t AudioPolicyManager::getSession(AudioSystem::stream_type stream
     outputDesc->changeRefCount(stream, 1);
     mOutputs.add(output, outputDesc);
     mLPADecodeOutput = output;
-
+    mLPAStreamType   = stream;
     return output;
 }
 
@@ -920,6 +921,10 @@ status_t AudioPolicyManager::startOutput(audio_io_handle_t output, AudioSystem::
         setOutputDevice(mHardwareOutput, newDevice);
     }
 
+    if((mLPADecodeOutput == output &&
+       mOutputs.valueFor(output)->isUsedByStrategy(strategy))) {
+        setOutputDevice(mHardwareOutput, device, 1);
+    }
     // incremenent usage count for this stream on the requested output:
     // NOTE that the usage count is the same for duplicated output and hardware output which is
     // necassary for a correct control of hardware output routing by startOutput() and stopOutput()
@@ -1268,6 +1273,8 @@ AudioPolicyManager::AudioPolicyManager(AudioPolicyClientInterface *clientInterfa
 
     mpClientInterface = clientInterface;
     mLPADecodeOutput = -1;
+    mLPAMuted = false;
+    mLPAStreamType = AudioSystem::DEFAULT;
 
     for (int i = 0; i < AudioSystem::NUM_FORCE_USE; i++) {
         mForceUse[i] = AudioSystem::FORCE_NONE;
@@ -1491,8 +1498,8 @@ uint32_t AudioPolicyManager::getDeviceForStrategy(routing_strategy strategy)
         if (mPhoneState == AudioSystem::MODE_IN_CALL &&
             !AudioSystem::isA2dpDevice((AudioSystem::audio_devices)device) &&
             device != getDeviceForStrategy(STRATEGY_PHONE)) {
-            device = 0;
-            LOGV("getDeviceForStrategy() incompatible media and phone devices");
+            device = getDeviceForStrategy(STRATEGY_PHONE);
+            LOGV("getDeviceForStrategy() Incall, so returning phone device for media strategy");
         }
         } break;
 
@@ -1545,6 +1552,12 @@ void AudioPolicyManager::setOutputDevice(audio_io_handle_t output, uint32_t devi
     if (device == (AudioSystem::DEVICE_OUT_SPEAKER | AudioSystem::DEVICE_OUT_WIRED_HEADSET) ||
         device == (AudioSystem::DEVICE_OUT_SPEAKER | AudioSystem::DEVICE_OUT_WIRED_HEADPHONE)) {
         setStrategyMute(STRATEGY_MEDIA, true, output);
+        // Mute LPA output also if it belongs to STRATEGY_MEDIA
+        if((mLPADecodeOutput != -1 &&
+            mOutputs.valueFor(mLPADecodeOutput)->isUsedByStrategy(STRATEGY_MEDIA))) {
+            LOGV("setOutputDevice: Muting mLPADecodeOutput");
+            setStrategyMute(STRATEGY_MEDIA, true, mLPADecodeOutput);
+        }
         // wait for the PCM output buffers to empty before proceeding with the rest of the command
         usleep(mOutputs.valueFor(output)->mLatency*2*1000);
     }
@@ -1560,6 +1573,10 @@ void AudioPolicyManager::setOutputDevice(audio_io_handle_t output, uint32_t devi
     mpClientInterface->setParameters(mHardwareOutput, param.toString(), delayMs);
     // update stream volumes according to new device
     applyStreamVolumes(output, device, delayMs);
+    if((mLPADecodeOutput != -1 &&
+        mOutputs.valueFor(mLPADecodeOutput)->isUsedByStrategy(STRATEGY_MEDIA))) {
+        applyStreamVolumes(mLPADecodeOutput, device, delayMs);
+    }
 
     // if disconnecting SCO device, restore A2DP output
     if (AudioSystem::isBluetoothScoDevice((AudioSystem::audio_devices)oldDevice)) {
@@ -1572,6 +1589,12 @@ void AudioPolicyManager::setOutputDevice(audio_io_handle_t output, uint32_t devi
     if (oldDevice == (AudioSystem::DEVICE_OUT_SPEAKER | AudioSystem::DEVICE_OUT_WIRED_HEADSET) ||
         oldDevice == (AudioSystem::DEVICE_OUT_SPEAKER | AudioSystem::DEVICE_OUT_WIRED_HEADPHONE)) {
         setStrategyMute(STRATEGY_MEDIA, false, output, delayMs);
+        // Unmute LPA output also if it belongs to STRATEGY_MEDIA
+        if((mLPADecodeOutput != -1 &&
+            mOutputs.valueFor(mLPADecodeOutput)->isUsedByStrategy(STRATEGY_MEDIA))) {
+            LOGV("setOutputDevice: Unmuting mLPADecodeOutput");
+            setStrategyMute(STRATEGY_MEDIA, false, mLPADecodeOutput, delayMs);
+        }
     }
 }
 
@@ -1663,7 +1686,8 @@ status_t AudioPolicyManager::checkAndSetVolume(int stream, int index, audio_io_h
 {
 
     // do not change actual stream volume if the stream is muted
-    if (mStreams[stream].mMuteCount != 0) {
+    if ((mStreams[stream].mMuteCount != 0 && output != mLPADecodeOutput) ||
+        (output == mLPADecodeOutput && stream == mLPAStreamType && mLPAMuted == true)) {
         LOGV("checkAndSetVolume() stream %d muted count %d", stream, mStreams[stream].mMuteCount);
         return NO_ERROR;
     }
@@ -1730,20 +1754,35 @@ void AudioPolicyManager::setStreamMute(int stream, bool on, audio_io_handle_t ou
     LOGV("setStreamMute() stream %d, mute %d, output %d, mMuteCount %d", stream, on, output, streamDesc.mMuteCount);
 
     if (on) {
-        if (streamDesc.mMuteCount == 0) {
+        if ((streamDesc.mMuteCount == 0 && output != mLPADecodeOutput) ||
+            (output == mLPADecodeOutput && stream == mLPAStreamType && false == mLPAMuted)) {
             if (streamDesc.mCanBeMuted) {
                 checkAndSetVolume(stream, 0, output, device, delayMs);
             }
         }
         // increment mMuteCount after calling checkAndSetVolume() so that volume change is not ignored
-        streamDesc.mMuteCount++;
+        if(output == mLPADecodeOutput) {
+            if(stream == mLPAStreamType && false == mLPAMuted) {
+                mLPAMuted = true;
+            }
+        } else {
+            streamDesc.mMuteCount++;
+        }
     } else {
-        if (streamDesc.mMuteCount == 0) {
+        if ((streamDesc.mMuteCount == 0 && output != mLPADecodeOutput) ||
+            (output == mLPADecodeOutput && stream == mLPAStreamType && false == mLPAMuted)) {
             LOGW("setStreamMute() unmuting non muted stream!");
             return;
         }
-        if (--streamDesc.mMuteCount == 0) {
-            checkAndSetVolume(stream, streamDesc.mIndexCur, output, device, delayMs);
+        if(output == mLPADecodeOutput) {
+            if(stream == mLPAStreamType && true == mLPAMuted) {
+                mLPAMuted = false;
+                checkAndSetVolume(stream, streamDesc.mIndexCur, output, device, delayMs);
+            }
+        } else {
+            if(--streamDesc.mMuteCount == 0){
+                checkAndSetVolume(stream, streamDesc.mIndexCur, output, device, delayMs);
+            }
         }
     }
 }
