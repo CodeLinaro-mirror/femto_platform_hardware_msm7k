@@ -156,7 +156,7 @@ private:
     #ifdef SURF8K
         virtual size_t      bufferSize() const { return 4096; }
     #else
-        virtual size_t      bufferSize() const { return 4800; }
+        virtual size_t      bufferSize() const { return 9600; }
     #endif
         virtual int         channelCount() const { return 2; }
         virtual int         format() const { return AudioSystem::PCM_16_BIT; }
