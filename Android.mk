@@ -14,9 +14,10 @@
 # limitations under the License.
 #
 
-common_msm_dirs := libcopybit liblights librpc libgralloc-qsd8k
-msm7k_dirs := $(common_msm_dirs) boot libaudio
-qsd8k_dirs := $(common_msm_dirs) libaudio-qsd8k
+common_msm_dirs := liblights librpc libgralloc-qsd8k
+msm7k_dirs := $(common_msm_dirs) boot libaudio libcopybit
+qsd8k_dirs := $(common_msm_dirs) libaudio-qsd8k libcopybit
+msm8660_dirs := $(common_msm_dirs) liboverlay
 msm7x30_dirs := $(common_msm_dirs) libaudio-msm7x30 liboverlay
 
 ifeq ($(TARGET_BOARD_PLATFORM),msm7k)
@@ -28,6 +29,10 @@ ifeq ($(TARGET_BOARD_PLATFORM),msm7k)
 else
     ifeq ($(TARGET_BOARD_PLATFORM),qsd8k)
         include $(call all-named-subdir-makefiles,$(qsd8k_dirs))
+    else
+        ifeq ($(TARGET_BOARD_PLATFORM),msm8660)
+            include $(call all-named-subdir-makefiles,$(msm8660_dirs))
+        endif
     endif
 endif
 
