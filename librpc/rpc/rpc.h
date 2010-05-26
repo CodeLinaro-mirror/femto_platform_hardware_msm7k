@@ -49,5 +49,5 @@ extern "C" {
 #ifdef __cplusplus
 }
 #endif
-
+#define RPC_OFFSET (0)
 #endif /* RPC_H */
