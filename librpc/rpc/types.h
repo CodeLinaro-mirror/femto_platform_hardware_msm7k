@@ -74,6 +74,16 @@ extern "C" {
 #include <inttypes.h>
 #include <string.h>
 #include <pthread.h>
+#include <malloc.h>
+
+typedef        char *          caddr_t;
+typedef        char *          laddr_t;
+typedef        unsigned short  ushort;
+typedef        unsigned int    uint;
+typedef unsigned char  u_char;
+typedef unsigned short u_short;
+typedef unsigned int   u_int;
+typedef unsigned long  u_long;
 
 typedef int bool_t; /* This has to be a long, as it is used for XDR boolean too, which is a 4-byte value */
 typedef unsigned long rpcprog_t;
