@@ -190,7 +190,8 @@ status_t AudioPolicyManager::setDeviceConnectionState(AudioSystem::audio_devices
                         mpClientInterface->suspendOutput(mA2dpOutput);
                     }
                 } else if (device == AudioSystem::DEVICE_OUT_WIRED_HEADSET ||
-                           device == AudioSystem::DEVICE_OUT_WIRED_HEADPHONE) {
+                           device == AudioSystem::DEVICE_OUT_WIRED_HEADPHONE ||
+                           device == AudioSystem::DEVICE_OUT_FM ) {
                     LOGV("setDeviceConnectionState() wired headset device");
                     // if connecting a wired headset, we check the following by order of priority
                     // to request a routing change if necessary:
@@ -211,16 +212,23 @@ status_t AudioPolicyManager::setDeviceConnectionState(AudioSystem::audio_devices
                         (mLPADecodeOutput != -1 &&
                         mOutputs.valueFor(mLPADecodeOutput)->isUsedByStrategy(STRATEGY_SONIFICATION))){
                         newDevice = getDeviceForStrategy(STRATEGY_SONIFICATION);
-                    } else if ((getDeviceForStrategy(STRATEGY_MEDIA) == device) &&
+                    } else if ((getDeviceForStrategy(STRATEGY_MEDIA) & device) &&
                                mOutputs.valueFor(mHardwareOutput)->isUsedByStrategy(STRATEGY_MEDIA) ||
                         (mLPADecodeOutput != -1 &&
                         mOutputs.valueFor(mLPADecodeOutput)->isUsedByStrategy(STRATEGY_MEDIA))){
-                        newDevice = device;
-                    } else if (getDeviceForStrategy(STRATEGY_DTMF) == device &&
+                        newDevice = getDeviceForStrategy(STRATEGY_MEDIA);
+                    } else if (getDeviceForStrategy(STRATEGY_DTMF) & device &&
                             mOutputs.valueFor(mHardwareOutput)->isUsedByStrategy(STRATEGY_DTMF)) {
-                         newDevice = device;
+                            newDevice = device;
                     }
                 }
+                if(device == AudioSystem::DEVICE_OUT_FM){
+                    mOutputs.valueFor(mHardwareOutput)->changeRefCount(AudioSystem::FM, 1);
+                    if(newDevice == 0){
+                     newDevice = getDeviceForStrategy(STRATEGY_MEDIA);
+                    }
+                }
+
 
                 // request routing change if necessary
                 setOutputDevice(mHardwareOutput, newDevice);
@@ -344,7 +352,8 @@ status_t AudioPolicyManager::setDeviceConnectionState(AudioSystem::audio_devices
                         mpClientInterface->restoreOutput(mA2dpOutput);
                     }
                 } else if (device == AudioSystem::DEVICE_OUT_WIRED_HEADSET ||
-                           device == AudioSystem::DEVICE_OUT_WIRED_HEADPHONE) {
+                           device == AudioSystem::DEVICE_OUT_WIRED_HEADPHONE ||
+                           device == AudioSystem::DEVICE_OUT_FM) {
                     // if disconnecting a wired headset, we check the following by order of priority
                     // to request a routing change if necessary:
                     // 1: we are in call or the strategy phone is active on the hardware output:
@@ -372,6 +381,12 @@ status_t AudioPolicyManager::setDeviceConnectionState(AudioSystem::audio_devices
                     } else if (wasUsedforDtmf &&
                                mOutputs.valueFor(mHardwareOutput)->isUsedByStrategy(STRATEGY_DTMF)){
                         newDevice = getDeviceForStrategy(STRATEGY_DTMF);
+                        }
+                    }
+                if(device == AudioSystem::DEVICE_OUT_FM){
+                    mOutputs.valueFor(mHardwareOutput)->changeRefCount(AudioSystem::FM, -1);
+                    if(newDevice == 0){
+                        newDevice = getDeviceForStrategy(STRATEGY_MEDIA);
                     }
                 }
             }
@@ -667,11 +682,16 @@ void AudioPolicyManager::setForceUse(AudioSystem::force_use usage, AudioSystem::
         break;
     case AudioSystem::FOR_MEDIA:
         if (config != AudioSystem::FORCE_HEADPHONES && config != AudioSystem::FORCE_BT_A2DP &&
-            config != AudioSystem::FORCE_WIRED_ACCESSORY && config != AudioSystem::FORCE_NONE) {
+            config != AudioSystem::FORCE_WIRED_ACCESSORY && config != AudioSystem::FORCE_NONE &&
+            config != AudioSystem::FORCE_SPEAKER) {
             LOGW("setForceUse() invalid config %d for FOR_MEDIA", config);
             return;
         }
         mForceUse[usage] = config;
+        {
+                uint32_t device = getDeviceForStrategy(STRATEGY_MEDIA);
+                setOutputDevice(mHardwareOutput, device);
+        }
         break;
     case AudioSystem::FOR_RECORD:
         if (config != AudioSystem::FORCE_BT_SCO && config != AudioSystem::FORCE_WIRED_ACCESSORY &&
@@ -1397,6 +1417,7 @@ AudioPolicyManager::routing_strategy AudioPolicyManager::getStrategy(AudioSystem
         // while key clicks are played produces a poor result
     case AudioSystem::TTS:
     case AudioSystem::MUSIC:
+    case AudioSystem::FM:
         return STRATEGY_MEDIA;
     }
 }
@@ -1471,33 +1492,45 @@ uint32_t AudioPolicyManager::getDeviceForStrategy(routing_strategy strategy)
         // FALL THROUGH
 
     case STRATEGY_MEDIA: {
-        uint32_t device2 = mAvailableOutputDevices & AudioSystem::DEVICE_OUT_AUX_DIGITAL;
-        if (device2 == 0) {
-            device2 = mAvailableOutputDevices & AudioSystem::DEVICE_OUT_BLUETOOTH_A2DP;
-            if (device2 == 0) {
-                device2 = mAvailableOutputDevices & AudioSystem::DEVICE_OUT_BLUETOOTH_A2DP_HEADPHONES;
+        switch (mForceUse[AudioSystem::FOR_MEDIA]) {
+        default:{
+                uint32_t device2 = mAvailableOutputDevices & AudioSystem::DEVICE_OUT_AUX_DIGITAL;
                 if (device2 == 0) {
-                    device2 = mAvailableOutputDevices & AudioSystem::DEVICE_OUT_BLUETOOTH_A2DP_SPEAKER;
+                    device2 = mAvailableOutputDevices & AudioSystem::DEVICE_OUT_BLUETOOTH_A2DP;
                     if (device2 == 0) {
-                        device2 = mAvailableOutputDevices & AudioSystem::DEVICE_OUT_WIRED_HEADPHONE;
+                        device2 = mAvailableOutputDevices & AudioSystem::DEVICE_OUT_BLUETOOTH_A2DP_HEADPHONES;
                         if (device2 == 0) {
-                            device2 = mAvailableOutputDevices & AudioSystem::DEVICE_OUT_WIRED_HEADSET;
+                            device2 = mAvailableOutputDevices & AudioSystem::DEVICE_OUT_BLUETOOTH_A2DP_SPEAKER;
                             if (device2 == 0) {
+                                device2 = mAvailableOutputDevices & AudioSystem::DEVICE_OUT_WIRED_HEADPHONE;
+                                if (device2 == 0) {
+                                    device2 = mAvailableOutputDevices & AudioSystem::DEVICE_OUT_WIRED_HEADSET;
+                                    if (device2 == 0) {
                                         device = mAvailableOutputDevices & AudioSystem::DEVICE_OUT_SPEAKER;
-                                        if (device == 0) {
-                                            device = mAvailableOutputDevices & AudioSystem::DEVICE_OUT_EARPIECE;
-                                            if (device == 0) {
-                                                LOGE("getDeviceForStrategy() Earpiece device not found");
-                                            }
-                                        }
+                                         if (device == 0) {
+                                             device = mAvailableOutputDevices & AudioSystem::DEVICE_OUT_EARPIECE;
+                                             if (device == 0) {
+                                                 LOGE("getDeviceForStrategy() Earpiece device not found");
+                                             }
+                                         }
                                     }
                                 }
                             }
                         }
                     }
                 }
-        // device is DEVICE_OUT_SPEAKER if we come from case STRATEGY_SONIFICATION, 0 otherwise
-        device |= device2;
+                // device is DEVICE_OUT_SPEAKER if we come from case STRATEGY_SONIFICATION, 0 otherwise
+                device |= device2;
+                }
+            break;
+        case AudioSystem::FORCE_SPEAKER:
+            device = mAvailableOutputDevices & AudioSystem::DEVICE_OUT_SPEAKER;
+            break;
+        }
+
+        if (mAvailableOutputDevices & AudioSystem::DEVICE_OUT_FM) {
+            device |= AudioSystem::DEVICE_OUT_FM;
+        }
         // Do not play media stream if in call and the requested device would change the hardware
         // output routing
         if (mPhoneState == AudioSystem::MODE_IN_CALL &&
@@ -1555,7 +1588,9 @@ void AudioPolicyManager::setOutputDevice(audio_io_handle_t output, uint32_t devi
     mOutputs.valueFor(output)->mDevice = device;
     // mute media streams if both speaker and headset are selected
     if (device == (AudioSystem::DEVICE_OUT_SPEAKER | AudioSystem::DEVICE_OUT_WIRED_HEADSET) ||
-        device == (AudioSystem::DEVICE_OUT_SPEAKER | AudioSystem::DEVICE_OUT_WIRED_HEADPHONE)) {
+        device == (AudioSystem::DEVICE_OUT_SPEAKER | AudioSystem::DEVICE_OUT_WIRED_HEADPHONE) ||
+        device == (AudioSystem::DEVICE_OUT_SPEAKER | AudioSystem::DEVICE_OUT_WIRED_HEADSET | AudioSystem::DEVICE_OUT_FM) ||
+        device == (AudioSystem::DEVICE_OUT_SPEAKER | AudioSystem::DEVICE_OUT_WIRED_HEADSET | AudioSystem::DEVICE_OUT_FM)){
         setStrategyMute(STRATEGY_MEDIA, true, output);
         // Mute LPA output also if it belongs to STRATEGY_MEDIA
         if((mLPADecodeOutput != -1 &&
@@ -1592,7 +1627,9 @@ void AudioPolicyManager::setOutputDevice(audio_io_handle_t output, uint32_t devi
     }
     // if changing from a combined headset + speaker route, unmute media streams
     if (oldDevice == (AudioSystem::DEVICE_OUT_SPEAKER | AudioSystem::DEVICE_OUT_WIRED_HEADSET) ||
-        oldDevice == (AudioSystem::DEVICE_OUT_SPEAKER | AudioSystem::DEVICE_OUT_WIRED_HEADPHONE)) {
+        oldDevice == (AudioSystem::DEVICE_OUT_SPEAKER | AudioSystem::DEVICE_OUT_WIRED_HEADPHONE) ||
+        oldDevice == (AudioSystem::DEVICE_OUT_SPEAKER | AudioSystem::DEVICE_OUT_WIRED_HEADSET | AudioSystem::DEVICE_OUT_FM) ||
+        oldDevice == (AudioSystem::DEVICE_OUT_SPEAKER | AudioSystem::DEVICE_OUT_WIRED_HEADSET | AudioSystem::DEVICE_OUT_FM)){
         setStrategyMute(STRATEGY_MEDIA, false, output, delayMs);
         // Unmute LPA output also if it belongs to STRATEGY_MEDIA
         if((mLPADecodeOutput != -1 &&
@@ -1627,6 +1664,12 @@ uint32_t AudioPolicyManager::getDeviceForInputSource(int inputSource)
     case AUDIO_SOURCE_VOICE_DOWNLINK:
     case AUDIO_SOURCE_VOICE_CALL:
         device = AudioSystem::DEVICE_IN_VOICE_CALL;
+        break;
+    case AUDIO_SOURCE_FM_RX:
+        device = AudioSystem::DEVICE_IN_FM_RX;
+        break;
+    case AUDIO_SOURCE_FM_RX_A2DP:
+        device = AudioSystem::DEVICE_IN_FM_RX_A2DP;
         break;
     default:
         LOGW("getInput() invalid input source %d", inputSource);
@@ -1707,7 +1750,7 @@ status_t AudioPolicyManager::checkAndSetVolume(int stream, int index, audio_io_h
 
     float volume = computeVolume(stream, index, output, device);
     // do not set volume if the float value did not change
-    if ((volume != mOutputs.valueFor(output)->mCurVolume[stream]) || (stream == AudioSystem::VOICE_CALL) || force) {
+    if ((volume != mOutputs.valueFor(output)->mCurVolume[stream]) || (stream == AudioSystem::VOICE_CALL) || (stream == AudioSystem::FM) || force) {
         mOutputs.valueFor(output)->mCurVolume[stream] = volume;
         LOGV("setStreamVolume() for output %d stream %d, volume %f, delay %d", output, stream, volume, delayMs);
         if (stream == AudioSystem::VOICE_CALL ||
@@ -1725,6 +1768,13 @@ status_t AudioPolicyManager::checkAndSetVolume(int stream, int index, audio_io_h
             if (voiceVolume >= 0 && output == mHardwareOutput) {
                 mpClientInterface->setVoiceVolume(voiceVolume, delayMs);
             }
+        } else if (stream == AudioSystem::FM) {
+            float fmVolume = -1.0;
+            fmVolume = computeVolume(stream, index, output, device);
+            if (fmVolume >= 0 && output == mHardwareOutput) {
+                mpClientInterface->setFmVolume(fmVolume, delayMs);
+            }
+            return NO_ERROR;
         }
         mpClientInterface->setStreamVolume((AudioSystem::stream_type)stream, volume, output, delayMs);
     }
