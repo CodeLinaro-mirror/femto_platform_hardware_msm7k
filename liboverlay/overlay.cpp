@@ -18,25 +18,13 @@
 #define LOG_TAG "Overlay"
 
 #include <hardware/hardware.h>
-#include <hardware/overlay.h>
-
-#include <fcntl.h>
-#include <errno.h>
-
-#include <cutils/log.h>
-#include <cutils/atomic.h>
-
-#include <linux/fb.h>
-#include <errno.h>
-#include <fcntl.h>
-#include <sys/ioctl.h>
-#include <sys/mman.h>
-
-#include <linux/msm_mdp.h>
-#include <linux/msm_rotator.h>
+#include "overlayLib.h"
+#include <cutils/properties.h>
 
 #define USE_MSM_ROTATOR
 /*****************************************************************************/
+
+using namespace overlay;
 
 struct overlay_control_context_t {
 	struct overlay_control_device_t device;
@@ -44,16 +32,7 @@ struct overlay_control_context_t {
 
 struct overlay_data_context_t {
 	struct overlay_data_device_t device;
-
-	/* our private state goes below here */
-	int mFD;
-	int rotator;
-	int pmem;
-	void * pmem_addr;
-	uint32_t pmem_offset;
-	struct msmfb_overlay_data od;
-	struct msmfb_overlay_data od_rot;
-	struct msm_rotator_data_info rot;
+	OverlayDataChannel* pobjDataChannel[2];
 };
 
 static int overlay_device_open(const struct hw_module_t* module, const char* name,
@@ -63,7 +42,13 @@ static struct hw_module_methods_t overlay_module_methods = {
 	open: overlay_device_open
 };
 
-struct overlay_module_t HAL_MODULE_INFO_SYM = {
+struct private_module_t {
+        overlay_module_t base;
+	pthread_mutex_t lock;
+};
+
+struct private_module_t HAL_MODULE_INFO_SYM = {
+    base: {
 	common: {
 		tag: HARDWARE_MODULE_TAG,
 		version_major: 1,
@@ -73,90 +58,32 @@ struct overlay_module_t HAL_MODULE_INFO_SYM = {
 		author: "QuIC, Inc.",
 		methods: &overlay_module_methods,
 	}
-};
-
-struct overlay_hw_info {
-	int w;
-	int h;
-	int bpp;
-	int ystride;
+   },
+   lock: PTHREAD_MUTEX_INITIALIZER,
 };
 
 struct handle_t : public native_handle {
-	/* add the data fields we need here, for instance: */
-	int ov_fd;
-	int rot_fd;
+        int ovid[2];
+	int rotid[2];
 	int size;
-	struct mdp_overlay ov;
-	struct overlay_hw_info ovHwInfo;
-	struct msm_rotator_img_info rotInfo;
+	int w;
+	int h;
+	int format;
+	OverlayControlChannel *pobjControlChannel[2];
 };
 
-static int handle_get_ovId(const overlay_handle_t overlay) {
-	return static_cast<const struct handle_t *>(overlay)->ov.id;
+static int handle_get_ovId(const overlay_handle_t overlay, int index = 0) {
+	return static_cast<const struct handle_t *>(overlay)->ovid[index];
 }
 
-static int handle_get_rotId(const overlay_handle_t overlay) {
-	return static_cast<const struct handle_t *>(overlay)->rotInfo.session_id;
+static int handle_get_rotId(const overlay_handle_t overlay, int index = 0) {
+	return static_cast<const struct handle_t *>(overlay)->rotid[index];
 }
 
 
 static int handle_get_size(const overlay_handle_t overlay) {
 	return static_cast<const struct handle_t *>(overlay)->size;
 }
-
-/** convert OVERLAY_FORMAT to MDP format */
-static int get_format(int format) {
-	switch (format) {
-		case OVERLAY_FORMAT_RGBA_8888:     return MDP_RGBA_8888;
-		case OVERLAY_FORMAT_BGRA_8888:     return MDP_BGRA_8888;
-		case OVERLAY_FORMAT_RGB_565:       return MDP_RGB_565;
-		case OVERLAY_FORMAT_YCbCr_422_SP:  return MDP_Y_CBCR_H2V1;
-		case OVERLAY_FORMAT_YCbCr_420_SP:  return MDP_Y_CBCR_H2V2;
-                case OVERLAY_FORMAT_YCrCb_420_SP:  return MDP_Y_CRCB_H2V2;
-	}
-	return -1;
-}
-
-static int get_size(int format, int w, int h) {
-	int size;
-
-	size = w * h;
-	switch (format) {
-		case OVERLAY_FORMAT_RGBA_8888:     size *= 4; break;
-		case OVERLAY_FORMAT_BGRA_8888:     size *= 4; break;
-		case OVERLAY_FORMAT_RGB_565:       size *= 2; break;
-		case OVERLAY_FORMAT_YCbCr_422_SP:  size *= 2; break;
-		case OVERLAY_FORMAT_YCbCr_420_SP:  size = (size*3)/2; break;
-		case OVERLAY_FORMAT_YCrCb_420_SP:  size = (size*3)/2; break;
-		default: return 0;
-	}
-	return size;
-}
-
-static void show_ov(struct mdp_overlay *ov) {
-  LOGE("ov.id: %d", ov->id);
-  LOGE("ov.src.w: %d", ov->src.width);
-  LOGE("ov.src.h: %d", ov->src.height);
-  LOGE("ov.src.f: %d", ov->src.format);
-  LOGE("ov.srcR.x: %d", ov->src_rect.x);
-  LOGE("ov.srcR.y: %d", ov->src_rect.y);
-  LOGE("ov.srcR.w: %d", ov->src_rect.w);
-  LOGE("ov.srcR.h: %d", ov->src_rect.h);
-
-  LOGE("ov.dstR.x: %d", ov->dst_rect.x);
-  LOGE("ov.dstR.y: %d", ov->dst_rect.y);
-  LOGE("ov.dstR.w: %d", ov->dst_rect.w);
-  LOGE("ov.dstR.h: %d", ov->dst_rect.h);
-
-  LOGE("ov.z: %d", ov->z_order);
-  LOGE("ov.alpha: %d", ov->alpha);
-  LOGE("ov.tp: 0x%x", ov->transp_mask);
-  LOGE("ov.flag: %d", ov->flags);
-  LOGE("ov.is_fg: %d", ov->is_fg);
-}
-
-/*****************************************************************************/
 
 /*
  * This is the overlay_t object, it is returned to the user and represents
@@ -173,68 +100,103 @@ class overlay_object : public overlay_t {
 	}
 
 public:
-	overlay_object(int fb, int rotator, int w, int h, int format, int size,
-				   int dW, int dH, int dBpp, int dYstride) {
+	overlay_object(int w, int h, int format) {
 		this->overlay_t::getHandleRef = getHandleRef;
 		mHandle.version = sizeof(native_handle);
-		mHandle.numFds = 2;
-		mHandle.numInts = (sizeof(mHandle) - 5) / 4;
-
-		mHandle.ov_fd = fb;
-		mHandle.rot_fd = rotator;
-
-		memset((void *)&mHandle.ov, 0, sizeof(mHandle.ov));
-		mHandle.ov.id = MSMFB_NEW_REQUEST;
-		mHandle.ov.src.width  = w;
-		mHandle.ov.src.height = h;
-		mHandle.ov.src.format = format;
-		mHandle.ov.src_rect.x = 0;
-		mHandle.ov.src_rect.y = 0;
-		mHandle.ov.src_rect.w = w;
-		mHandle.ov.src_rect.h = h;
-		mHandle.ov.dst_rect.x = 0;
-		mHandle.ov.dst_rect.y = 0;
-
-		mHandle.ov.dst_rect.w = w;
-		if (mHandle.ov.dst_rect.w > dW)
-			mHandle.ov.dst_rect.w = dW;
-
-		mHandle.ov.dst_rect.h = h;
-		if (mHandle.ov.dst_rect.h > dH)
-			mHandle.ov.dst_rect.h = dH;
-
-		mHandle.ov.z_order = 0;
-		mHandle.ov.alpha = 0xb2;
-		mHandle.ov.transp_mask = 0x0;
-		mHandle.ov.flags = 0;
-		mHandle.ov.is_fg = 0;
-
-		mHandle.ovHwInfo.w = dW;
-		mHandle.ovHwInfo.h = dH;
-		mHandle.ovHwInfo.bpp = dBpp;
-		mHandle.ovHwInfo.ystride = dYstride;
-
-		mHandle.size = size;
+		mHandle.numFds = 0;
+		mHandle.numInts = (sizeof(mHandle) - sizeof(native_handle)) / 4;
+		mHandle.ovid[0] = -1;
+		mHandle.ovid[1] = -1;
+		mHandle.rotid[0] = -1;
+		mHandle.rotid[1] = -1;
+		mHandle.size = -1;
+		mHandle.w = w;
+		mHandle.h = h;
+		mHandle.format = format;
+		mHandle.pobjControlChannel[0] = 0;
+		mHandle.pobjControlChannel[1] = 0;
 	}
 
-	struct mdp_overlay * getHwOv(void) {
-		return &mHandle.ov;
+	~overlay_object() {
+	    destroy_overlay();
 	}
-	int getHwOvId(void) {return mHandle.ov.id;}
-	struct overlay_hw_info * getOvHwInfo(void) {
-		return &mHandle.ovHwInfo;
+
+	int getHwOvId(int index = 0) { return mHandle.ovid[index]; }
+        int getRotSessionId(int index = 0) { return mHandle.rotid[index]; }
+
+	bool startControlChannel(int fbnum, bool norot = false) {
+	    if (!mHandle.pobjControlChannel[fbnum])
+	        mHandle.pobjControlChannel[fbnum] = new OverlayControlChannel();
+	    else {
+		mHandle.pobjControlChannel[fbnum]->closeControlChannel();
+	        mHandle.pobjControlChannel[fbnum] = new OverlayControlChannel();
+	    }
+	    bool ret = mHandle.pobjControlChannel[fbnum]->startControlChannel(
+	                 mHandle.w, mHandle.h, mHandle.format, fbnum, norot);
+	    if (ret) {
+	        if (!(mHandle.pobjControlChannel[fbnum]->
+		             getOvSessionID(mHandle.ovid[fbnum]) &&
+			     mHandle.pobjControlChannel[fbnum]->
+			     getRotSessionID(mHandle.rotid[fbnum]) &&
+			     mHandle.pobjControlChannel[fbnum]->
+			     getSize(mHandle.size)))
+	            ret = false;
+	    }
+
+	    if (!ret) {
+	        closeControlChannel(fbnum);
+	    }
+
+	    return ret;
 	}
-	int getOvFd(void) {return mHandle.ov_fd;}
-	int getRotFd(void) {return mHandle.rot_fd;}
-        int getRotSessionId(void) {return mHandle.rotInfo.session_id;}
-	struct msm_rotator_img_info * getRot(void) {
-		return &mHandle.rotInfo;
+
+	bool setPosition(int x, int y, uint32_t w, uint32_t h, int fbnum) {
+	    if (!mHandle.pobjControlChannel[fbnum])
+	        return false;
+	    return mHandle.pobjControlChannel[fbnum]->setPosition(
+	                     x, y, w, h);
 	}
-    void rotator_dest_swap (void) {
-        int tmp = mHandle.rotInfo.dst.width;
-        mHandle.rotInfo.dst.width = mHandle.rotInfo.dst.height;
-        mHandle.rotInfo.dst.height = tmp;
-    }
+
+	bool setParameter(int param, int value, int fbnum) {
+	    if (!mHandle.pobjControlChannel[fbnum])
+	        return false;
+	    return mHandle.pobjControlChannel[fbnum]->setParameter(
+	                     param, value);
+	}
+
+	bool closeControlChannel(int fbnum) {
+	    if (!mHandle.pobjControlChannel[fbnum])
+	        return true;
+	    bool ret = mHandle.pobjControlChannel[fbnum]->
+	                  closeControlChannel();
+	    delete mHandle.pobjControlChannel[fbnum];
+	    mHandle.pobjControlChannel[fbnum] = 0;
+	    return ret;
+	}
+
+	bool getPosition(int *x, int *y, uint32_t *w, uint32_t *h, int fbnum) {
+	    if (!mHandle.pobjControlChannel[fbnum])
+	        return false;
+	    return mHandle.pobjControlChannel[fbnum]->getPosition(
+	                     *x, *y, *w, *h);
+	}
+
+	void destroy_overlay() {
+	    closeControlChannel(0);
+	    closeControlChannel(1);
+	}
+
+	int getFBWidth(int fbnum) {
+	    if (!mHandle.pobjControlChannel[fbnum])
+	        return false;
+	    return mHandle.pobjControlChannel[fbnum]->getFBWidth();
+	}
+
+	int getFBHeight(int fbnum) {
+	    if (!mHandle.pobjControlChannel[fbnum])
+	        return false;
+	    return mHandle.pobjControlChannel[fbnum]->getFBHeight();
+	}
 };
 
 // ****************************************************************************
@@ -272,179 +234,94 @@ public:
 		return result;
 	}
 
-	static int overlay_start_rotator(int fd, struct msm_rotator_img_info *ri, int w,
-									 int h, int format) {
-		int result;
-
-		ri->src.format = format;
-		ri->src.width = w;
-		ri->src.height = h;
-		ri->dst.format = format;
-		ri->dst.width = w;
-		ri->dst.height = h;
-		ri->dst_x = 0;
-		ri->dst_y = 0;
-		ri->src_rect.x = 0;
-		ri->src_rect.y = 0;
-		ri->src_rect.w = w;
-		ri->src_rect.h = h;
-		ri->rotations = 0;
-		ri->enable = 0;
-		ri->session_id = 0;
-
-		/* let's start the engine and get the session id assigned */
-		result = ioctl(fd, MSM_ROTATOR_IOCTL_START, ri);
-		if (result < 0) {
-			LOGE("%s: MSM_ROTATOR_IOCTL_START failed! = %d\n", __FUNCTION__, result);
-			return result;
-		}
-
-		return 0;
-	}
-
-
 	static overlay_t* overlay_createOverlay(struct overlay_control_device_t *dev,
 											uint32_t w, uint32_t h, int32_t format) {
 		overlay_object            *overlay = NULL;
 		overlay_control_context_t *ctx = (overlay_control_context_t *)dev;
-		struct fb_fix_screeninfo finfo;
-		struct fb_var_screeninfo vinfo;
-		int hw_format;
-		int fb, rotator;
-		struct mdp_overlay * hwOv;
+		private_module_t* m = reinterpret_cast<private_module_t*>(
+		                        dev->common.module);
+		pthread_mutex_lock(&(m->lock));
 
-		/* Create overlay object. Talk to the h/w here and adjust to what it can
-		 * do. the overlay_t returned can  be a C++ object, subclassing overlay_t
-		 * if needed.
-		 *
-		 * we probably want to keep a list of the overlay_t created so they can
-		 * all be cleaned up in overlay_close().
-		 */
-
-		hw_format = get_format(format);
-		if (hw_format == -1) {
-			LOGE("%s: unsupported format! = %d\n", __FUNCTION__, format);
-			return NULL;
-		}
-
-		fb = open("/dev/graphics/fb0", O_RDWR, 0);
-		if (fb < 0) {
-			LOGE("%s: error opening overlay device!", __FUNCTION__);
-			return NULL;
-		}
-
-
-		if (ioctl(fb, FBIOGET_FSCREENINFO, &finfo) == -1) {
-			LOGE("%s: FBIOGET_FSCREENINFO failed!", __FUNCTION__);
-			goto overlay_create_fail;
-		}
-
-		if (ioctl(fb, FBIOGET_VSCREENINFO, &vinfo) == -1) {
-			LOGE("%s: FBIOGET_VSCREENINFO failed!", __FUNCTION__);
-			goto overlay_create_fail;
-		}
-#ifdef USE_MSM_ROTATOR
-		rotator = open("/dev/msm_rotator", O_RDWR, 0);
-		if (rotator < 0) {
-			LOGE("%s: error opening rotator device!", __FUNCTION__);
-			goto overlay_create_fail;
-		}
-#endif
 		/* number of buffer is not being used as overlay buffers are coming from client */
-		overlay = new overlay_object(fb, rotator, w, h, hw_format,
-				get_size(format, w, h), vinfo.xres, vinfo.yres, vinfo.bits_per_pixel, finfo.line_length);
+		overlay = new overlay_object(w, h, format);
 
 		if (overlay == NULL) {
 			LOGE("%s: can't create overlay object!", __FUNCTION__);
+		        pthread_mutex_unlock(&(m->lock));
 			return NULL;
 		}
 
-		hwOv = overlay->getHwOv();
-
-		if (ioctl(fb, MSMFB_OVERLAY_SET, hwOv)) {
-			LOGE("%s: MSMFB_OVERLAY_SET error!", __FUNCTION__);
-			goto overlay_create_fail3;
+		if (!overlay->startControlChannel(0)) {
+			LOGE("Failed to start control channel for framebuffer 0");
+			overlay->closeControlChannel(0);
+		        pthread_mutex_unlock(&(m->lock));
+			return NULL;
 		}
 
-#ifdef USE_MSM_ROTATOR
-		if (overlay_start_rotator(rotator, overlay->getRot(), w, h, hw_format)) {
-			LOGE("%s: error starting rotator device!", __FUNCTION__);
-			goto overlay_create_fail3;
+		char value[PROPERTY_VALUE_MAX];
+		property_get("hw.hdmiON", value, "0");
+		if (!atoi(value)) {
+                        pthread_mutex_unlock(&(m->lock));
+                        return overlay;
 		}
-#endif
 
+		if (!overlay->startControlChannel(1, true)) {
+			LOGE("Failed to start control channel for framebuffer 1");
+			overlay->closeControlChannel(1);
+		}
+		else {
+			// Do full upscaling for framebuffer 1
+			int width, height, fbWidth, fbHeight, x, y;
+			int ratioW, ratioH;
+			fbWidth = overlay->getFBWidth(1);
+			fbHeight = overlay->getFBHeight(1);
+			// Hardcode for WVGA
+			ratioW = (w < h) ? 480 : 800;
+			ratioH = (w < h) ? 800 : 480;
+
+			width = (w * fbWidth) / ratioW;
+			height = (h * fbHeight) / ratioH;
+			if (width > fbWidth) width = fbWidth;
+			if (height > fbHeight) height = fbHeight;
+			x = (fbWidth - width) / 2;
+			y = (fbHeight - height) / 2;
+
+			if (!overlay->setPosition(x, y, width, height, 1))
+			    LOGE("Failing to upscale for framebuffer 1");
+		}
+
+		pthread_mutex_unlock(&(m->lock));
 		return overlay;
 
-		overlay_create_fail3:
-		delete overlay;
-#ifdef USE_MSM_ROTATOR
-		close(rotator);
-#endif
-		overlay_create_fail:
-		close(fb);
-		return NULL;
 	}
 
 	static void overlay_destroyOverlay(struct overlay_control_device_t *dev,
 									   overlay_t* overlay)
 	{
-		overlay_control_context_t *ctx = (overlay_control_context_t *)dev;
-		overlay_object *obj = static_cast<overlay_object *>(overlay);
-		int ovId;
-
-
-		/* free resources associated with this overlay_t */
-		if (obj) {
-			ovId = obj->getHwOvId();
-#ifdef USE_MSM_ROTATOR
-			int session_id = obj->getRotSessionId();
-			ioctl(obj->getRotFd(), MSM_ROTATOR_IOCTL_FINISH,
-				&session_id);
-#endif
-			ioctl(obj->getOvFd(), MSMFB_OVERLAY_UNSET, &ovId);
-			close(obj->getOvFd());
-#ifdef USE_MSM_ROTATOR
-			close(obj->getRotFd());
-#endif
-		}
-
+		overlay_object * obj = static_cast<overlay_object *>(overlay);
+		private_module_t* m = reinterpret_cast<private_module_t*>(
+		                        dev->common.module);
+		pthread_mutex_lock(&(m->lock));
+		obj->destroy_overlay();
+		pthread_mutex_unlock(&(m->lock));
 		delete overlay;
 	}
 
 	static int overlay_setPosition(struct overlay_control_device_t *dev,
 								   overlay_t* overlay,
 								   int x, int y, uint32_t w, uint32_t h) {
-
 		/* set this overlay's position (talk to the h/w) */
 		overlay_control_context_t *ctx = (overlay_control_context_t *)dev;
 		overlay_object * obj = static_cast<overlay_object *>(overlay);
-		struct mdp_overlay ov;
+		private_module_t* m = reinterpret_cast<private_module_t*>(
+		                        dev->common.module);
+		pthread_mutex_lock(&(m->lock));
 
-		struct overlay_hw_info * ovHw;
-		ovHw = obj->getOvHwInfo();
-
-               if ((x < 0)
-                   || (y < 0)
-                   || ((x + w) > ovHw->w)
-                   || ((y + h) > ovHw->h)) {
-                   return -1;
-               }
-		ov.id = obj->getHwOvId();
-		if (ioctl(obj->getOvFd(), MSMFB_OVERLAY_GET, &ov)) {
-			LOGE("%s: MSMFB_OVERLAY_GET error!", __FUNCTION__);
-			return -errno;
-		}
-
-		ov.dst_rect.x = x;
-		ov.dst_rect.y = y;
-		ov.dst_rect.w = w;
-		ov.dst_rect.h = h;
-
-		if (ioctl(obj->getOvFd(), MSMFB_OVERLAY_SET, &ov)) {
-			LOGE("%s: MSMFB_OVERLAY_SET error!", __FUNCTION__);
-			return -errno;
-		}
-
+		// change position for only fb0
+		bool ret = obj->setPosition(x, y, w, h, 0);
+		pthread_mutex_unlock(&(m->lock));
+		if (!ret)
+		    return -1;
 		return 0;
 	}
 
@@ -459,50 +336,15 @@ public:
 								   int* x, int* y, uint32_t* w, uint32_t* h) {
 
 		/* get this overlay's position */
+		private_module_t* m = reinterpret_cast<private_module_t*>(
+		                        dev->common.module);
+		pthread_mutex_lock(&(m->lock));
 		overlay_object * obj = static_cast<overlay_object *>(overlay);
-		struct mdp_overlay ov;
-
-		ov.id = obj->getHwOvId();
-		if (ioctl(obj->getOvFd(), MSMFB_OVERLAY_GET, &ov)) {
-			LOGE("%s: MSMFB_OVERLAY_GET error!", __FUNCTION__);
-			return -errno;
-		}
-
-		*x = ov.dst_rect.x;
-		*y = ov.dst_rect.y;
-		*w = ov.dst_rect.w;
-		*h = ov.dst_rect.h;
-
+		bool ret = obj->getPosition(x, y, w, h, 0);
+		pthread_mutex_unlock(&(m->lock));
+		if (!ret)
+		    return -1;
 		return 0;
-	}
-
-	static int overlay_setRot(int rotator, struct msm_rotator_img_info *ri, int flag) {
-		int result;
-
-		ri->rotations = flag;
-
-		if (flag == MDP_ROT_NOP)
-			ri->enable = 0;
-		else
-			ri->enable = 1;
-
-		result = ioctl(rotator, MSM_ROTATOR_IOCTL_START, ri);
-		if (result < 0)
-			LOGE("%s: MSM_ROTATOR_IOCTL_START failed! = %d\n", __FUNCTION__, result);
-
-		return result;
-	}
-
-	static void overlay_src_swap(struct mdp_overlay *ov) {
-		int tmp;
-
-		tmp = ov->src.width;
-		ov->src.width = ov->src.height;
-		ov->src.height = tmp;
-
-		tmp = ov->src_rect.w;
-		ov->src_rect.w = ov->src_rect.h;
-		ov->src_rect.h = tmp;
 	}
 
 	static int overlay_setParameter(struct overlay_control_device_t *dev,
@@ -510,67 +352,15 @@ public:
 
 		overlay_control_context_t *ctx = (overlay_control_context_t *)dev;
 		overlay_object *obj = static_cast<overlay_object *>(overlay);
-		int result = 0;
-		int flag;
-		int tmp;
-		struct mdp_overlay ov;
+		private_module_t* m = reinterpret_cast<private_module_t*>(
+		                        dev->common.module);
 
-		ov.id = obj->getHwOvId();
-		if (ioctl(obj->getOvFd(), MSMFB_OVERLAY_GET, &ov)) {
-			LOGE("%s: MSMFB_OVERLAY_GET error!", __FUNCTION__);
-			return -errno;
-		}
-
-		/* set this overlay's parameter (talk to the h/w) */
-		switch (param) {
-			case OVERLAY_ROTATION_DEG:
-				/* only 90 rotations are supported, the call fails
-				 * for other values */
-				LOGE("========= ROTATION request - not supported yet!");
-				break;
-			case OVERLAY_DITHER:
-				break;
-			case OVERLAY_TRANSFORM:
-#ifdef USE_MSM_ROTATOR
-				switch ( value ) {
-					case 0:
-						if (ov.user_data[0] & MDP_ROT_90) {
-							tmp = ov.src_rect.y;
-							ov.src_rect.y = ov.src.width - (ov.src_rect.x + ov.src_rect.w);
-							ov.src_rect.x = tmp;
-							overlay_src_swap(&ov);
-							obj->rotator_dest_swap();
-						}
-						flag = MDP_ROT_NOP;
-						ov.user_data[0] = flag;
-						break;
-
-					case OVERLAY_TRANSFORM_ROT_90:
-						if (ov.user_data[0] == 0) {
-							tmp = ov.src_rect.x;
-							ov.src_rect.x = ov.src.height - (ov.src_rect.y + ov.src_rect.h);
-							ov.src_rect.y = tmp;
-							overlay_src_swap(&ov);
-							obj->rotator_dest_swap();
-						}
-						flag = MDP_ROT_90;
-						ov.user_data[0] = flag;
-					   	break;
-					default: return -EINVAL;
-				}
-
-				result = overlay_setRot(obj->getRotFd(), obj->getRot(), flag);
-
-				if (ioctl(obj->getOvFd(), MSMFB_OVERLAY_SET, &ov))
-					LOGE("%s: MSMFB_OVERLAY_SET error!", __FUNCTION__);
-#endif
-				result = -EINVAL;
-				break;
-			default:
-				result = -EINVAL;
-				break;
-		}
-		return result;
+		pthread_mutex_lock(&(m->lock));
+		bool ret = obj->setParameter(param, value, 0);
+		pthread_mutex_unlock(&(m->lock));
+		if (!ret)
+	            return -1;
+                return 0;
 	}
 
 	static int overlay_control_close(struct hw_device_t *dev)
@@ -604,54 +394,43 @@ public:
 		 */
 
 		struct overlay_data_context_t* ctx = (struct overlay_data_context_t*)dev;
-		int i;
+		int ovid = handle_get_ovId(handle);
+		int rotid = handle_get_rotId(handle);
+		int size = handle_get_size(handle);
+		private_module_t* m = reinterpret_cast<private_module_t*>(
+		                        dev->common.module);
+		pthread_mutex_lock(&(m->lock));
 
-		ctx->od.data.memory_id = -1;
-		ctx->od.id = handle_get_ovId(handle);
-		ctx->od_rot.id = handle_get_ovId(handle);
-
-		ctx->mFD = open("/dev/graphics/fb0", O_RDWR, 0);
-		if (ctx->mFD < 0) {
-			LOGE("%s: error opening frame buffer!", __FUNCTION__);
-			return -errno;
-		}
-#ifndef USE_MSM_ROTATOR
-                return 0;
-#else
-		ctx->pmem = open("/dev/pmem_adsp", O_RDWR | O_SYNC);
-		if (ctx->pmem < 0) {
-			LOGE("Could not open pmem device!\n");
-			goto ov_init_fail;
+		ctx->pobjDataChannel[0] = new OverlayDataChannel();
+		if (!ctx->pobjDataChannel[0]->startDataChannel(ovid, rotid,
+		                      size, 0)) {
+		    LOGE("Couldnt start data channel for framebuffer 0");
+		    delete ctx->pobjDataChannel[0];
+		    ctx->pobjDataChannel[0] = 0;
+		    pthread_mutex_unlock(&(m->lock));
+		    return -1;
 		}
 
-		ctx->od_rot.data.memory_id = ctx->pmem;
-		ctx->pmem_offset = handle_get_size(handle);
-		ctx->pmem_addr = (void *) mmap(NULL, ctx->pmem_offset * 2, PROT_READ | PROT_WRITE,
-									   MAP_SHARED, ctx->pmem, 0);
-		if (ctx->pmem_addr == MAP_FAILED) {
-			LOGE("%s(): pmem mmap() failed size=(%d)x2", __FUNCTION__, ctx->pmem_offset);
-			goto ov_init_fail2;
+		char value[PROPERTY_VALUE_MAX];
+		property_get("hw.hdmiON", value, "0");
+		if (!atoi(value)) {
+                    ctx->pobjDataChannel[1] = 0;
+                    pthread_mutex_unlock(&(m->lock));
+                    return 0;
 		}
 
-		ctx->rotator = open("/dev/msm_rotator", O_RDWR, 0);
-		if (ctx->rotator < 0) {
-			LOGE("%s: error opening rotator device!", __FUNCTION__);
-			goto ov_init_fail3;
+		ovid = handle_get_ovId(handle, 1);
+		rotid = handle_get_rotId(handle, 1);
+		ctx->pobjDataChannel[1] = new OverlayDataChannel();
+		if (!ctx->pobjDataChannel[1]->startDataChannel(ovid, rotid,
+		                      size, 1, true)) {
+                    LOGE("Couldnt start data channel for framebuffer 1");
+                    delete ctx->pobjDataChannel[1];
+                    ctx->pobjDataChannel[1] = 0;
 		}
+		pthread_mutex_unlock(&(m->lock));
 
-		ctx->rot.session_id = handle_get_rotId(handle);
-		ctx->rot.dst.memory_id = ctx->pmem;
-		ctx->rot.dst.offset = 0;
 		return 0;
-
-		ov_init_fail3:
-		munmap(ctx->pmem_addr, ctx->pmem_offset * 2);
-		ov_init_fail2:
-		close(ctx->pmem);
-		ov_init_fail:
-		close(ctx->mFD);
-		return -1;
-#endif
 	}
 
 	int overlay_dequeueBuffer(struct overlay_data_device_t *dev,
@@ -672,86 +451,78 @@ public:
 	{
 		/* Mark this buffer for posting and recycle or free overlay_buffer_t. */
 		struct overlay_data_context_t *ctx = (struct overlay_data_context_t*)dev;
-		struct msmfb_overlay_data *odPtr;
-		int result=-1;
-
-		if (ctx->od.data.memory_id == -1) {
-			LOGE("%s: src memory_id is not set!", __FUNCTION__);
-			return result;
+		private_module_t* m = reinterpret_cast<private_module_t*>(
+		                        dev->common.module);
+		pthread_mutex_lock(&(m->lock));
+		bool result = (ctx->pobjDataChannel[0] &&
+		                               ctx->pobjDataChannel[0]->
+		                               queueBuffer((uint32_t) buffer));
+		pthread_mutex_unlock(&(m->lock));
+		if (!result)
+		    LOGE("Queuebuffer failed for framebuffer 0");
+		else {
+		    pthread_mutex_lock(&(m->lock));
+		    result = (ctx->pobjDataChannel[1] &&
+		                               ctx->pobjDataChannel[1]->
+		                               queueBuffer((uint32_t) buffer));
+		    pthread_mutex_unlock(&(m->lock));
+		    if (result)
+		        return 0;
 		}
 
-		ctx->rot.src.memory_id = ctx->od.data.memory_id;
-		ctx->rot.src.offset = (uint32_t) buffer;
-		ctx->rot.dst.offset = (ctx->rot.dst.offset) ? 0 : ctx->pmem_offset;
-
-#ifdef USE_MSM_ROTATOR
-		result = ioctl(ctx->rotator, MSM_ROTATOR_IOCTL_ROTATE, &ctx->rot);
-#endif
-		if (!result) {
-			ctx->od_rot.data.offset = (uint32_t) ctx->rot.dst.offset;
-			odPtr = &ctx->od_rot;
-		} else {
-			ctx->od.data.offset = (uint32_t) buffer;
-			odPtr = &ctx->od;
-		}
-
-
-		if (ioctl(ctx->mFD, MSMFB_OVERLAY_PLAY, odPtr)) {
-			LOGE("%s: MSMFB_OVERLAY_PLAY error!", __FUNCTION__);
-			return -errno;
-		}
-
-		return result;
+		return -1;
 	}
 
 	int overlay_setFd(struct overlay_data_device_t *dev, int fd)
 	{
+		private_module_t* m = reinterpret_cast<private_module_t*>(
+		                        dev->common.module);
+		pthread_mutex_lock(&(m->lock));
 		struct overlay_data_context_t* ctx = (struct overlay_data_context_t*)dev;
 
-		ctx->od.data.memory_id = fd;
+		bool ret = (ctx->pobjDataChannel[0] &&
+		               ctx->pobjDataChannel[0]->setFd(fd));
+		pthread_mutex_unlock(&(m->lock));
+		if (!ret) {
+		    LOGE("set fd failed for framebuffer 0");
+		    return -1;
+		}
+
+		pthread_mutex_lock(&(m->lock));
+		ret = (ctx->pobjDataChannel[1] &&
+		               ctx->pobjDataChannel[1]->setFd(fd));
+		pthread_mutex_unlock(&(m->lock));
+		if (!ret) {
+		    //LOGE("set fd failed for framebuffer 1");
+		}
+
 		return 0;
 	}
 
 	static int overlay_setCrop(struct overlay_data_device_t *dev, uint32_t x,
                            uint32_t y, uint32_t w, uint32_t h)
 	{
-		int tmp;
-		struct mdp_overlay ov;
+		private_module_t* m = reinterpret_cast<private_module_t*>(
+		                        dev->common.module);
 		struct overlay_data_context_t* ctx = (struct overlay_data_context_t*)dev;
-
-		ov.id = ctx->od.id;
-		if (ioctl(ctx->mFD, MSMFB_OVERLAY_GET, &ov)) {
-			LOGE("%s: MSMFB_OVERLAY_GET error!", __FUNCTION__);
-			return -errno;
+		pthread_mutex_lock(&(m->lock));
+		bool ret = (ctx->pobjDataChannel[0] &&
+		               ctx->pobjDataChannel[0]->
+			       setCrop(x, y, w, h));
+		pthread_mutex_unlock(&(m->lock));
+		if (!ret) {
+		    LOGE("set crop failed for framebuffer 0");
+		    return -1;
 		}
 
-		if (ov.user_data[0] == MDP_ROT_90) {
-			tmp = x;
-			x = ov.src.width - (y + h);
-			y = tmp;
-
-			tmp = w;
-			w = h;
-			h = tmp;
-		}
-
-	    if ((ov.src_rect.x == x) &&
-		(ov.src_rect.y == y) &&
-		(ov.src_rect.w == w) &&
-		(ov.src_rect.h == h))
-	            return 0;
-
-	    ov.src_rect.x = x;
-	    ov.src_rect.y = y;
-	    ov.src_rect.w = w;
-	    ov.src_rect.h = h;
-
-            if (ioctl(ctx->mFD, MSMFB_OVERLAY_SET, &ov)) {
-                    LOGE("%s: MSMFB_OVERLAY_SET error!", __FUNCTION__);
-		    return -errno;
-            }
-
-            return 0;
+		/*ret = (ctx->pobjDataChannel[1] &&
+		               ctx->pobjDataChannel[1]->
+			       setCrop(x, y, w, h));
+		if (!ret) {
+		    LOGE("set crop failed for framebuffer 1");
+		    return -1;
+		}*/
+                return 0;
 	}
 
 	void *overlay_getBufferAddress(struct overlay_data_device_t *dev,
@@ -779,12 +550,18 @@ public:
 			 * of the caller).
 			 */
 
-			munmap(ctx->pmem_addr, ctx->pmem_offset * 2);
-#ifdef USE_MSM_ROTATOR
-			close(ctx->rotator);
-			close(ctx->pmem);
-#endif
-			close(ctx->mFD);
+			if (ctx->pobjDataChannel[0]) {
+			    ctx->pobjDataChannel[0]->closeDataChannel();
+			    delete ctx->pobjDataChannel[0];
+			    ctx->pobjDataChannel[0] = 0;
+			}
+
+			if (ctx->pobjDataChannel[1]) {
+			    ctx->pobjDataChannel[1]->closeDataChannel();
+			    delete ctx->pobjDataChannel[1];
+			    ctx->pobjDataChannel[1] = 0;
+			}
+
 			free(ctx);
 		}
 		return 0;
