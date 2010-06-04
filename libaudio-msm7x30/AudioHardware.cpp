@@ -1942,9 +1942,19 @@ status_t AudioHardware::AudioStreamInMSM72xx::set(
 
           mDevices = devices;
           mChannels = *pChannels;
-          mSampleRate = *pRate;
+          aac_enc_cfg.sample_rate = mSampleRate = *pRate;
           mFormat = *pFormat;
           mBufferSize = 2048;
+          if (*pChannels & (AudioSystem::CHANNEL_IN_MONO))
+              aac_enc_cfg.channels =  1;
+          else if (*pChannels & (AudioSystem::CHANNEL_IN_STEREO))
+              aac_enc_cfg.channels =  2;
+          aac_enc_cfg.bit_rate = 128000;
+
+          LOGV("Setting the Config channels is %d", aac_enc_cfg.channels);
+          LOGV("Setting the Config sample_rate is %d", aac_enc_cfg.sample_rate);
+          LOGV("Setting the Config bit_rate is %d", aac_enc_cfg.bit_rate);
+          LOGV("Setting the Config stream_format is %d", aac_enc_cfg.stream_format);
 
           if (ioctl(mFd, AUDIO_SET_AAC_ENC_CONFIG, &aac_enc_cfg))
           {
