@@ -2259,6 +2259,14 @@ ssize_t AudioHardware::AudioStreamInMSM72xx::read( void* buffer, ssize_t bytes)
                    mFirstread = true;
                    break;
                 }
+                /*Typical frame size for AAC is around 250 bytes. So we have
+                 * taken the minimum buffer size as twice of this size i.e.
+                 * 512 to avoid short reads from driver */
+                if(count < 512)
+                {
+                   LOGI("buffer passed to driver %d, is less than the min 512 bytes", count);
+                   break;
+                }
             }
             else if(bytesRead == 0)
             {
