@@ -1327,7 +1327,8 @@ status_t AudioHardware::AudioSessionOutMSM7xxx::setVolume(float left, float righ
         v = 1.0;
     }
 
-    int vol = lrint(v * 100.0);
+    // Ensure to convert the log volume back to linear for LPA
+    int vol = AudioSystem::logToLinear(v);
     LOGV("AudioSessionOutMSM7xxx::setVolume(%f)\n", v);
     LOGV("Setting session volume to %d (available range is 0 to 100)\n", vol);
 
