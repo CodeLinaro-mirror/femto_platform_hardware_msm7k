@@ -823,7 +823,7 @@ audio_io_handle_t AudioPolicyManager::getSession(AudioSystem::stream_type stream
     outputDesc->mChannels = 2;
     outputDesc->mLatency = 0;
     outputDesc->mFlags = (AudioSystem::output_flags)(flags | AudioSystem::OUTPUT_FLAG_DIRECT);
-    outputDesc->mRefCount[stream] = 1;
+    outputDesc->mRefCount[stream] = 0;
     output = mpClientInterface->openSession(&outputDesc->mDevice,
                                     &outputDesc->mFormat,
                                     outputDesc->mFlags,
@@ -838,7 +838,6 @@ audio_io_handle_t AudioPolicyManager::getSession(AudioSystem::stream_type stream
         delete outputDesc;
         return 0;
     }
-    outputDesc->changeRefCount(stream, 1);
     mOutputs.add(output, outputDesc);
     mLPADecodeOutput = output;
     mLPAStreamType   = stream;
@@ -853,6 +852,8 @@ void AudioPolicyManager::releaseSession(audio_io_handle_t output)
         LOGW("releaseSession() releasing unknown output %d", output);
         return;
     }
+
+    AudioPolicyManager::stopOutput(output, mLPAStreamType);
     delete mOutputs.valueAt(index);
     mOutputs.removeItem(output);
     mLPADecodeOutput = -1;
@@ -970,13 +971,13 @@ status_t AudioPolicyManager::stopOutput(audio_io_handle_t output, AudioSystem::s
                 newDevice = getDeviceForStrategy(STRATEGY_PHONE);
             } else if (outputDesc->isUsedByStrategy(STRATEGY_SONIFICATION) ||
                  (mLPADecodeOutput != -1 &&
-                  mOutputs.valueFor(mLPADecodeOutput)->isUsedByStrategy(STRATEGY_SONIFICATION)) ){
+                  mOutputs.valueFor(mHardwareOutput)->isUsedByStrategy(STRATEGY_SONIFICATION)) ){
                 newDevice = getDeviceForStrategy(STRATEGY_SONIFICATION);
             } else if (mPhoneState == AudioSystem::MODE_IN_CALL) {
                 newDevice = getDeviceForStrategy(STRATEGY_PHONE);
             } else if (outputDesc->isUsedByStrategy(STRATEGY_MEDIA) ||
                  (mLPADecodeOutput != -1 &&
-                  mOutputs.valueFor(mLPADecodeOutput)->isUsedByStrategy(STRATEGY_MEDIA)) ){
+                  mOutputs.valueFor(mHardwareOutput)->isUsedByStrategy(STRATEGY_MEDIA)) ){
                 newDevice = getDeviceForStrategy(STRATEGY_MEDIA);
             } else if (outputDesc->isUsedByStrategy(STRATEGY_DTMF)) {
                 newDevice = getDeviceForStrategy(STRATEGY_DTMF);
