@@ -970,14 +970,18 @@ status_t AudioPolicyManager::stopOutput(audio_io_handle_t output, AudioSystem::s
             if (outputDesc->isUsedByStrategy(STRATEGY_PHONE)) {
                 newDevice = getDeviceForStrategy(STRATEGY_PHONE);
             } else if (outputDesc->isUsedByStrategy(STRATEGY_SONIFICATION) ||
-                 (mLPADecodeOutput != -1 &&
-                  mOutputs.valueFor(mHardwareOutput)->isUsedByStrategy(STRATEGY_SONIFICATION)) ){
+                 (mLPADecodeOutput == output &&
+                  mOutputs.valueFor(mHardwareOutput)->isUsedByStrategy(STRATEGY_SONIFICATION)) ||
+                  (mHardwareOutput == output && mLPADecodeOutput != -1 &&
+                  mOutputs.valueFor(mLPADecodeOutput)->isUsedByStrategy(STRATEGY_SONIFICATION)) ) {
                 newDevice = getDeviceForStrategy(STRATEGY_SONIFICATION);
             } else if (mPhoneState == AudioSystem::MODE_IN_CALL) {
                 newDevice = getDeviceForStrategy(STRATEGY_PHONE);
             } else if (outputDesc->isUsedByStrategy(STRATEGY_MEDIA) ||
-                 (mLPADecodeOutput != -1 &&
-                  mOutputs.valueFor(mHardwareOutput)->isUsedByStrategy(STRATEGY_MEDIA)) ){
+                 (mLPADecodeOutput == output &&
+                  mOutputs.valueFor(mHardwareOutput)->isUsedByStrategy(STRATEGY_MEDIA)) ||
+                  (mHardwareOutput == output && mLPADecodeOutput != -1 &&
+                  mOutputs.valueFor(mLPADecodeOutput)->isUsedByStrategy(STRATEGY_MEDIA)) ){
                 newDevice = getDeviceForStrategy(STRATEGY_MEDIA);
             } else if (outputDesc->isUsedByStrategy(STRATEGY_DTMF)) {
                 newDevice = getDeviceForStrategy(STRATEGY_DTMF);
