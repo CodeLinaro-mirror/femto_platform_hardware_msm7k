@@ -275,6 +275,7 @@ public:
     virtual status_t    initCheck();
 
     virtual status_t    setVoiceVolume(float volume);
+    virtual status_t    setFmVolume(float volume);
     virtual status_t    setMasterVolume(float volume);
 
     virtual status_t    setMode(int mode);
@@ -326,6 +327,8 @@ private:
     uint32_t    getInputSampleRate(uint32_t sampleRate);
     bool        checkOutputStandby();
     status_t    doRouting(AudioStreamInMSM72xx *input, uint32_t devices = -1);
+    status_t    enableFM(int sndDevice);
+    status_t    disableFM();
 
     class AudioStreamOutMSM72xx : public AudioStreamOut {
     public:
@@ -437,6 +440,7 @@ private:
             static const uint32_t inputSamplingRates[];
             bool        mInit;
             bool        mMicMute;
+            int         mFmFd;
             bool        mBluetoothNrec;
             uint32_t    mBluetoothId;
             AudioStreamOutMSM72xx*  mOutput;

@@ -64,6 +64,8 @@
 #define EVRC_DEVICE_IN "/dev/msm_evrc_in"
 #define QCELP_DEVICE_IN "/dev/msm_qcelp_in"
 #define AAC_DEVICE_IN "/dev/msm_aac_in"
+#define FM_DEVICE  "/dev/msm_fm"
+
 #define AMRNB_FRAME_SIZE 32
 #define EVRC_FRAME_SIZE 23
 #define QCELP_FRAME_SIZE 35
@@ -110,6 +112,7 @@ static uint32_t DEVICE_TTY_HEADSET_MONO_TX = 12; //tty_headset_mono_tx
 static uint32_t DEVICE_BT_SCO_RX = 17; //bt_sco_rx
 static uint32_t DEVICE_BT_SCO_TX = 18; //bt_sco_tx
 static uint32_t DEVICE_SPEAKER_HEADSET_RX = 13; //headset_stereo_speaker_stereo_rx
+static uint32_t DEVICE_FMRADIO_STEREO_TX = 14;
 
 int dev_cnt = 0;
 const char ** name = NULL;
@@ -306,6 +309,7 @@ static status_t updateDeviceInfo(int rx_device,int tx_device) {
         switch(temp_ptr->stream_type) {
             case PCM_PLAY:
             case LPA_DECODE:
+            case FM_RADIO:
             LOGV("The node type is %d and decoder id is set to %d", temp_ptr->stream_type, temp_ptr->dec_id);
                 if(rx_device == INVALID_DEVICE)
                     return -1;
@@ -411,7 +415,7 @@ free(device_list);
 AudioHardware::AudioHardware() :
     mInit(false), mMicMute(true), mBluetoothNrec(true), mBluetoothId(0),
     mOutput(0), mSndEndpoints(NULL), mCurSndDevice(-1),
-    mTtyMode(TTY_OFF), mDualMicEnabled(false)
+    mTtyMode(TTY_OFF), mDualMicEnabled(false), mFmFd(-1)
 {
 
         int control;
@@ -472,6 +476,8 @@ AudioHardware::AudioHardware() :
                 index = DEVICE_BT_SCO_TX;
             else if(strcmp((char*)name[i],"headset_stereo_speaker_stereo_rx") == 0)
                 index = DEVICE_SPEAKER_HEADSET_RX;
+            else if(strcmp((char*)name[i],"fmradio_stereo_tx") == 0)
+                index = DEVICE_FMRADIO_STEREO_TX;
             else
                 continue;
             LOGV("index = %d",index);
@@ -701,33 +707,6 @@ status_t AudioHardware::setParameters(const String8& keyValuePairs)
             doRouting(NULL);
         }
     }
-    key = String8(FM_NAME_KEY);
-    if(param.get(key,value) == NO_ERROR)
-    {
-       if(value == FM_VALUE_HANDSET) {
-           fmState  = FM_ON;
-           fmDevice = SND_DEVICE_FM_HANDSET;
-           doRouting(NULL);
-
-       }
-       else if(value == FM_VALUE_SPEAKER) {
-           fmState  = FM_ON;
-           fmDevice = SND_DEVICE_FM_SPEAKER;
-           doRouting(NULL);
-       }
-       if(value == FM_VALUE_HEADSET) {
-           fmState  = FM_ON;
-           fmDevice = SND_DEVICE_FM_HEADSET;
-           doRouting(NULL);
-       }
-       else if(value == FM_VALUE_FALSE) {
-           fmState = FM_OFF;
-           // Need to provide some device id for FM routing to go through
-           fmDevice = SND_DEVICE_FM_HANDSET;
-           doRouting(NULL);
-       }
-    }
-
     key = String8(DUALMIC_KEY);
     if (param.get(key, value) == NO_ERROR) {
         if (value == "true") {
@@ -845,6 +824,32 @@ status_t AudioHardware::setVoiceVolume(float v)
         return -1;
     }
     LOGV("msm_set_voice_rx_vol(%d) succeeded",vol);
+    return NO_ERROR;
+}
+
+status_t AudioHardware::setFmVolume(float v)
+{
+    if (v < 0.0) {
+        LOGW("setFmVolume(%f) under 0.0, assuming 0.0\n", v);
+        v = 0.0;
+    } else if (v > 1.0) {
+        LOGW("setFmVolume(%f) over 1.0, assuming 1.0\n", v);
+        v = 1.0;
+    }
+    int vol = lrint(v * 100.0);
+    LOGV("setFmVolume(%f)\n", v);
+    LOGV("Setting FM volume to %d (available range is 0 to 100)\n", vol);
+    Routing_table* temp = NULL;
+    temp = getNodeByStreamType(FM_RADIO);
+    if(temp == NULL){
+        LOGV("No Active FM stream is running");
+        return NO_ERROR;
+    }
+    if(msm_set_volume(temp->dec_id, vol)) {
+        LOGE("msm_set_volume(%d) failed for FM errno = %d",vol,errno);
+        return -1;
+    }
+    LOGV("msm_set_volume(%d) for FM succeeded",vol);
     return NO_ERROR;
 }
 
@@ -968,7 +973,7 @@ static status_t do_route_audio_rpc(uint32_t device,
             //Enable TX device
            if(new_tx_device !=INVALID_DEVICE && (enableDevice(new_tx_device,1) == -1))
                return -1;
-           if(!isDeviceListEmpty()) 
+           if(!isDeviceListEmpty())
                updateDeviceInfo(new_rx_device,new_tx_device);
             // start Voice call
             LOGE("Starting voice call and UnMuting the call");
@@ -1036,11 +1041,7 @@ status_t AudioHardware::doRouting(AudioStreamInMSM72xx *input,uint32_t outputDev
         outputDevices = mOutput->devices();
     }
 
-    // handle fm device routing separately
-    if(fmState != FM_INVALID && fmDevice != INVALID_DEVICE) {
-        ret = doAudioRouteOrMute(fmDevice);
-        return ret;
-    }
+
 
     if (input != NULL) {
         uint32_t inputDevice = input->devices();
@@ -1048,7 +1049,8 @@ status_t AudioHardware::doRouting(AudioStreamInMSM72xx *input,uint32_t outputDev
         // ignore routing device information when we start a recording in voice
         // call
         // Recording will happen through currently active tx device
-        if(inputDevice == AudioSystem::DEVICE_IN_VOICE_CALL)
+        if((inputDevice == AudioSystem::DEVICE_IN_VOICE_CALL) ||
+           (inputDevice == AudioSystem::DEVICE_IN_FM_RX))
             return NO_ERROR;
         if (inputDevice != 0) {
             if (inputDevice & AudioSystem::DEVICE_IN_BLUETOOTH_SCO_HEADSET) {
@@ -1143,7 +1145,14 @@ status_t AudioHardware::doRouting(AudioStreamInMSM72xx *input,uint32_t outputDev
         }
     }
 
-    LOGI("Routing sndDevice = %d mCurSndDevice = %d\n",sndDevice, mCurSndDevice);
+    if ((outputDevices & AudioSystem::DEVICE_OUT_FM) && (mFmFd == -1)){
+        enableFM(sndDevice);
+    }
+    if ((mFmFd != -1) && !(outputDevices & AudioSystem::DEVICE_OUT_FM)){
+        disableFM();
+    }
+
+
     if (sndDevice != -1 && sndDevice != mCurSndDevice) {
         ret = doAudioRouteOrMute(sndDevice);
         mCurSndDevice = sndDevice;
@@ -1151,6 +1160,79 @@ status_t AudioHardware::doRouting(AudioStreamInMSM72xx *input,uint32_t outputDev
 
     return ret;
 }
+
+status_t AudioHardware::enableFM(int sndDevice)
+{
+    LOGE("enableFM");
+    status_t status = NO_INIT;
+    unsigned short session_id = INVALID_DEVICE;
+    status = ::open(FM_DEVICE, O_RDWR);
+    if (status < 0) {
+           LOGE("Cannot open FM_DEVICE errno: %d", errno);
+           goto Error;
+    }
+    mFmFd = status;
+    if(ioctl(mFmFd, AUDIO_GET_SESSION_ID, &session_id)) {
+           LOGE("AUDIO_GET_SESSION_ID failed*********");
+           goto Error;
+    }
+
+    if(msm_en_device(DEV_ID(DEVICE_FMRADIO_STEREO_TX), 1)) {
+           LOGE("msm_en_device failed for device cur_rx %d", cur_rx);
+           goto Error;
+    }
+    if(msm_route_stream(PCM_PLAY, session_id, DEV_ID(DEVICE_FMRADIO_STEREO_TX), 1)) {
+           LOGE("msm_route_stream failed");
+           goto Error;
+    }
+    addToTable(session_id,cur_rx,INVALID_DEVICE,FM_RADIO,true);
+    if(sndDevice == mCurSndDevice) {
+        msm_en_device(DEV_ID(cur_rx), 1);
+        msm_route_stream(PCM_PLAY,session_id,DEV_ID(cur_rx),1);
+    }
+    status = ioctl(mFmFd, AUDIO_START, 0);
+    if (status < 0) {
+            LOGE("Cannot do AUDIO_START");
+            goto Error;
+    }
+    return NO_ERROR;
+    Error:
+    if (mFmFd >= 0) {
+        ::close(mFmFd);
+        mFmFd = -1;
+    }
+    return NO_ERROR;
+}
+
+status_t AudioHardware::disableFM()
+{
+    LOGE("disableFM");
+    Routing_table* temp = NULL;
+    temp = getNodeByStreamType(FM_RADIO);
+    if(temp == NULL)
+        return 0;
+    if (mFmFd >= 0) {
+            ::close(mFmFd);
+            mFmFd = -1;
+    }
+    if(msm_route_stream(PCM_PLAY, temp->dec_id, DEV_ID(DEVICE_FMRADIO_STEREO_TX), 0)) {
+           LOGE("msm_route_stream failed");
+           return 0;
+    }
+    if(msm_en_device(DEV_ID(DEVICE_FMRADIO_STEREO_TX), 0)) {
+        LOGE("msm_en_device failed for device cur_rx %d", cur_rx);
+    }
+    deleteFromTable(FM_RADIO);
+    if(!getNodeByStreamType(VOICE_CALL) && !getNodeByStreamType(LPA_DECODE)
+        && !getNodeByStreamType(PCM_PLAY)) {
+        if(msm_en_device(DEV_ID(cur_rx), 0)) {
+            LOGV("msm_en_device[%d],1 failed errno = %d",DEV_ID(cur_rx),errno);
+            return 0;
+        }
+    }
+    return NO_ERROR;
+}
+
 
 status_t AudioHardware::checkMicMute()
 {
@@ -1501,7 +1583,7 @@ status_t AudioHardware::AudioStreamOutMSM72xx::standby()
         return -1;
     }
     deleteFromTable(PCM_PLAY);
-    if(!getNodeByStreamType(VOICE_CALL) && !getNodeByStreamType(LPA_DECODE)) {
+    if(!getNodeByStreamType(VOICE_CALL) && !getNodeByStreamType(LPA_DECODE) && !getNodeByStreamType(FM_RADIO)) {
         if(msm_en_device(DEV_ID(cur_rx), 0)) {
             LOGE("Disabling device failed for cur_rx %d", cur_rx);
             return 0;
@@ -2025,24 +2107,46 @@ ssize_t AudioHardware::AudioStreamInMSM72xx::read( void* buffer, ssize_t bytes)
         if (status != NO_ERROR) {
             return -1;
         }
-        if(ioctl(mFd, AUDIO_GET_SESSION_ID, &dec_id)) {
-            LOGE("AUDIO_GET_SESSION_ID failed*********");
-            return -1;
+        if((mDevices == AudioSystem::DEVICE_IN_FM_RX) || (mDevices == AudioSystem::DEVICE_IN_FM_RX_A2DP) ){
+            if(ioctl(mFd, AUDIO_GET_SESSION_ID, &dec_id)) {
+                LOGE("AUDIO_GET_SESSION_ID failed*********");
+                return -1;
+            }
+
+            if(msm_en_device(DEV_ID(DEVICE_FMRADIO_STEREO_TX), 1)) {
+                LOGE("msm_en_device failed");
+                return -1;
+             }
+
+            if(msm_route_stream(PCM_REC, dec_id, DEV_ID(DEVICE_FMRADIO_STEREO_TX), 1)) {
+                LOGE("msm_route_stream failed");
+                return -1;
+            }
+
+            //addToTable(dec_id,cur_tx,INVALID_DEVICE,PCM_REC,true);
+            mFirstread = false;
         }
-        LOGV("dec_id = %d,cur_tx= %d",dec_id,cur_tx);
-        if(cur_tx == INVALID_DEVICE)
-            cur_tx = DEVICE_HANDSET_TX;
-        if(msm_en_device(DEV_ID(cur_tx), 1)) {
-            LOGE("msm_en_device failed");
-            return -1;
+        else{
+            if(ioctl(mFd, AUDIO_GET_SESSION_ID, &dec_id)) {
+                LOGE("AUDIO_GET_SESSION_ID failed*********");
+                return -1;
+            }
+            LOGV("dec_id = %d,cur_tx= %d",dec_id,cur_tx);
+            if(cur_tx == INVALID_DEVICE)
+                cur_tx = DEVICE_HANDSET_TX;
+            if(msm_en_device(DEV_ID(cur_tx), 1)) {
+                LOGE("msm_en_device failed");
+                return -1;
+            }
+            if(msm_route_stream(PCM_REC, dec_id, DEV_ID(cur_tx), 1)) {
+                LOGE("msm_route_stream failed");
+                return -1;
+            }
+            addToTable(dec_id,cur_tx,INVALID_DEVICE,PCM_REC,true);
+            mFirstread = false;
         }
-        if(msm_route_stream(PCM_REC, dec_id, DEV_ID(cur_tx), 1)) {
-            LOGE("msm_route_stream failed");
-            return -1;
-        }
-        addToTable(dec_id,cur_tx,INVALID_DEVICE,PCM_REC,true);
-        mFirstread = false;
     }
+
 
     if (mState < AUDIO_INPUT_STARTED) {
         if (ioctl(mFd, AUDIO_START, 0)) {
