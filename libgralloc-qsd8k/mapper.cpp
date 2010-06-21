@@ -24,9 +24,12 @@
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <sys/ioctl.h>
+#include <linux/ashmem.h>
 
 #include <cutils/log.h>
 #include <cutils/atomic.h>
+#include <cutils/ashmem.h>
 
 #include <hardware/hardware.h>
 #include <hardware/gralloc.h>
@@ -54,13 +57,19 @@ static int gralloc_map(gralloc_module_t const* module,
         void** vaddr)
 {
     private_handle_t* hnd = (private_handle_t*)handle;
+    void *mappedAddress;
     if (!(hnd->flags & private_handle_t::PRIV_FLAGS_FRAMEBUFFER)) {
         size_t size = hnd->size;
 #if PMEM_HACK
         size += hnd->offset;
 #endif
-        void* mappedAddress = mmap(0, size,
+        if (hnd->flags & private_handle_t::PRIV_FLAGS_USES_ASHMEM) {
+            mappedAddress = mmap(0, size,
+                PROT_READ|PROT_WRITE, MAP_SHARED | MAP_POPULATE, hnd->fd, 0);
+        } else {
+            mappedAddress = mmap(0, size,
                 PROT_READ|PROT_WRITE, MAP_SHARED, hnd->fd, 0);
+        }
         if (mappedAddress == MAP_FAILED) {
             LOGE("Could not mmap handle %p, fd=%d (%s)",
                     handle, hnd->fd, strerror(errno));
@@ -170,7 +179,8 @@ int terminateBuffer(gralloc_module_t const* module,
 
     if (hnd->lockState & private_handle_t::LOCK_STATE_MAPPED) {
         // this buffer was mapped, unmap it now
-        if (hnd->flags & private_handle_t::PRIV_FLAGS_USES_PMEM) {
+        if (hnd->flags & private_handle_t::PRIV_FLAGS_USES_PMEM ||
+            hnd->flags & private_handle_t::PRIV_FLAGS_USES_ASHMEM) {
             if (hnd->pid != getpid()) {
                 // ... unless it's a "master" pmem buffer, that is a buffer
                 // mapped in the process it's been allocated.
@@ -295,11 +305,18 @@ int gralloc_unlock(gralloc_module_t const* module,
 
     // If this was locked for a software write, send an ioctl to flush the cache
     if ( hnd->swWrite == 1) {
-        struct pmem_addr pmem_addr;
-        pmem_addr.vaddr = hnd->base;
-        pmem_addr.offset = hnd->offset;
-        pmem_addr.length = hnd->size;
-        ioctl( hnd->fd, PMEM_CLEAN_CACHES,  &pmem_addr);
+        if (hnd->flags & private_handle_t::PRIV_FLAGS_USES_PMEM) {
+            struct pmem_addr pmem_addr;
+            pmem_addr.vaddr = hnd->base;
+            pmem_addr.offset = hnd->offset;
+            pmem_addr.length = hnd->size;
+            ioctl( hnd->fd, PMEM_CLEAN_CACHES,  &pmem_addr);
+        } else if ((hnd->flags & private_handle_t::PRIV_FLAGS_USES_ASHMEM)) {
+            unsigned long addr = hnd->base + hnd->offset;
+            if(ioctl(hnd->fd, ASHMEM_CACHE_CLEAN_RANGE, NULL)) {
+                LOGE("ASHMEM_CACHE_CLEAN_RANGE ioctl failed (%s)", strerror(errno));
+            }
+        }
     }
 
     return 0;

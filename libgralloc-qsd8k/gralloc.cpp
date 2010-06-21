@@ -28,8 +28,10 @@
 #include <sys/ioctl.h>
 
 #include <cutils/ashmem.h>
+#include <cutils/properties.h>
 #include <cutils/log.h>
 #include <cutils/atomic.h>
+#include <linux/ashmem.h>
 
 #include <hardware/hardware.h>
 #include <hardware/gralloc.h>
@@ -242,6 +244,7 @@ static int gralloc_alloc_buffer(alloc_device_t* dev,
     void* base = 0;
     int offset = 0;
     int lockState = 0;
+    char property[PROPERTY_VALUE_MAX];
 
     size = roundUpToPageSize(size);
     
@@ -257,10 +260,32 @@ static int gralloc_alloc_buffer(alloc_device_t* dev,
 
     if ((flags & private_handle_t::PRIV_FLAGS_USES_PMEM) == 0) {
 try_ashmem:
-        fd = ashmem_create_region("gralloc-buffer", size);
+        char name[ASHMEM_NAME_LEN];
+        flags |= private_handle_t::PRIV_FLAGS_USES_ASHMEM;
+        snprintf(name, ASHMEM_NAME_LEN, "gralloc-buffer-%x", (unsigned int)pHandle);
+        int prot = PROT_READ | PROT_WRITE;
+        fd = ashmem_create_region(name, size);
         if (fd < 0) {
             LOGE("couldn't create ashmem (%s)", strerror(errno));
             err = -errno;
+        } else {
+            if (ashmem_set_prot_region(fd, prot) < 0) {
+                LOGE("ashmem_set_prot_region(fd=%d, prot=%x) failed (%s)",
+                    fd, prot, strerror(-errno));
+                close(fd);
+                err = -errno;
+            } else {
+                base = mmap(0, size, prot, MAP_SHARED, fd, 0);
+                if (base == MAP_FAILED) {
+                    LOGE("alloc mmap(fd=%d, size=%d, prot=%x) failed (%s)",
+                        fd, size, prot, strerror(-errno));
+                    close(fd);
+                    err = -errno;
+                } else {
+                    lockState |= private_handle_t::LOCK_STATE_MAPPED;
+                    memset((char*)base + offset, 0, size);
+                }
+            }
         }
     } else {
         private_module_t* m = reinterpret_cast<private_module_t*>(
@@ -310,8 +335,9 @@ try_ashmem:
                 //LOGD_IF(!err, "allocating pmem size=%d, offset=%d", size, offset);
             }
         } else {
-            if ((usage & GRALLOC_USAGE_HW_2D) == 0) {
-                // the caller didn't request PMEM, so we can try something else
+            if ((usage & GRALLOC_USAGE_HW_2D) == 0 ||
+        ((property_get("debug.sf.hw", property, NULL) > 0) && atoi(property))) {
+                // the caller didn't request PMEM or GPU composition is on, so we can try something else
                 flags &= ~private_handle_t::PRIV_FLAGS_USES_PMEM;
                 err = 0;
                 goto try_ashmem;
@@ -429,6 +455,18 @@ static int gralloc_free(alloc_device_t* dev,
                     // because it would give that process access to someone else's
                     // surfaces, which would be a security breach.
                     sAllocator.deallocate(hnd->offset);
+                }
+            }
+        } else {
+            if (hnd->flags & private_handle_t::PRIV_FLAGS_USES_ASHMEM) {
+                // free ashmem
+                if (hnd->fd >= 0) {
+                    if (hnd->base) {
+                        int err = munmap((void*)hnd->base, hnd->size);
+                        LOGE_IF(err<0, "ASHMEM_UNMAP failed (%s), "
+                            "fd=%d, sub.offset=%d, sub.size=%d",
+                            strerror(errno), hnd->fd, hnd->offset, hnd->size);
+                    }
                 }
             }
         }
