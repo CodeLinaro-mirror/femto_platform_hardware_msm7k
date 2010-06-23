@@ -47,6 +47,10 @@
 #include <cutils/properties.h>
 #endif
 
+#if defined(HDMI_DUAL_DISPLAY)
+using overlay::Overlay;
+#endif
+
 /*****************************************************************************/
 
 enum {
@@ -127,6 +131,51 @@ static void *disp_loop(void *ptr)
         m->info.activate = FB_ACTIVATE_VBL;
         m->info.yoffset = offset / m->finfo.line_length;
 
+#if defined(HDMI_DUAL_DISPLAY)
+        if (m->pobjOverlay) {
+            pthread_mutex_lock(&m->overlayLock);
+            Overlay* pTemp = m->pobjOverlay;
+            char property_value[PROPERTY_VALUE_MAX];
+            property_get("hw.hdmiON", property_value, "0");
+            if (!atoi(property_value))
+                pTemp->closeChannel();
+            else if (atoi(property_value) && !m->videoOverlay) {
+                if (!pTemp->isChannelUP()) {
+                   if (pTemp->startChannel(m->info.xres, m->info.yres,
+                                 m->fbFormat, 1))
+                        pTemp->setFd(m->framebuffer->fd);
+                   else
+                       pTemp->closeChannel();
+                }
+
+                if (pTemp->isChannelUP()) {
+                    int width = pTemp->getFBWidth();
+                    int height = pTemp->getFBHeight(), x = 0;
+                    int fbwidth = m->info.xres, fbheight = m->info.yres;
+                    if (fbwidth < fbheight && !(m->orientation)) {
+                        x = (width - fbwidth) / 2;
+                        if (x < 0)
+                            x = 0;
+                        if (fbwidth < width)
+                            width = fbwidth;
+                        if (fbheight < height)
+                            height = fbheight;
+                        pTemp->setParameter(OVERLAY_TRANSFORM,
+                                           0);
+                    }
+                    else
+                        pTemp->setParameter(OVERLAY_TRANSFORM,
+                                           OVERLAY_TRANSFORM_ROT_270);
+                    pTemp->setPosition(x, 0, width, height);
+                    pTemp->queueBuffer(offset);
+                }
+            }
+            else
+                pTemp->closeChannel();
+            pthread_mutex_unlock(&m->overlayLock);
+        }
+#endif
+
         if (ioctl(m->framebuffer->fd, FBIOPUT_VSCREENINFO, &m->info) == -1) {
             LOGE("ERROR FBIOPUT_VSCREENINFO failed; frame not displayed");
         }
@@ -149,6 +198,34 @@ static void *disp_loop(void *ptr)
     }
     return NULL;
 }
+
+#if defined(HDMI_DUAL_DISPLAY)
+static int fb_videoOverlayStarted(struct framebuffer_device_t* dev, int started)
+{
+    private_module_t* m = reinterpret_cast<private_module_t*>(
+            dev->common.module);
+    pthread_mutex_lock(&m->overlayLock);
+    Overlay* pTemp = m->pobjOverlay;
+    if (started && pTemp) {
+        pTemp->closeChannel();
+        m->videoOverlay = true;
+    }
+    else
+        m->videoOverlay = false;
+    pthread_mutex_unlock(&m->overlayLock);
+    return 0;
+}
+
+static int fb_orientationChanged(struct framebuffer_device_t* dev, int orientation)
+{
+    private_module_t* m = reinterpret_cast<private_module_t*>(
+            dev->common.module);
+    pthread_mutex_lock(&m->overlayLock);
+    m->orientation = orientation;
+    pthread_mutex_unlock(&m->overlayLock);
+    return 0;
+}
+#endif
 
 static int fb_post(struct framebuffer_device_t* dev, buffer_handle_t buffer)
 {
@@ -516,6 +593,13 @@ int mapFrameBufferLocked(struct private_module_t* module)
     }
     module->framebuffer->base = intptr_t(vaddr);
     memset(vaddr, 0, fbSize);
+
+#if defined(HDMI_DUAL_DISPLAY)
+    /* Overlay for HDMI*/
+    pthread_mutex_init(&(module->overlayLock), NULL);
+    module->pobjOverlay = new Overlay();
+#endif
+
     return 0;
 }
 
@@ -561,6 +645,10 @@ int fb_device_open(hw_module_t const* module, const char* name,
         dev->device.post            = fb_post;
         dev->device.setUpdateRect = 0;
         dev->device.compositionComplete = fb_compositionComplete;
+#if defined(HDMI_DUAL_DISPLAY)
+        dev->device.orientationChanged = fb_orientationChanged;
+        dev->device.videoOverlayStarted = fb_videoOverlayStarted;
+#endif
 
         private_module_t* m = (private_module_t*)module;
         status = mapFrameBuffer(m);

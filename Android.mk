@@ -15,11 +15,11 @@
 # limitations under the License.
 #
 
-common_msm_dirs := liblights librpc
-msm7k_dirs := $(common_msm_dirs) boot libaudio libcopybit libgralloc-qsd8k
-qsd8k_dirs := $(common_msm_dirs) libaudio-qsd8k libcopybit libgralloc-qsd8k
-msm8660_dirs := $(common_msm_dirs) liboverlay libgralloc-qsd8k
-msm7x30_dirs := $(common_msm_dirs) libaudio-msm7x30 liboverlay libgralloc-msm7x30
+common_msm_dirs := liblights librpc libgralloc-qsd8k
+msm7k_dirs := $(common_msm_dirs) boot libaudio libcopybit
+qsd8k_dirs := $(common_msm_dirs) libaudio-qsd8k libcopybit
+msm8660_dirs := $(common_msm_dirs) liboverlay
+msm7x30_dirs := $(common_msm_dirs) libaudio-msm7x30 liboverlay
 
 ifeq ($(TARGET_BOARD_PLATFORM),msm7k)
     ifeq "$(findstring msm7630,$(TARGET_PRODUCT))" "msm7630"
