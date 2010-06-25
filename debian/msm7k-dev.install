@@ -1,0 +1,4 @@
+usr/lib/lib*.so
+usr/lib/*.la
+librpc/librpc.h usr/include/qcom/
+librpc/rpc/*.h usr/include/qcom/rpc/

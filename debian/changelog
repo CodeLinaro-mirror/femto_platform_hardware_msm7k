@@ -1,0 +1,5 @@
+msm7k (0.0.1-1) unstable; urgency=low
+
+  * Initial Debian packaging
+
+ -- Linux Build <linux.build@quicinc.com>  Wed, 23 Jun 2010 12:07:48 -0600
