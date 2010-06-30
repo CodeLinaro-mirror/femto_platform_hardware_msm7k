@@ -1,10 +1,11 @@
 AC_PREREQ(2.61)
 AC_INIT([msm7k],
 	1.0.0)
-AM_INIT_AUTOMAKE([-Wall gnu])
+AM_INIT_AUTOMAKE([-Wall gnu foreign])
 AM_MAINTAINER_MODE
 AC_CONFIG_SRCDIR([librpc/svc.c])
 AC_CONFIG_HEADER([config.h])
+AC_CONFIG_MACRO_DIR([m4])
 
 # Checks for programs.
 AC_PROG_CC
