@@ -49,6 +49,8 @@
 #define QCELP_FRAME_SIZE 35
 
 namespace android {
+
+Mutex   mDeviceSwitchLock;
 static int audpre_index, tx_iir_index;
 static void * acoustic;
 const uint32_t AudioHardware::inputSamplingRates[] = {
@@ -269,6 +271,8 @@ static status_t updateDeviceInfo(int rx_device,int tx_device) {
     bool isRxDeviceEnabled = false,isTxDeviceEnabled = false;
     Routing_table *temp_ptr,*temp_head;
     temp_head = head;
+
+    Mutex::Autolock lock(mDeviceSwitchLock);
 
     if(temp_head->next == NULL) {
         LOGE("simple device switch");
@@ -1204,6 +1208,9 @@ status_t AudioHardware::AudioSessionOutMSM7xxx::set(
 
     if(sessionId >= 0) {
         LOGV("AudioSessionOutMSM7xxx::set() Adding LPA_DECODE Node to Table");
+
+        Mutex::Autolock lock(mDeviceSwitchLock);
+
         addToTable(sessionId,cur_rx,INVALID_DEVICE,LPA_DECODE,true);
 
         LOGV("msm_en_device(cur_rx = %d, dev_id = %d)",cur_rx,DEV_ID(cur_rx));
@@ -1214,7 +1221,7 @@ status_t AudioHardware::AudioSessionOutMSM7xxx::set(
 
         LOGV("msm_route_stream(PCM_PLAY,%d,%d,0)",sessionId,DEV_ID(cur_rx));
         if(msm_route_stream(PCM_PLAY,sessionId,DEV_ID(cur_rx),1)) {
-            LOGV("msm_route_stream(PCM_PLAY,%d,%d,1) failed",sessionId,DEV_ID(cur_rx));
+            LOGE("msm_route_stream(PCM_PLAY,%d,%d,1) failed",sessionId,DEV_ID(cur_rx));
         }
         mSessionId = sessionId;
     }
@@ -1437,6 +1444,9 @@ ssize_t AudioHardware::AudioStreamOutMSM72xx::write(const void* buffer, size_t b
             LOGV("dec_id = %d\n",dec_id);
             if(cur_rx == INVALID_DEVICE)
                 return 0;
+
+            Mutex::Autolock lock(mDeviceSwitchLock);
+
             LOGV("cur_rx for pcm playback = %d",cur_rx);
             if(msm_en_device(DEV_ID(cur_rx), 1)) {
                 LOGE("msm_en_device failed for device cur_rx %d", cur_rx);
