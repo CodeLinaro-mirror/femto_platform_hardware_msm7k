@@ -285,6 +285,17 @@ static status_t updateDeviceInfo(int rx_device,int tx_device) {
     return NO_ERROR;
     }
 
+    if(rx_device == INVALID_DEVICE || tx_device == INVALID_DEVICE)
+    {
+        return -1;
+    }
+
+
+    // Update the current rx and tx devices.
+    cur_rx = rx_device;
+    cur_tx = tx_device;
+    LOGE("Current rx is updated to [%d] and current tx is updated to [%d]", cur_rx, cur_tx);
+
     while(temp_head->next != NULL) {
         temp_ptr = temp_head->next;
         switch(temp_ptr->stream_type) {
@@ -309,8 +320,6 @@ static status_t updateDeviceInfo(int rx_device,int tx_device) {
                     LOGV("msm_route_stream(PCM_PLAY,%d,%d,1) failed",temp_ptr->dec_id,DEV_ID(rx_device));
                 }
                 modifyActiveDeviceOfStream(temp_ptr->stream_type,rx_device,INVALID_DEVICE);
-                cur_tx = tx_device ;
-                cur_rx = rx_device ;
                 break;
             case PCM_REC:
 
@@ -330,8 +339,6 @@ static status_t updateDeviceInfo(int rx_device,int tx_device) {
                     LOGV("msm_route_stream(PCM_REC,%d,%d,1) failed",temp_ptr->dec_id,DEV_ID(tx_device));
                 }
                 modifyActiveDeviceOfStream(PCM_REC,tx_device,INVALID_DEVICE);
-                cur_tx = tx_device ;
-                cur_rx = rx_device ;
                 break;
             case VOICE_CALL:
 
@@ -367,8 +374,6 @@ static status_t updateDeviceInfo(int rx_device,int tx_device) {
                     enableDevice(tx_device,1);
                 }
 
-                cur_rx = rx_device;
-                cur_tx = tx_device;
                 modifyActiveDeviceOfStream(VOICE_CALL,cur_rx,cur_tx);
                 break;
             default:
@@ -2019,6 +2024,9 @@ ssize_t AudioHardware::AudioStreamInMSM72xx::read( void* buffer, ssize_t bytes)
             LOGE("AUDIO_GET_SESSION_ID failed*********");
             return -1;
         }
+
+        Mutex::Autolock lock(mDeviceSwitchLock);
+
         LOGV("dec_id = %d,cur_tx= %d",dec_id,cur_tx);
         if(cur_tx == INVALID_DEVICE)
             cur_tx = DEVICE_HANDSET_TX;

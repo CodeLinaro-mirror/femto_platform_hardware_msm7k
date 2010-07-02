@@ -844,9 +844,47 @@ audio_io_handle_t AudioPolicyManager::getSession(AudioSystem::stream_type stream
     return output;
 }
 
+void AudioPolicyManager::pauseSession(audio_io_handle_t output, AudioSystem::stream_type stream)
+{
+    LOGV("pauseSession() Output [%d] and stream is [%d]", output, stream);
+
+    if ( (output == mLPADecodeOutput) &&
+         (stream == mLPAStreamType) ) {
+
+        mLPAActiveOuput = mLPADecodeOutput;
+        mLPAActiveStreamType = mLPAStreamType;
+        mLPADecodeOutput = -1;
+        mLPAStreamType = AudioSystem::DEFAULT;
+        mLPAMuted = false;
+    }
+}
+
+void AudioPolicyManager::resumeSession(audio_io_handle_t output, AudioSystem::stream_type stream)
+{
+    LOGV("resumeSession() Output [%d] and stream is [%d]", output, stream);
+
+    if (output == mLPAActiveOuput)
+    {
+        mLPADecodeOutput = mLPAActiveOuput;
+        mLPAStreamType = stream;
+        AudioPolicyManager::startOutput(mLPADecodeOutput, mLPAStreamType);
+
+        // Set Volume if the music stream volume is changed in the Pause state of LPA Jagan
+        mLPAActiveOuput = -1;
+        mLPAActiveStreamType = AudioSystem::DEFAULT;
+    }
+}
+
 void AudioPolicyManager::releaseSession(audio_io_handle_t output)
 {
     LOGV("releaseSession() %d", output);
+
+    // This means the Output is put into Pause state
+    if (output == mLPAActiveOuput && mLPADecodeOutput == -1) {
+        mLPADecodeOutput = mLPAActiveOuput;
+        mLPAStreamType = mLPAActiveStreamType;
+    }
+
     ssize_t index = mOutputs.indexOfKey(output);
     if (index < 0) {
         LOGW("releaseSession() releasing unknown output %d", output);
@@ -857,6 +895,10 @@ void AudioPolicyManager::releaseSession(audio_io_handle_t output)
     delete mOutputs.valueAt(index);
     mOutputs.removeItem(output);
     mLPADecodeOutput = -1;
+    mLPAActiveOuput = -1;
+    mLPAStreamType = AudioSystem::DEFAULT;
+    mLPAActiveStreamType = AudioSystem::DEFAULT;
+    mLPAMuted = false;
 }
 
 status_t AudioPolicyManager::startOutput(audio_io_handle_t output, AudioSystem::stream_type stream)
