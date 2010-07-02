@@ -9,10 +9,10 @@ Package: msm7k-dev
 Section: libdevel
 Architecture: any
 Depends: msm7k (= ${binary:Version})
-Description: Qualcomm librpc for MSM7k - development files
+Description: librpc for MSM7k - development files
 
 Package: msm7k
 Section: libs
 Architecture: any
 Depends: ${shlibs:Depends}, ${misc:Depends}
-Description: Qualcomm librpc for MSM7k
+Description: librpc for MSM7k
