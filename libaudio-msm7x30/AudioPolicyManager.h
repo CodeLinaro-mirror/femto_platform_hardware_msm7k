@@ -1,5 +1,6 @@
 /*
  * Copyright (C) 2009 The Android Open Source Project
+ * Copyright (c) 2009, Code Aurora Forum. All rights reserved.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -30,9 +31,28 @@ class AudioPolicyManager: public AudioPolicyManagerBase
 
 public:
                 AudioPolicyManager(AudioPolicyClientInterface *clientInterface)
-                : AudioPolicyManagerBase(clientInterface) {}
+                : AudioPolicyManagerBase(clientInterface) {
+                    mLPADecodeOutput = -1;
+                    mLPAMuted = false;
+                    mLPAStreamType = AudioSystem::DEFAULT;
+                }
 
         virtual ~AudioPolicyManager() {}
+
+        // AudioPolicyInterface
+        virtual status_t setDeviceConnectionState(AudioSystem::audio_devices device,
+                                                          AudioSystem::device_connection_state state,
+                                                          const char *device_address);
+        virtual void setPhoneState(int state);
+        virtual audio_io_handle_t getSession(AudioSystem::stream_type stream,
+                                            uint32_t format,
+                                            AudioSystem::output_flags flags,
+                                            int32_t  sessionId);
+        virtual void pauseSession(audio_io_handle_t output, AudioSystem::stream_type stream);
+        virtual void resumeSession(audio_io_handle_t output, AudioSystem::stream_type stream);
+        virtual void releaseSession(audio_io_handle_t output);
+        virtual status_t startOutput(audio_io_handle_t output, AudioSystem::stream_type stream);
+        virtual status_t stopOutput(audio_io_handle_t output, AudioSystem::stream_type stream);
 
 protected:
         // true is current platform implements a back microphone
@@ -41,6 +61,17 @@ protected:
         // true is current platform supports suplication of notifications and ringtones over A2DP output
         virtual bool a2dpUsedForSonification() const { return true; }
 #endif
+        // change the route of the specified output
+        void setOutputDevice(audio_io_handle_t output, uint32_t device, bool force = false, int delayMs = 0);
+        // check that volume change is permitted, compute and send new volume to audio hardware
+        status_t checkAndSetVolume(int stream, int index, audio_io_handle_t output, uint32_t device, int delayMs = 0, bool force = false);
+        // Mute or unmute the stream on the specified output
+        void setStreamMute(int stream, bool on, audio_io_handle_t output, int delayMs = 0);
+        audio_io_handle_t mLPADecodeOutput;           // active output handler
+        audio_io_handle_t mLPAActiveOuput;           // LPA Output Handler during inactive state
 
+        bool    mLPAMuted;
+        AudioSystem::stream_type  mLPAStreamType;
+        AudioSystem::stream_type  mLPAActiveStreamType;
 };
 };

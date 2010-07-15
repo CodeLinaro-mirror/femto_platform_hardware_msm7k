@@ -1452,7 +1452,7 @@ status_t AudioHardware::AudioSessionOutMSM7xxx::setVolume(float left, float righ
         LOGE("msm_set_volume(%d %f) failed errno = %d",mSessionId, vol,errno);
         return -1;
     }
-    LOGV("msm_set_volume(%d) succeeded",vol);
+    LOGV("msm_set_volume(%f) succeeded",vol);
     return NO_ERROR;
 }
 
