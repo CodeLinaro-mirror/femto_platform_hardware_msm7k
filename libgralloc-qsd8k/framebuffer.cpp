@@ -132,8 +132,46 @@ static void *disp_loop(void *ptr)
         m->info.yoffset = offset / m->finfo.line_length;
 
 #if defined(HDMI_DUAL_DISPLAY)
+        pthread_mutex_lock(&m->overlayLock);
+        m->currentOffset = offset;
+        pthread_cond_signal(&(m->overlayPost));
+        pthread_mutex_unlock(&m->overlayLock);
+#endif
+        if (ioctl(m->framebuffer->fd, FBIOPUT_VSCREENINFO, &m->info) == -1) {
+            LOGE("ERROR FBIOPUT_VSCREENINFO failed; frame not displayed");
+        }
+
+        if (m->mddi_panel || (cur_buf == -1)) {
+            // MDDI: mark buf as avail since it has been copied
+            pthread_mutex_lock(&(m->avail[nxtBuf.idx].lock));
+            m->avail[nxtBuf.idx].is_avail = true;
+            pthread_cond_signal(&(m->avail[nxtBuf.idx].cond));
+            pthread_mutex_unlock(&(m->avail[nxtBuf.idx].lock));
+        } else {
+            // LCDC: can't release this buffer till another post happens
+            pthread_mutex_lock(&(m->avail[cur_buf].lock));
+            m->avail[cur_buf].is_avail = true;
+            pthread_cond_signal(&(m->avail[cur_buf].cond));
+            pthread_mutex_unlock(&(m->avail[cur_buf].lock));
+
+        }
+        cur_buf = nxtBuf.idx;
+    }
+    return NULL;
+}
+
+#if defined(HDMI_DUAL_DISPLAY)
+static void *hdmi_ui_loop(void *ptr)
+{
+    private_module_t* m = reinterpret_cast<private_module_t*>(
+            ptr);
+    while (1) {
+        pthread_mutex_lock(&m->overlayLock);
+        pthread_cond_wait(&(m->overlayPost), &(m->overlayLock));
+        if (m->exitHDMIUILoop)
+            return NULL;
+
         if (m->pobjOverlay) {
-            pthread_mutex_lock(&m->overlayLock);
             Overlay* pTemp = m->pobjOverlay;
             char property_value[PROPERTY_VALUE_MAX];
             property_get("hw.hdmiON", property_value, "0");
@@ -184,39 +222,17 @@ static void *disp_loop(void *ptr)
                         pTemp->setParameter(OVERLAY_TRANSFORM,
                                            0);
                     pTemp->setPosition(x, 0, width, height);
-                    pTemp->queueBuffer(offset);
+                    pTemp->queueBuffer(m->currentOffset);
                 }
             }
             else
                 pTemp->closeChannel();
-            pthread_mutex_unlock(&m->overlayLock);
         }
-#endif
-
-        if (ioctl(m->framebuffer->fd, FBIOPUT_VSCREENINFO, &m->info) == -1) {
-            LOGE("ERROR FBIOPUT_VSCREENINFO failed; frame not displayed");
-        }
-
-        if (m->mddi_panel || (cur_buf == -1)) {
-            // MDDI: mark buf as avail since it has been copied
-            pthread_mutex_lock(&(m->avail[nxtBuf.idx].lock));
-            m->avail[nxtBuf.idx].is_avail = true;
-            pthread_cond_signal(&(m->avail[nxtBuf.idx].cond));
-            pthread_mutex_unlock(&(m->avail[nxtBuf.idx].lock));
-        } else {
-            // LCDC: can't release this buffer till another post happens
-            pthread_mutex_lock(&(m->avail[cur_buf].lock));
-            m->avail[cur_buf].is_avail = true;
-            pthread_cond_signal(&(m->avail[cur_buf].cond));
-            pthread_mutex_unlock(&(m->avail[cur_buf].lock));
-
-        }
-        cur_buf = nxtBuf.idx;
+        pthread_mutex_unlock(&m->overlayLock);
     }
     return NULL;
 }
 
-#if defined(HDMI_DUAL_DISPLAY)
 static int fb_videoOverlayStarted(struct framebuffer_device_t* dev, int started)
 {
     private_module_t* m = reinterpret_cast<private_module_t*>(
@@ -226,9 +242,12 @@ static int fb_videoOverlayStarted(struct framebuffer_device_t* dev, int started)
     if (started && pTemp) {
         pTemp->closeChannel();
         m->videoOverlay = true;
+        pthread_cond_signal(&(m->overlayPost));
     }
-    else
+    else {
         m->videoOverlay = false;
+        pthread_cond_signal(&(m->overlayPost));
+    }
     pthread_mutex_unlock(&m->overlayLock);
     return 0;
 }
@@ -614,7 +633,12 @@ int mapFrameBufferLocked(struct private_module_t* module)
 #if defined(HDMI_DUAL_DISPLAY)
     /* Overlay for HDMI*/
     pthread_mutex_init(&(module->overlayLock), NULL);
+    pthread_cond_init(&(module->overlayPost), NULL);
     module->pobjOverlay = new Overlay();
+    module->currentOffset = 0;
+    module->exitHDMIUILoop = false;
+    pthread_t hdmiUIThread;
+    pthread_create(&hdmiUIThread, NULL, &hdmi_ui_loop, (void *) module);
 #endif
 
     return 0;
@@ -633,6 +657,14 @@ static int mapFrameBuffer(struct private_module_t* module)
 static int fb_close(struct hw_device_t *dev)
 {
     fb_context_t* ctx = (fb_context_t*)dev;
+#if defined(HDMI_DUAL_DISPLAY)
+    private_module_t* m = reinterpret_cast<private_module_t*>(
+            ctx->device.common.module);
+    pthread_mutex_lock(&m->overlayLock);
+    m->exitHDMIUILoop = true;
+    pthread_cond_signal(&(m->overlayPost));
+    pthread_mutex_unlock(&m->overlayLock);
+#endif
     if (ctx) {
         free(ctx);
     }
