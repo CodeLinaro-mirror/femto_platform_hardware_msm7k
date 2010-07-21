@@ -495,10 +495,12 @@ audio_io_handle_t AudioPolicyManager::getSession(AudioSystem::stream_type stream
                                     sessionId);
 
     // only accept an output with the requeted parameters
-    if ((format != 0 && format != outputDesc->mFormat) ) {
-        LOGV("openSession() failed opening direct output: format %d, sessionId %d",
-                format, sessionId);
-        mpClientInterface->closeOutput(output);
+    if ((format != 0 && format != outputDesc->mFormat) || !output) {
+        LOGE("openSession() failed opening a session: format %d, sessionId %d output %d",
+                format, sessionId, output);
+        if(output) {
+            mpClientInterface->closeSession(output);
+        }
         delete outputDesc;
         return 0;
     }
