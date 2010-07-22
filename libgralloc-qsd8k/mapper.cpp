@@ -35,6 +35,7 @@
 #include <hardware/gralloc.h>
 
 #include "gralloc_priv.h"
+#include "gr.h"
 #include <sys/ioctl.h>
 #include <linux/android_pmem.h>
 
@@ -334,12 +335,15 @@ int gralloc_perform(struct gralloc_module_t const* module,
     switch (operation) {
         case GRALLOC_MODULE_PERFORM_CREATE_HANDLE_FROM_BUFFER: {
             int fd = va_arg(args, int);
-            size_t size = va_arg(args, size_t);
+            int width = va_arg(args, int);
+            int height = va_arg(args, int);
+            int format = va_arg(args, int);
             size_t offset = va_arg(args, size_t);
             void* base = va_arg(args, void*);
             native_handle_t** handle = va_arg(args, native_handle_t**);
             private_handle_t* hnd = (private_handle_t*)native_handle_create(
                     private_handle_t::sNumFds, private_handle_t::sNumInts);
+            size_t size = calculateBufferSize(width, height, format);
             hnd->magic = private_handle_t::sMagic;
             hnd->fd = fd;
             hnd->flags = private_handle_t::PRIV_FLAGS_USES_PMEM;
@@ -355,4 +359,51 @@ int gralloc_perform(struct gralloc_module_t const* module,
 
     va_end(args);
     return res;
+}
+
+size_t calculateBufferSize(int width, int height, int format)
+{
+    if(!width || !height)
+        return 0;
+
+    size_t size = 0;
+
+    switch (format)
+    {
+        case HAL_PIXEL_FORMAT_YCbCr_420_SP_TILED: {
+            int aligned_height = (height + 31) & ~31;
+            int pitch     = (width + 127) & ~127;
+            size = pitch * aligned_height;
+            size = (size + 8191) & ~8191;
+            int secondPlaneOffset = size;
+
+            aligned_height = ((height >> 1) + 31) & ~31;
+            size += pitch * aligned_height;
+            size = (size + 8191) & ~8191;
+            break;
+        }
+        case HAL_PIXEL_FORMAT_YCrCb_420_SP_ADRENO: {
+            int aligned_height = (height + 31) & ~31;
+            int pitch = (width + 31) & ~31;
+            size = pitch * aligned_height;
+            size  = (size + 4095) & ~4095;
+            int secondPlaneOffset = size;
+
+            pitch = 2 * (((width >> 1) + 31) & ~31);
+            aligned_height = ((height >> 1) + 31) & ~31;
+            size += pitch * aligned_height;
+            size = (size + 4095) & ~4095;
+            break;
+        }
+        case HAL_PIXEL_FORMAT_YCrCb_420_SP:
+        case HAL_PIXEL_FORMAT_YCbCr_420_SP: {
+            /* Camera and video YUV 420 semi-planar buffers are allocated with
+             size equal to w * h * 1.5 */
+            size = width * height * 3/2;
+            break;
+        }
+        default:
+            break;
+    }
+    return size;
 }
