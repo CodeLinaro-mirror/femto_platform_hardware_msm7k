@@ -1,6 +1,6 @@
 Source: msm7k
 Priority: extra
-Maintainer:
+Maintainer: Linux Build <linux.build@codeaurora.org>
 Build-Depends: debhelper (>= 7), libtool, autoconf, linux-headers-2.6.32-1
 Standards-Version: 3.8.1
 Section: libs
