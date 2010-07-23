@@ -173,7 +173,10 @@ struct private_module_t {
     Overlay* pobjOverlay;
     bool orientation;
     bool videoOverlay;
+    uint32_t currentOffset;
+    bool exitHDMIUILoop;
     pthread_mutex_t overlayLock;
+    pthread_cond_t overlayPost;
 #endif
 };
 
