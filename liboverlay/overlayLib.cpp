@@ -459,8 +459,11 @@ bool OverlayControlChannel::setParameter(int param, int value) {
 	mRotInfo.rotations = mOVInfo.user_data[0];
 	if (mOVInfo.user_data[0])
 	    mRotInfo.enable = 1;
-	else
+	else {
+	    if(mRotInfo.src.format == MDP_Y_CRCB_H2V2_TILE)
+		mOVInfo.src.format = MDP_Y_CRCB_H2V2_TILE;
 	    mRotInfo.enable = 0;
+        }
 	if (ioctl(mRotFD, MSM_ROTATOR_IOCTL_START, &mRotInfo)) {
 	    reportError("setParameter, rotator start failed");
 	    return false;
