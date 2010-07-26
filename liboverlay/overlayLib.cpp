@@ -596,27 +596,38 @@ bool OverlayDataChannel::openDevices(int fbnum) {
             mFD = -1;
             return false;
         }
-        mPmemFD = open("/dev/pmem_adsp", O_RDWR | O_SYNC);
-        if (mPmemFD < 0) {
-            reportError("Cant open pmem_adsp ");
-            close(mFD);
-            mFD = -1;
-	    close(mRotFD);
-	    mRotFD = -1;
-            return false;
-        }
-        mPmemAddr = (void *) mmap(NULL, mPmemOffset * 2, PROT_READ | PROT_WRITE,
-        MAP_SHARED, mPmemFD, 0);
+
+        mPmemAddr = MAP_FAILED;
+        mPmemFD = open("/dev/pmem_smipool", O_RDWR | O_SYNC);
+        if(mPmemFD >= 0)
+             mPmemAddr = (void *) mmap(NULL, mPmemOffset * 2, PROT_READ | PROT_WRITE,
+                         MAP_SHARED, mPmemFD, 0);
+
         if (mPmemAddr == MAP_FAILED) {
-            reportError("Cant map pmem_adsp ");
-            close(mFD);
-            mFD = -1;
-            close(mPmemFD);
-            mPmemFD = -1;
-	    close(mRotFD);
-	    mRotFD = -1;
-            return false;
+            mPmemFD = open("/dev/pmem_adsp", O_RDWR | O_SYNC);
+            if (mPmemFD < 0) {
+                reportError("Cant open pmem_adsp ");
+                close(mFD);
+                mFD = -1;
+                close(mRotFD);
+                mRotFD = -1;
+                return false;
+           } else {
+                mPmemAddr = (void *) mmap(NULL, mPmemOffset * 2, PROT_READ | PROT_WRITE,
+                    MAP_SHARED, mPmemFD, 0);
+                if (mPmemAddr == MAP_FAILED) {
+                    reportError("Cant map pmem_adsp ");
+                    close(mFD);
+                    mFD = -1;
+                    close(mPmemFD);
+                    mPmemFD = -1;
+                    close(mRotFD);
+                    mRotFD = -1;
+                    return false;
+                }
+            }
         }
+
         mOvDataRot.data.memory_id = mPmemFD;
         mRotData.dst.memory_id = mPmemFD;
         mRotData.dst.offset = 0;
