@@ -20,6 +20,7 @@ include $(CLEAR_VARS)
 LOCAL_PRELINK_MODULE := false
 LOCAL_MODULE_PATH := $(TARGET_OUT_SHARED_LIBRARIES)
 LOCAL_SHARED_LIBRARIES := liblog libcutils
+LOCAL_C_INCLUDES += $(LOCAL_PATH)/../libgralloc-qsd8k
 LOCAL_SRC_FILES := overlayLib.cpp
 LOCAL_MODULE := liboverlay
 include $(BUILD_SHARED_LIBRARY)

@@ -16,6 +16,7 @@
  */
 
 #include "overlayLib.h"
+#include "gralloc_priv.h"
 /* Helper functions */
 
 static int get_mdp_format(int format) {
@@ -136,6 +137,17 @@ bool Overlay::setFd(int fd) {
 
 bool Overlay::queueBuffer(uint32_t offset) {
     return objOvDataChannel.queueBuffer(offset);
+}
+
+bool Overlay::queueBuffer(buffer_handle_t buffer) {
+    private_handle_t const* hnd = reinterpret_cast
+                                   <private_handle_t const*>(buffer);
+    const size_t offset = hnd->offset;
+    const int fd = hnd->fd;
+    if (setFd(fd)) {
+        return queueBuffer(offset);
+    }
+    return false;
 }
 
 OverlayControlChannel::OverlayControlChannel() : mNoRot(false), mFD(-1), mRotFD(-1) {
@@ -551,6 +563,9 @@ bool OverlayDataChannel::startDataChannel(
 	       int fbnum, bool norot) {
     int ovid, rotid, size;
     mNoRot = norot;
+    memset(&mOvData, 0, sizeof(mOvData));
+    memset(&mOvDataRot, 0, sizeof(mOvDataRot));
+    memset(&mRotData, 0, sizeof(mRotData));
     if (objOvCtrlChannel.getOvSessionID(ovid) &&
             objOvCtrlChannel.getRotSessionID(rotid) &&
 	    objOvCtrlChannel.getSize(size)) {
@@ -612,6 +627,9 @@ bool OverlayDataChannel::openDevices(int fbnum) {
 
 bool OverlayDataChannel::startDataChannel(int ovid, int rotid, int size,
                                    int fbnum, bool norot) {
+    memset(&mOvData, 0, sizeof(mOvData));
+    memset(&mOvDataRot, 0, sizeof(mOvDataRot));
+    memset(&mRotData, 0, sizeof(mRotData));
     mNoRot = norot;
     mOvData.data.memory_id = -1;
     mOvData.id = ovid;
@@ -635,6 +653,9 @@ bool OverlayDataChannel::closeDataChannel() {
     }
     close(mFD);
     mFD = -1;
+    memset(&mOvData, 0, sizeof(mOvData));
+    memset(&mOvDataRot, 0, sizeof(mOvDataRot));
+    memset(&mRotData, 0, sizeof(mRotData));
 
     return true;
 }

@@ -135,6 +135,7 @@ public:
     int getFBWidth() const;
     int getFBHeight() const;
     bool getOrientation(int& orientation) const;
+    bool queueBuffer(buffer_handle_t buffer);
 };
 
 };
