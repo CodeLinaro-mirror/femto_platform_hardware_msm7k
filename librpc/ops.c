@@ -12,17 +12,32 @@
 #include <errno.h>
 
 #define DUMP_DATA 0
+/* Wait for server in seconds, 0 - no wait, -ve - infinite wait */
+#define SERVER_WAIT_DURATION 0
+#define POLL_INTERVAL_MS 500
 
 int r_open(const char *router)
 {
   char name[32];
   struct stat statbuf;
   int handle;
+  struct timespec polling_timer;
+  int poll_count;
 
   if (stat("/dev/oncrpc", &statbuf) == 0)
       snprintf(name, sizeof(name), "/dev/oncrpc/%s", router);
   else
       snprintf(name, sizeof(name), "/dev/%s", router);
+
+  polling_timer.tv_sec = 0;
+  polling_timer.tv_nsec = (POLL_INTERVAL_MS * 1000000);
+  poll_count = SERVER_WAIT_DURATION * (1000 / POLL_INTERVAL_MS);
+
+  while (stat(name, &statbuf) && poll_count) {
+      nanosleep(&polling_timer, NULL);
+      if (poll_count > 0)
+          poll_count--;
+  }
 
   handle = open(name, O_RDWR, 0);
 
