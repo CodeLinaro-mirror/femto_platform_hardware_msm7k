@@ -66,6 +66,7 @@ public:
         virtual void releaseSession(audio_io_handle_t output);
         virtual status_t startOutput(audio_io_handle_t output, AudioSystem::stream_type stream);
         virtual status_t stopOutput(audio_io_handle_t output, AudioSystem::stream_type stream);
+        virtual void setForceUse(AudioSystem::force_use usage, AudioSystem::forced_config config);
 
 protected:
         // true is current platform implements a back microphone
