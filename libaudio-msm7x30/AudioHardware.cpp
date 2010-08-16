@@ -1753,7 +1753,60 @@ status_t AudioHardware::AudioStreamInMSM72xx::set(
     }
     status_t status =0;
     struct msm_voicerec_mode voc_rec_cfg;
-    if(*pFormat == AUDIO_HW_IN_FORMAT)
+    if(devices == AudioSystem::DEVICE_IN_FM_RX_A2DP) {
+        status = ::open("/dev/msm_a2dp_in", O_RDWR);
+        if (status < 0) {
+            LOGE("Cannot open /dev/msm_a2dp_in errno: %d", errno);
+            goto Error;
+        }
+        mFd = status;
+        // configuration
+        LOGV("get config");
+        struct msm_audio_config config;
+        status = ioctl(mFd, AUDIO_GET_CONFIG, &config);
+        if (status < 0) {
+            LOGE("Cannot read config");
+            goto Error;
+        }
+
+        LOGV("set config");
+        config.channel_count = AudioSystem::popCount(*pChannels);
+        config.sample_rate = *pRate;
+        config.buffer_size = bufferSize();
+        config.buffer_count = 2;
+        config.codec_type = CODEC_TYPE_PCM;
+        status = ioctl(mFd, AUDIO_SET_CONFIG, &config);
+        if (status < 0) {
+            LOGE("Cannot set config");
+            if (ioctl(mFd, AUDIO_GET_CONFIG, &config) == 0) {
+                if (config.channel_count == 1) {
+                    *pChannels = AudioSystem::CHANNEL_IN_MONO;
+                } else {
+                    *pChannels = AudioSystem::CHANNEL_IN_STEREO;
+                }
+                *pRate = config.sample_rate;
+            }
+            goto Error;
+        }
+
+        LOGV("confirm config");
+        status = ioctl(mFd, AUDIO_GET_CONFIG, &config);
+        if (status < 0) {
+            LOGE("Cannot read config");
+            goto Error;
+        }
+        LOGV("buffer_size: %u", config.buffer_size);
+        LOGV("buffer_count: %u", config.buffer_count);
+        LOGV("channel_count: %u", config.channel_count);
+        LOGV("sample_rate: %u", config.sample_rate);
+
+        mDevices = devices;
+        mFormat = AUDIO_HW_IN_FORMAT;
+        mChannels = *pChannels;
+        mSampleRate = config.sample_rate;
+        mBufferSize = config.buffer_size;
+    }
+    else if(*pFormat == AUDIO_HW_IN_FORMAT)
     {
         // open audio input device
         status = ::open("/dev/msm_pcm_in", O_RDWR);
