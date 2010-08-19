@@ -346,7 +346,11 @@ int gralloc_perform(struct gralloc_module_t const* module,
             size_t size = calculateBufferSize(width, height, format);
             hnd->magic = private_handle_t::sMagic;
             hnd->fd = fd;
+	    #ifdef USE_ASHMEM
+	    hnd->flags = private_handle_t::PRIV_FLAGS_USES_ASHMEM;
+	    #else
             hnd->flags = private_handle_t::PRIV_FLAGS_USES_PMEM;
+	    #endif
             hnd->size = size;
             hnd->offset = offset;
             hnd->base = intptr_t(base) + offset;

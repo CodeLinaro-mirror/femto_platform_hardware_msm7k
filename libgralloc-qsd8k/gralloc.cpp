@@ -191,10 +191,14 @@ static int init_pmem_area_locked(private_module_t* m)
     if (master_fd >= 0) {
         
         size_t size;
+#ifdef USE_ASHMEM
+    size = 0x152000; //set PMEM to hold 1 720p video clip and not more
+#else
 #ifndef SF_MEM_ST1X
         size = 23<<20;   // 23 MiB
 #else
         size = 64<<20;   // 64 MiB
+#endif
 #endif
         sAllocator.setSize(size);
 
@@ -247,7 +251,7 @@ static int gralloc_alloc_buffer(alloc_device_t* dev,
     char property[PROPERTY_VALUE_MAX];
 
     size = roundUpToPageSize(size);
-    
+#ifndef USE_ASHMEM
     if (usage & GRALLOC_USAGE_HW_TEXTURE) {
         // enable pmem in that case, so our software GL can fallback to
         // the copybit module.
@@ -257,7 +261,11 @@ static int gralloc_alloc_buffer(alloc_device_t* dev,
     if (usage & GRALLOC_USAGE_HW_2D) {
         flags |= private_handle_t::PRIV_FLAGS_USES_PMEM;
     }
-
+#else
+    if (usage & GRALLOC_USAGE_HW_PMEM){
+        flags |= private_handle_t::PRIV_FLAGS_USES_PMEM;
+    }
+#endif
     if ((flags & private_handle_t::PRIV_FLAGS_USES_PMEM) == 0) {
 try_ashmem:
         char name[ASHMEM_NAME_LEN];
