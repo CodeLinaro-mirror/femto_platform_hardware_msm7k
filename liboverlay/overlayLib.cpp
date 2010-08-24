@@ -35,6 +35,7 @@ static int get_mdp_format(int format) {
         return MDP_Y_CRCB_H2V2;
     case OVERLAY_FORMAT_YCrCb_420_SP_TILE:
         return MDP_Y_CRCB_H2V2_TILE;
+    case OVERLAY_FORMAT_YCrCb_420_SP_INTERLACE: return MDP_Y_CRCB_H2V2;
     }
     return -1;
 }
@@ -209,7 +210,7 @@ bool OverlayControlChannel::openDevices(int fbnum) {
 }
 
 bool OverlayControlChannel::setOverlayInformation(int w, int h,
-                                                 int format) {
+                                                 int format, int flags) {
     int origW, origH, xoff, yoff;
 
     mOVInfo.id = MSMFB_NEW_REQUEST;
@@ -248,7 +249,7 @@ bool OverlayControlChannel::setOverlayInformation(int w, int h,
     mOVInfo.z_order = 0;
     mOVInfo.alpha = 0xff;
     mOVInfo.transp_mask = 0xffffffff;
-    mOVInfo.flags = 0;
+    mOVInfo.flags = flags;
     mOVInfo.is_fg = 1;
     mSize = get_size(format, w, h);
     return true;
@@ -310,16 +311,21 @@ bool OverlayControlChannel::startControlChannel(int w, int h,
     fb_fix_screeninfo finfo;
     fb_var_screeninfo vinfo;
     int hw_format;
+    int flags = 0;
     hw_format = get_mdp_format(format);
     if (hw_format < 0) {
 	reportError("Unsupported format");
         return false;
     }
 
+    if (format == OVERLAY_FORMAT_YCrCb_420_SP_INTERLACE) {
+        flags |= MDP_DEINTERLACE;
+    }
+
     if (!openDevices(fbnum))
         return false;
 
-    if (!setOverlayInformation(w, h, hw_format))
+    if (!setOverlayInformation(w, h, hw_format, flags))
         return false;
 
     return startOVRotatorSessions(w, h, hw_format);

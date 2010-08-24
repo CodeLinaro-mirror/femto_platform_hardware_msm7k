@@ -58,7 +58,7 @@ class OverlayControlChannel {
     mdp_overlay mOVInfo;
     msm_rotator_img_info mRotInfo;
     bool openDevices(int fbnum = -1);
-    bool setOverlayInformation(int w, int h, int format);
+    bool setOverlayInformation(int w, int h, int format, int flags);
     bool startOVRotatorSessions(int w, int h, int format);
     void swapOVRotWidthHeight();
 
