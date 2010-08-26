@@ -845,9 +845,8 @@ status_t AudioHardware::setFmVolume(float v)
         LOGW("setFmVolume(%f) over 1.0, assuming 1.0\n", v);
         v = 1.0;
     }
-    int vol = lrint(v * 100.0);
-    LOGV("setFmVolume(%f)\n", v);
-    LOGV("Setting FM volume to %d (available range is 0 to 100)\n", vol);
+    float vol = v * 100.0;
+    LOGV("setFmVolume(%f)\n", vol);
     Routing_table* temp = NULL;
     temp = getNodeByStreamType(FM_RADIO);
     if(temp == NULL){
