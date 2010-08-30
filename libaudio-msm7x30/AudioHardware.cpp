@@ -1808,7 +1808,7 @@ status_t AudioHardware::AudioStreamInMSM72xx::set(
     else if(*pFormat == AUDIO_HW_IN_FORMAT)
     {
         // open audio input device
-        status = ::open("/dev/msm_pcm_in", O_RDWR);
+        status = ::open("/dev/msm_pcm_in", O_RDONLY);
         if (status < 0) {
             LOGE("Cannot open /dev/msm_pcm_in errno: %d", errno);
             goto Error;
@@ -1865,7 +1865,7 @@ status_t AudioHardware::AudioStreamInMSM72xx::set(
     {
           LOGI("Recording format: EVRC");
           // open evrc input device
-          status = ::open(EVRC_DEVICE_IN, O_RDWR);
+          status = ::open(EVRC_DEVICE_IN, O_RDONLY);
           if (status < 0) {
               LOGE("Cannot open evrc device for read");
               goto Error;
@@ -1934,7 +1934,7 @@ status_t AudioHardware::AudioStreamInMSM72xx::set(
     {
           LOGI("Recording format: QCELP");
           // open qcelp input device
-          status = ::open(QCELP_DEVICE_IN, O_RDWR);
+          status = ::open(QCELP_DEVICE_IN, O_RDONLY);
           if (status < 0) {
               LOGE("Cannot open qcelp device for read");
               goto Error;
@@ -2004,7 +2004,7 @@ status_t AudioHardware::AudioStreamInMSM72xx::set(
     {
           LOGI("Recording format: AMR_NB");
           // open amr_nb input device
-          status = ::open(AMRNB_DEVICE_IN, O_RDWR);
+          status = ::open(AMRNB_DEVICE_IN, O_RDONLY);
           if (status < 0) {
               LOGE("Cannot open amr_nb device for read");
               goto Error;
