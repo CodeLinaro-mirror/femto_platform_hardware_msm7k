@@ -25,6 +25,7 @@
 using android::Mutex;
 
 #define USE_MSM_ROTATOR
+#define EVEN_OUT(x) if (x & 0x0001) {x--;}
 /*****************************************************************************/
 
 using namespace overlay;
@@ -281,20 +282,18 @@ public:
 		}
 		else {
 			int width = w, height = h, x, y;
-			int ratioW, ratioH;
-
 			int fbWidthHDMI = overlay->getFBWidth(1);
 			int fbHeightHDMI = overlay->getFBHeight(1);
 
 			if (width * fbHeightHDMI >
 					fbWidthHDMI * height) {
 				height = fbWidthHDMI * height / width;
-				height = (height ^ 1);
+				EVEN_OUT(height);
 				width = fbWidthHDMI;
 			} else if (width * fbHeightHDMI <
 					fbWidthHDMI * height) {
 				width = fbHeightHDMI * width / height;
-				width = (width ^ 1);
+				EVEN_OUT(width);
 				height = fbHeightHDMI;
 			} else {
 				width = fbWidthHDMI;
