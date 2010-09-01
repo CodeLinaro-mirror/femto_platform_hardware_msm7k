@@ -166,6 +166,7 @@ enum FM_STATE {
 FM_STATE fmState = FM_INVALID;
 static uint32_t fmDevice = INVALID_DEVICE;
 
+#define MAX_DEVICE_COUNT 30
 #define DEV_ID(X) device_list[X].dev_id
 void addToTable(int decoder_id,int device_id,int device_id_tx,int stream_type,bool active) {
     Routing_table* temp_ptr;
@@ -454,12 +455,12 @@ AudioHardware::AudioHardware() :
         dev_cnt = msm_get_device_count();
         LOGV("got device_count %d",dev_cnt);
         name = msm_get_device_list();
-        device_list = (Device_table* )malloc(sizeof(Device_table)*dev_cnt);
+        device_list = (Device_table* )malloc(sizeof(Device_table)*MAX_DEVICE_COUNT);
         if(device_list == NULL) {
             LOGE("malloc failed for device list");
             return;
         }
-        for(i = 0;i<dev_cnt;i++)
+        for(i = 0;i<MAX_DEVICE_COUNT;i++)
             device_list[i].dev_id = INVALID_DEVICE;
 
         for(i = 0; i < dev_cnt;i++) {
@@ -1035,7 +1036,7 @@ static status_t do_route_audio_rpc(uint32_t device,
         }
         }
     else {
-        LOGE("else with updateDeviceInfo");
+        LOGE("updateDeviceInfo() called for default case");
         updateDeviceInfo(new_rx_device,new_tx_device);
     }
     return NO_ERROR;
