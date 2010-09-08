@@ -174,6 +174,7 @@ struct private_module_t {
     bool orientation;
     bool videoOverlay;
     uint32_t currentOffset;
+    bool enableHDMIOutput;
     bool exitHDMIUILoop;
     pthread_mutex_t overlayLock;
     pthread_cond_t overlayPost;

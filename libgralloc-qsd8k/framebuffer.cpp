@@ -173,11 +173,9 @@ static void *hdmi_ui_loop(void *ptr)
 
         if (m->pobjOverlay) {
             Overlay* pTemp = m->pobjOverlay;
-            char property_value[PROPERTY_VALUE_MAX];
-            property_get("hw.hdmiON", property_value, "0");
-            if (!atoi(property_value))
+            if (!m->enableHDMIOutput)
                 pTemp->closeChannel();
-            else if (atoi(property_value) && !m->videoOverlay) {
+            else if (m->enableHDMIOutput && !m->videoOverlay) {
                 if (!pTemp->isChannelUP()) {
                    if (pTemp->startChannel(m->info.xres, m->info.yres,
                                  m->fbFormat, 1))
@@ -248,6 +246,20 @@ static int fb_videoOverlayStarted(struct framebuffer_device_t* dev, int started)
         m->videoOverlay = false;
         pthread_cond_signal(&(m->overlayPost));
     }
+    pthread_mutex_unlock(&m->overlayLock);
+    return 0;
+}
+
+static int fb_enableHDMIOutput(struct framebuffer_device_t* dev, int enable)
+{
+    private_module_t* m = reinterpret_cast<private_module_t*>(
+            dev->common.module);
+    pthread_mutex_lock(&m->overlayLock);
+    Overlay* pTemp = m->pobjOverlay;
+    if (!enable && pTemp)
+        pTemp->closeChannel();
+    m->enableHDMIOutput = enable;
+    pthread_cond_signal(&(m->overlayPost));
     pthread_mutex_unlock(&m->overlayLock);
     return 0;
 }
@@ -697,6 +709,7 @@ int fb_device_open(hw_module_t const* module, const char* name,
 #if defined(HDMI_DUAL_DISPLAY)
         dev->device.orientationChanged = fb_orientationChanged;
         dev->device.videoOverlayStarted = fb_videoOverlayStarted;
+        dev->device.enableHDMIOutput = fb_enableHDMIOutput;
 #endif
 
         private_module_t* m = (private_module_t*)module;
