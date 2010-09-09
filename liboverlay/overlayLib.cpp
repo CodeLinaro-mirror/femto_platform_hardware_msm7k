@@ -95,12 +95,12 @@ int Overlay::getFBHeight() const {
     return objOvCtrlChannel.getFBHeight();
 }
 
-bool Overlay::startChannel(int w, int h, int format, int fbnum, bool norot) {
+bool Overlay::startChannel(int w, int h, int format, int fbnum, bool norot, bool uichannel) {
     mChannelUP = objOvCtrlChannel.startControlChannel(w, h, format, fbnum, norot);
     if (!mChannelUP) {
         return mChannelUP;
     }
-    return objOvDataChannel.startDataChannel(objOvCtrlChannel, fbnum, norot);
+    return objOvDataChannel.startDataChannel(objOvCtrlChannel, fbnum, norot, uichannel);
 }
 
 bool Overlay::closeChannel() {
@@ -566,7 +566,7 @@ OverlayDataChannel::~OverlayDataChannel() {
 
 bool OverlayDataChannel::startDataChannel(
                const OverlayControlChannel& objOvCtrlChannel,
-	       int fbnum, bool norot) {
+	       int fbnum, bool norot, bool uichannel) {
     int ovid, rotid, size;
     mNoRot = norot;
     memset(&mOvData, 0, sizeof(mOvData));
@@ -575,13 +575,13 @@ bool OverlayDataChannel::startDataChannel(
     if (objOvCtrlChannel.getOvSessionID(ovid) &&
             objOvCtrlChannel.getRotSessionID(rotid) &&
 	    objOvCtrlChannel.getSize(size)) {
-        return startDataChannel(ovid, rotid, size, fbnum, norot);
+        return startDataChannel(ovid, rotid, size, fbnum, norot, uichannel);
     }
     else
         return false;
 }
 
-bool OverlayDataChannel::openDevices(int fbnum) {
+bool OverlayDataChannel::openDevices(int fbnum, bool uichannel) {
     if (fbnum < 0)
         return false;
     char const * const device_template =
@@ -604,10 +604,13 @@ bool OverlayDataChannel::openDevices(int fbnum) {
         }
 
         mPmemAddr = MAP_FAILED;
-        mPmemFD = open("/dev/pmem_smipool", O_RDWR | O_SYNC);
-        if(mPmemFD >= 0)
-             mPmemAddr = (void *) mmap(NULL, mPmemOffset * 2, PROT_READ | PROT_WRITE,
+
+        if(!uichannel) {
+            mPmemFD = open("/dev/pmem_smipool", O_RDWR | O_SYNC);
+            if(mPmemFD >= 0)
+                mPmemAddr = (void *) mmap(NULL, mPmemOffset * 2, PROT_READ | PROT_WRITE,
                          MAP_SHARED, mPmemFD, 0);
+        }
 
         if (mPmemAddr == MAP_FAILED) {
             mPmemFD = open("/dev/pmem_adsp", O_RDWR | O_SYNC);
@@ -643,7 +646,7 @@ bool OverlayDataChannel::openDevices(int fbnum) {
 }
 
 bool OverlayDataChannel::startDataChannel(int ovid, int rotid, int size,
-                                   int fbnum, bool norot) {
+                                   int fbnum, bool norot, bool uichannel) {
     memset(&mOvData, 0, sizeof(mOvData));
     memset(&mOvDataRot, 0, sizeof(mOvDataRot));
     memset(&mRotData, 0, sizeof(mRotData));
@@ -654,7 +657,7 @@ bool OverlayDataChannel::startDataChannel(int ovid, int rotid, int size,
     mPmemOffset = size;
     mRotData.session_id = rotid;
 
-    return openDevices(fbnum);
+    return openDevices(fbnum, uichannel);
 }
 
 bool OverlayDataChannel::closeDataChannel() {

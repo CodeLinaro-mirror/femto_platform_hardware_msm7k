@@ -92,15 +92,15 @@ class OverlayDataChannel {
     msmfb_overlay_data mOvDataRot;
     msm_rotator_data_info mRotData;
 
-    bool openDevices(int fbnum = -1);
+    bool openDevices(int fbnum = -1, bool uichannel = false);
 
 public:
     OverlayDataChannel();
     ~OverlayDataChannel();
     bool startDataChannel(const OverlayControlChannel& objOvCtrlChannel,
-                                int fbnum, bool norot = false);
+                                int fbnum, bool norot = false, bool uichannel = false);
     bool startDataChannel(int ovid, int rotid, int size,
-                       int fbnum, bool norot = false);
+                       int fbnum, bool norot = false, bool uichannel = false);
     bool closeDataChannel();
     bool setFd(int fd);
     bool queueBuffer(uint32_t offset);
@@ -123,7 +123,7 @@ public:
     Overlay();
     ~Overlay();
 
-    bool startChannel(int w, int h, int format, int fbnum, bool norot = false);
+    bool startChannel(int w, int h, int format, int fbnum, bool norot = false, bool uichannel = false);
     bool closeChannel();
     bool setPosition(int x, int y, uint32_t w, uint32_t h);
     bool setParameter(int param, int value);
