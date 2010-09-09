@@ -178,7 +178,7 @@ static void *hdmi_ui_loop(void *ptr)
             else if (m->enableHDMIOutput && !m->videoOverlay) {
                 if (!pTemp->isChannelUP()) {
                    if (pTemp->startChannel(m->info.xres, m->info.yres,
-                                 m->fbFormat, 1))
+                                 m->fbFormat, 1, false, true))
                         pTemp->setFd(m->framebuffer->fd);
                    else
                        pTemp->closeChannel();
