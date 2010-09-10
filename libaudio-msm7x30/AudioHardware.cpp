@@ -134,6 +134,7 @@ typedef struct routing_table
     struct routing_table *next;
 } Routing_table;
 Routing_table* head;
+Mutex       mRoutingTableLock;
 
 typedef struct device_table
 {
@@ -165,6 +166,7 @@ static uint32_t fmDevice = INVALID_DEVICE;
 #define DEV_ID(X) device_list[X].dev_id
 void addToTable(int decoder_id,int device_id,int device_id_tx,int stream_type,bool active) {
     Routing_table* temp_ptr;
+    Mutex::Autolock lock(mRoutingTableLock);
     temp_ptr = head;
     while(temp_ptr->next!=NULL)
         temp_ptr=temp_ptr->next;
@@ -179,6 +181,7 @@ void addToTable(int decoder_id,int device_id,int device_id_tx,int stream_type,bo
 }
 bool isStreamOn(int Stream_type) {
     Routing_table* temp_ptr;
+    Mutex::Autolock lock(mRoutingTableLock);
     temp_ptr = head->next;
     while(temp_ptr!=NULL) {
         if(temp_ptr->stream_type == Stream_type)
@@ -189,6 +192,7 @@ bool isStreamOn(int Stream_type) {
 }
 bool isStreamOnAndActive(int Stream_type) {
     Routing_table* temp_ptr;
+    Mutex::Autolock lock(mRoutingTableLock);
     temp_ptr = head->next;
     while(temp_ptr!=NULL) {
         if(temp_ptr->stream_type == Stream_type) {
@@ -205,6 +209,7 @@ bool isStreamOnAndActive(int Stream_type) {
 }
 bool isStreamOnAndInactive(int Stream_type) {
     Routing_table* temp_ptr;
+    Mutex::Autolock lock(mRoutingTableLock);
     temp_ptr = head->next;
     while(temp_ptr!=NULL) {
         if(temp_ptr->stream_type == Stream_type) {
@@ -221,6 +226,7 @@ bool isStreamOnAndInactive(int Stream_type) {
 }
 Routing_table*  getNodeByStreamType(int Stream_type) {
     Routing_table* temp_ptr;
+    Mutex::Autolock lock(mRoutingTableLock);
     temp_ptr = head->next;
     while(temp_ptr!=NULL) {
         if(temp_ptr->stream_type == Stream_type) {
@@ -232,6 +238,7 @@ Routing_table*  getNodeByStreamType(int Stream_type) {
 }
 void modifyActiveStateOfStream(int Stream_type, bool Active) {
     Routing_table* temp_ptr;
+    Mutex::Autolock lock(mRoutingTableLock);
     temp_ptr = head->next;
     while(temp_ptr!=NULL) {
         if(temp_ptr->stream_type == Stream_type) {
@@ -256,6 +263,7 @@ void modifyActiveDeviceOfStream(int Stream_type,int Device_id,int Device_id_tx) 
 void printTable()
 {
     Routing_table * temp_ptr;
+    Mutex::Autolock lock(mRoutingTableLock);
     temp_ptr = head->next;
     while(temp_ptr!=NULL) {
         printf("%d %d %d %d %d\n",temp_ptr->dec_id,temp_ptr->dev_id,temp_ptr->dev_id_tx,temp_ptr->stream_type,temp_ptr->active);
@@ -264,6 +272,7 @@ void printTable()
 }
 void deleteFromTable(int Stream_type) {
     Routing_table *temp_ptr,*temp1;
+    Mutex::Autolock lock(mRoutingTableLock);
     temp_ptr = head;
     while(temp_ptr->next!=NULL) {
         if(temp_ptr->next->stream_type == Stream_type) {
@@ -310,6 +319,8 @@ static status_t updateDeviceInfo(int rx_device,int tx_device) {
     cur_tx = tx_device;
     return NO_ERROR;
     }
+
+    Mutex::Autolock lock_1(mRoutingTableLock);
 
     while(temp_head->next != NULL) {
         temp_ptr = temp_head->next;
@@ -403,6 +414,7 @@ static status_t updateDeviceInfo(int rx_device,int tx_device) {
         }
         temp_head = temp_head->next;
     }
+
     return NO_ERROR;
 }
 
