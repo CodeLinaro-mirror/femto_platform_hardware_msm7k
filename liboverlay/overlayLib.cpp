@@ -741,7 +741,7 @@ bool OverlayDataChannel::setCrop(uint32_t x, uint32_t y, uint32_t w, uint32_t h)
     }
     else if (ov.user_data[0] == MDP_ROT_270) {
         int tmp = y;
-        y = ov.src.width - (x + w);
+        y = ov.src.height - (x + w);
         x = tmp;
 
         tmp = w;
