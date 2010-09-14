@@ -1753,7 +1753,7 @@ status_t AudioHardware::AudioStreamInMSM72xx::set(
     status_t status =0;
     struct msm_voicerec_mode voc_rec_cfg;
     if(devices == AudioSystem::DEVICE_IN_FM_RX_A2DP) {
-        status = ::open("/dev/msm_a2dp_in", O_RDWR);
+        status = ::open("/dev/msm_a2dp_in", O_RDONLY);
         if (status < 0) {
             LOGE("Cannot open /dev/msm_a2dp_in errno: %d", errno);
             goto Error;
