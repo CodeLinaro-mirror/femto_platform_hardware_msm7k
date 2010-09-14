@@ -48,7 +48,21 @@
 #endif
 
 #if defined(HDMI_DUAL_DISPLAY)
+#define WS_AS_RATIO_H (4.5/100)  // Action Safe vertical limit for 16:9
+#define WS_AS_RATIO_W (3.5/100)  // Action Safe horizontal limit for 16:9
+#define NON_WS_AS_RATIO_H (8.0/100) //Action safe Vertical limit for 4:3
+#define NON_WS_AS_RATIO_W (5.0/100) //Action safe Horizontal limit for 4:3
+#define HEIGHT_480P 480
+#define EVEN_OUT(x) if (x & 0x0001) {x--;}
 using overlay::Overlay;
+/** min of int a, b */
+static inline int min(int a, int b) {
+    return (a<b) ? a : b;
+}
+/** max of int a, b */
+static inline int max(int a, int b) {
+    return (a>b) ? a : b;
+}
 #endif
 
 /*****************************************************************************/
@@ -186,40 +200,67 @@ static void *hdmi_ui_loop(void *ptr)
 
                 if (pTemp->isChannelUP()) {
                     int width = pTemp->getFBWidth();
-                    int height = pTemp->getFBHeight(), x = 0;
+                    int height = pTemp->getFBHeight();
+                    int aswidth = width, asheight = height;
+                    int final_width = width, final_height = height;
+                    int x = 0, y = 0; // Used for calculating normal x,y co-ordinates
+                    int x1 = 0, y1 = 0; // Action safe x, y co-ordinates
+                    int xx = 0, yy = 0; // Final x, y co-ordinates
                     int fbwidth = m->info.xres, fbheight = m->info.yres;
+                    if(height == HEIGHT_480P) {
+                        aswidth = (int)((float)width  - (float)(width * NON_WS_AS_RATIO_W));
+                        asheight = (int)((float)height  - (float)(height * NON_WS_AS_RATIO_H));
+                        x1 = (int)(width * NON_WS_AS_RATIO_W) / 2;
+                        y1 = (int)(height * NON_WS_AS_RATIO_H) / 2;
+                    } else {
+                        aswidth = (int)((float)width  - (float)(width * WS_AS_RATIO_W));
+                        asheight = (int)((float)height  - (float)(height * WS_AS_RATIO_H));
+                        x1 = (int)(width * WS_AS_RATIO_W) / 2;
+                        y1 = (int)(height * WS_AS_RATIO_H) / 2;
+                    }
                     if (fbwidth < fbheight && !(m->orientation)) {
-                        x = (width - fbwidth) / 2;
-                        if (x < 0)
+                         x = (width - fbwidth) / 2;
+                         if (x < 0)
                             x = 0;
-                        if (fbwidth < width)
+                         if (fbwidth < width)
                             width = fbwidth;
-                        if (fbheight < height)
+                         if (fbheight < height)
                             height = fbheight;
-                        pTemp->setParameter(OVERLAY_TRANSFORM,
+                         pTemp->setParameter(OVERLAY_TRANSFORM,
                                            0);
                     }
                     else if (fbwidth > fbheight && m->orientation) {
-			int t = fbwidth;
-			fbwidth = fbheight;
-			fbheight = t;
-                        x = (width - fbwidth) / 2;
-                        if (x < 0)
+                         int t = fbwidth;
+                         fbwidth = fbheight;
+                         fbheight = t;
+                         x = (width - fbwidth) / 2;
+                         if (x < 0)
                             x = 0;
-                        if (fbwidth < width)
+                         if (fbwidth < width)
                             width = fbwidth;
-                        if (fbheight < height)
+                         if (fbheight < height)
                             height = fbheight;
-                        pTemp->setParameter(OVERLAY_TRANSFORM,
+                         pTemp->setParameter(OVERLAY_TRANSFORM,
                                            OVERLAY_TRANSFORM_ROT_270);
                     }
-		    else if (fbwidth < fbheight && m->orientation)
-                        pTemp->setParameter(OVERLAY_TRANSFORM,
+                    else if (fbwidth < fbheight && m->orientation) {
+                         pTemp->setParameter(OVERLAY_TRANSFORM,
                                            OVERLAY_TRANSFORM_ROT_270);
-		    else
-                        pTemp->setParameter(OVERLAY_TRANSFORM,
+                    } else {
+                         pTemp->setParameter(OVERLAY_TRANSFORM,
                                            0);
-                    pTemp->setPosition(x, 0, width, height);
+                    }
+                    // Calculate the interection of final destination parameters
+                    // Intersection of Action Safe rect and the orig rect will give the final dest rect
+                    xx = max(x1, x);
+                    yy = max(y1, y);
+                    final_width = min((x1+aswidth), (x+width))- xx;
+                    final_height = min((y1+asheight), (y+height))- yy;
+                    EVEN_OUT(xx);
+                    EVEN_OUT(yy);
+                    EVEN_OUT(final_width);
+                    EVEN_OUT(final_height);
+                    pTemp->setPosition(xx, yy, final_width, final_height);
                     pTemp->queueBuffer(m->currentOffset);
                 }
             }
