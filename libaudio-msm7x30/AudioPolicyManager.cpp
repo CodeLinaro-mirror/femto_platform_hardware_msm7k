@@ -621,7 +621,12 @@ status_t AudioPolicyManager::startOutput(audio_io_handle_t output, AudioSystem::
     // necassary for a correct control of hardware output routing by startOutput() and stopOutput()
     outputDesc->changeRefCount(stream, 1);
 
-    setOutputDevice(output, AudioPolicyManagerBase::getNewDevice(output), true);
+    if ((mPhoneState == AudioSystem::MODE_IN_CALL) && (stream == AudioSystem::MUSIC)) {
+        setOutputDevice(output, AudioPolicyManagerBase::getNewDevice(output));
+    }
+    else{
+        setOutputDevice(output, AudioPolicyManagerBase::getNewDevice(output), true);
+    }
 
     // handle special case for sonification while in call
     if (mPhoneState == AudioSystem::MODE_IN_CALL) {
