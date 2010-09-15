@@ -453,6 +453,25 @@ bool OverlayControlChannel::setParameter(int param, int value) {
 		mOVInfo.user_data[0] = MDP_ROT_90;
 	        break;
 	    }
+	case OVERLAY_TRANSFORM_ROT_180:
+	    {
+	        if (val == MDP_ROT_270) {
+                    int tmp = mOVInfo.src_rect.y;
+                    mOVInfo.src_rect.y = mOVInfo.src.width -
+                               (mOVInfo.src_rect.x + mOVInfo.src_rect.w);
+                    mOVInfo.src_rect.x = tmp;
+                    swapOVRotWidthHeight();
+	        }
+		else if (val == MDP_ROT_90) {
+                    int tmp = mOVInfo.src_rect.x;
+                    mOVInfo.src_rect.x = mOVInfo.src.height - (
+		                             mOVInfo.src_rect.y + mOVInfo.src_rect.h);
+                    mOVInfo.src_rect.y = tmp;
+                    swapOVRotWidthHeight();
+		}
+		mOVInfo.user_data[0] = MDP_ROT_180;
+	        break;
+	    }
 	case OVERLAY_TRANSFORM_ROT_270:
 	    {
 	        if (val == MDP_ROT_90) {
