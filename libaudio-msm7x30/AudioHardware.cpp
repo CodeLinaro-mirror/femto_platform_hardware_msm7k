@@ -1066,6 +1066,7 @@ status_t AudioHardware::doRouting(AudioStreamInMSM72xx *input)
         // Recording will happen through currently active tx device
         if((inputDevice == AudioSystem::DEVICE_IN_VOICE_CALL)
            || (inputDevice == AudioSystem::DEVICE_IN_FM_RX)
+           || (inputDevice == AudioSystem::DEVICE_IN_FM_RX_A2DP)
           )
             return NO_ERROR;
         if (inputDevice != 0) {
