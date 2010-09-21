@@ -55,6 +55,7 @@ class OverlayControlChannel {
     int mFD;
     int mRotFD;
     int mSize;
+    int mOrientation;
     mdp_overlay mOVInfo;
     msm_rotator_img_info mRotInfo;
     bool openDevices(int fbnum = -1);
@@ -78,6 +79,7 @@ public:
     int getFBWidth() const { return mFBWidth; }
     int getFBHeight() const { return mFBHeight; }
     bool getOrientation(int& orientation) const;
+    bool setSource(uint32_t w, uint32_t h, int format, int orientation);
 };
 
 class OverlayDataChannel {
@@ -136,6 +138,8 @@ public:
     int getFBHeight() const;
     bool getOrientation(int& orientation) const;
     bool queueBuffer(buffer_handle_t buffer);
+    bool setSource(uint32_t w, uint32_t h, int format, int orientation);
+    bool setCrop(uint32_t x, uint32_t y, uint32_t w, uint32_t h);
 };
 
 };
