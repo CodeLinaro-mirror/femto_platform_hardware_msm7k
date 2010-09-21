@@ -124,6 +124,23 @@ bool Overlay::setPosition(int x, int y, uint32_t w, uint32_t h) {
     return objOvCtrlChannel.setPosition(x, y, w, h);
 }
 
+bool Overlay::setSource(uint32_t w, uint32_t h, int format, int orientation) {
+    if (!objOvCtrlChannel.setSource(w, h, format, orientation)) {
+        objOvCtrlChannel.closeControlChannel();
+        objOvDataChannel.closeDataChannel();
+        mChannelUP = false;
+        return startChannel(w, h, format, 0);
+    }
+    else
+        return true;
+}
+
+bool Overlay::setCrop(uint32_t x, uint32_t y, uint32_t w, uint32_t h) {
+    if (!mChannelUP)
+        return false;
+    return objOvDataChannel.setCrop(x, y, w, h);
+}
+
 bool Overlay::setParameter(int param, int value) {
     return objOvCtrlChannel.setParameter(param, value);
 }
@@ -349,6 +366,27 @@ bool OverlayControlChannel::closeControlChannel() {
     mFD = -1;
 
     return true;
+}
+
+bool OverlayControlChannel::setSource(uint32_t w, uint32_t h, int format, int orientation) {
+    format = get_mdp_format(format);
+    if (format == MDP_Y_CRCB_H2V2_TILE) {
+        format = MDP_Y_CRCB_H2V2;
+        w = (((w-1)/64 +1)*64);
+        h = (((h-1)/32 +1)*32);
+    }
+
+    if ((orientation == mOrientation) && ((orientation == MDP_ROT_90)
+                       || (orientation == MDP_ROT_270))) {
+        int tmp = w;
+        w = h;
+        h = tmp;
+    }
+    if (w == mOVInfo.src.width && h == mOVInfo.src.height
+            && format == mOVInfo.src.format && orientation == mOrientation)
+        return true;
+    mOrientation = orientation;
+    return false;
 }
 
 bool OverlayControlChannel::setPosition(int x, int y, uint32_t w, uint32_t h) {
