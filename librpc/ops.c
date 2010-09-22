@@ -13,7 +13,7 @@
 
 #define DUMP_DATA 0
 /* Wait for server in seconds, 0 - no wait, -ve - infinite wait */
-#define SERVER_WAIT_DURATION 0
+#define SERVER_WAIT_DURATION 15
 #define POLL_INTERVAL_MS 500
 
 int r_open(const char *router)
