@@ -182,8 +182,10 @@ static void *hdmi_ui_loop(void *ptr)
     while (1) {
         pthread_mutex_lock(&m->overlayLock);
         pthread_cond_wait(&(m->overlayPost), &(m->overlayLock));
-        if (m->exitHDMIUILoop)
+        if (m->exitHDMIUILoop) {
+            pthread_mutex_unlock(&m->overlayLock);
             return NULL;
+        }
 
         if (m->pobjOverlay) {
             Overlay* pTemp = m->pobjOverlay;
