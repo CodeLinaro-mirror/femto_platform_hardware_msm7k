@@ -736,6 +736,9 @@ status_t AudioHardware::doRouting(AudioStreamInMSM72xx *input)
                 } else if (outputDevices == AudioSystem::DEVICE_OUT_WIRED_HEADPHONE) {
                     LOGI("Routing audio to Speakerphone\n");
                     sndDevice = SND_DEVICE_NO_MIC_HEADSET;
+                } else if(outputDevices == AudioSystem::DEVICE_OUT_WIRED_HEADSET){
+                    LOGI("Routing audio to wiredheadset \n");
+                    sndDevice = SND_DEVICE_HEADSET;
                 } else {
                     LOGI("Routing audio to Handset\n");
                     sndDevice = SND_DEVICE_HANDSET;
