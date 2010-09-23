@@ -57,8 +57,8 @@ struct CLIENT {
 
 extern void* svc_find(void *xprt, rpcprog_t prog, rpcvers_t vers);
 extern void svc_dispatch(void *svc, void *xprt);
-extern int  r_open();
-extern void r_close();
+extern int  r_open(const char *name);
+extern void r_close(int handle);
 extern xdr_s_type *xdr_init_common(const char *name, int is_client);
 extern xdr_s_type *xdr_clone(xdr_s_type *);
 extern void xdr_destroy_common(xdr_s_type *xdr);
@@ -72,6 +72,7 @@ static volatile unsigned int num_clients;
 static volatile fd_set rx_fdset;
 static volatile int max_rxfd;
 static volatile struct CLIENT *clients;
+static int router_fd;
 
 /* There's one of these for each RPC client which has received an RPC call. */
 static void *cb_context(void *__u)
@@ -603,6 +604,15 @@ CLIENT *clnt_create(
 
         pthread_mutex_lock(&rx_mutex);
 
+	if (!num_clients) {
+	    /* Open the router device to load the modem */
+	    router_fd = r_open("00000000:0");
+	    if (router_fd < 0) {
+		free(client);
+		pthread_mutex_unlock(&rx_mutex);
+		return NULL;
+	    }
+	}
         /* Implment backwards compatibility */
         vers = (vers & 0x80000000) ? vers : vers & 0xFFFF0000;
 
@@ -610,6 +620,8 @@ CLIENT *clnt_create(
         client->xdr = xdr_init_common(name, 1 /* client XDR */);
         if (!client->xdr) {
             E("failed to initialize client (permissions?)!\n");
+	    if (!num_clients)
+		r_close(router_fd);
             free(client);
             pthread_mutex_unlock(&rx_mutex);
             return NULL;
@@ -622,6 +634,7 @@ CLIENT *clnt_create(
             FD_ZERO(&rx_fdset);
             if (pipe(wakeup_pipe) == -1) {
                E("failed to create pipe\n");
+	       r_close(router_fd);
                free(client);
                pthread_mutex_unlock(&rx_mutex);
                return NULL;
@@ -714,6 +727,7 @@ void clnt_destroy(CLIENT *client) {
             FD_CLR(wakeup_pipe[0], &rx_fdset);
             close(wakeup_pipe[0]);
             close(wakeup_pipe[1]);
+	    r_close(router_fd);
         }
         pthread_mutex_unlock(&rx_mutex); /* sync access to the client list */
  
