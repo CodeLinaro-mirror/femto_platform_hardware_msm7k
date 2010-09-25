@@ -284,6 +284,13 @@ public:
 			int width = w, height = h, x, y;
 			int fbWidthHDMI = overlay->getFBWidth(1);
 			int fbHeightHDMI = overlay->getFBHeight(1);
+			// width and height for YUV TILE format
+			int tempWidth = w, tempHeight = h;
+			/* Caculate the width and height if it is YUV TILE format*/
+			if(format == OVERLAY_FORMAT_YCrCb_420_SP_TILE) {
+				tempWidth = w - ( (((w-1)/64 +1)*64) - w);
+				tempHeight = h - ((((h-1)/32 +1)*32) - h);
+			}
 
 			if (width * fbHeightHDMI >
 					fbWidthHDMI * height) {
@@ -299,7 +306,13 @@ public:
 				width = fbWidthHDMI;
 				height = fbHeightHDMI;
 			}
-
+			/* Scaling of upto a max of 8 times supported */
+			if(width >(tempWidth*8)){
+				width = 8*tempWidth;
+			}
+			if(height >(tempHeight*8)) {
+				height = 8*tempHeight;
+			}
 			if (width > fbWidthHDMI) width = fbWidthHDMI;
 			if (height > fbHeightHDMI) height = fbHeightHDMI;
 			x = (fbWidthHDMI - width) / 2;
