@@ -20,23 +20,29 @@
 #include <hardware/hardware.h>
 #include "overlayLib.h"
 #include <cutils/properties.h>
+#include <cutils/ashmem.h>
 #include <utils/threads.h>
+#include <linux/ashmem.h>
 
 using android::Mutex;
 
 #define USE_MSM_ROTATOR
 #define EVEN_OUT(x) if (x & 0x0001) {x--;}
+
+#define SHARED_MEMORY_REGION_NAME "overlay_shared_memory"
 /*****************************************************************************/
 
 using namespace overlay;
 
 struct overlay_control_context_t {
 	struct overlay_control_device_t device;
+	void *sharedMemBase;
 };
 
 struct overlay_data_context_t {
 	struct overlay_data_device_t device;
 	OverlayDataChannel* pobjDataChannel[2];
+	void *sharedMemBase;
 };
 
 static int overlay_device_open(const struct hw_module_t* module, const char* name,
@@ -67,7 +73,8 @@ struct private_module_t HAL_MODULE_INFO_SYM = {
 };
 
 struct handle_t : public native_handle {
-        int ovid[2];
+	int sharedMemoryFd;
+	int ovid[2];
 	int rotid[2];
 	int size;
 	int w;
@@ -89,6 +96,10 @@ static int handle_get_size(const overlay_handle_t overlay) {
 	return static_cast<const struct handle_t *>(overlay)->size;
 }
 
+static int handle_get_shared_fd(const overlay_handle_t overlay) {
+	return static_cast<const struct handle_t *>(overlay)->sharedMemoryFd;
+}
+
 /*
  * This is the overlay_t object, it is returned to the user and represents
  * an overlay.
@@ -104,10 +115,11 @@ class overlay_object : public overlay_t {
 	}
 
 public:
-	overlay_object(int w, int h, int format) {
+	overlay_object(int w, int h, int format, int fd) {
 		this->overlay_t::getHandleRef = getHandleRef;
 		mHandle.version = sizeof(native_handle);
-		mHandle.numFds = 0;
+		mHandle.sharedMemoryFd = fd;
+		mHandle.numFds = 1;
 		mHandle.numInts = (sizeof(mHandle) - sizeof(native_handle)) / 4;
 		mHandle.ovid[0] = -1;
 		mHandle.ovid[1] = -1;
@@ -127,6 +139,7 @@ public:
 
 	int getHwOvId(int index = 0) { return mHandle.ovid[index]; }
         int getRotSessionId(int index = 0) { return mHandle.rotid[index]; }
+        int getSharedMemoryFD() {return mHandle.sharedMemoryFd;}
 
 	bool startControlChannel(int fbnum, bool norot = false) {
 	    if (!mHandle.pobjControlChannel[fbnum])
@@ -252,11 +265,47 @@ public:
 		private_module_t* m = reinterpret_cast<private_module_t*>(
 		                        dev->common.module);
 		Mutex::Autolock objLock(m->pobjMutex);
+
+		// Open shared memory to store shared data
+		int size = sizeof(overlay_shared_data);
+                void *base;
+		int fd = ashmem_create_region(SHARED_MEMORY_REGION_NAME,
+				size);
+
+		if(fd < 0) {
+			LOGE("%s: create shared memory failed", __func__);
+			return NULL;
+		}
+		if (ashmem_set_prot_region(fd, PROT_READ | PROT_WRITE) < 0) {
+			LOGE("ashmem_set_prot_region(fd=%d, failed (%s)",
+				fd, strerror(-errno));
+			close(fd);
+			fd = -1;
+			return NULL;
+		} else {
+			base = mmap(0, size, PROT_READ | PROT_WRITE,
+				MAP_SHARED|MAP_POPULATE, fd, 0);
+			if (base == MAP_FAILED) {
+				LOGE("alloc mmap(fd=%d, size=%d) failed (%s)",
+					fd, size, strerror(-errno));
+				close(fd);
+				fd = -1;
+				return NULL;
+			}
+		}
+		ctx->sharedMemBase = base;
+		memset(ctx->sharedMemBase, 0, size);
+
 		/* number of buffer is not being used as overlay buffers are coming from client */
-		overlay = new overlay_object(w, h, format);
+		overlay = new overlay_object(w, h, format, fd);
 
 		if (overlay == NULL) {
 			LOGE("%s: can't create overlay object!", __FUNCTION__);
+			if(ctx && (ctx->sharedMemBase != MAP_FAILED)) {
+				munmap(ctx->sharedMemBase, size);
+			}
+			if(fd > 0)
+				close(fd);
 			return NULL;
 		}
 
@@ -267,6 +316,13 @@ public:
 #endif
 			LOGE("Failed to start control channel for framebuffer 0");
 			overlay->closeControlChannel(0);
+			if(ctx && (ctx->sharedMemBase != MAP_FAILED)) {
+                                munmap(ctx->sharedMemBase, size);
+                        }
+			if(fd > 0)
+				close(fd);
+
+			delete overlay;
 			return NULL;
 		}
 
@@ -279,6 +335,14 @@ public:
 		if (!overlay->startControlChannel(1, true)) {
 			LOGE("Failed to start control channel for framebuffer 1");
 			overlay->closeControlChannel(1);
+			if(ctx && (ctx->sharedMemBase != MAP_FAILED)) {
+                                munmap(ctx->sharedMemBase, size);
+                        }
+			if(fd > 0)
+				close(fd);
+
+			delete overlay;
+			return NULL;
 		}
 		else {
 			int width = w, height = h, x, y;
@@ -329,10 +393,14 @@ public:
 	static void overlay_destroyOverlay(struct overlay_control_device_t *dev,
 									   overlay_t* overlay)
 	{
+		overlay_control_context_t *ctx = (overlay_control_context_t *)dev;
 		overlay_object * obj = static_cast<overlay_object *>(overlay);
 		private_module_t* m = reinterpret_cast<private_module_t*>(
 		                        dev->common.module);
 		Mutex::Autolock objLock(m->pobjMutex);
+		if(ctx && (ctx->sharedMemBase != MAP_FAILED)) {
+			munmap(ctx->sharedMemBase, sizeof(overlay_shared_data));
+		}
 		obj->destroy_overlay();
 		delete overlay;
 	}
@@ -356,7 +424,19 @@ public:
 	static int overlay_commit(struct overlay_control_device_t *dev,
 								   overlay_t* overlay)
 	{
-		return 0;
+		overlay_control_context_t *ctx = (overlay_control_context_t *)dev;
+		overlay_object *obj = static_cast<overlay_object *>(overlay);
+		private_module_t* m = reinterpret_cast<private_module_t*>(
+		                        dev->common.module);
+
+		Mutex::Autolock objLock(m->pobjMutex);
+		if (obj && (obj->getSharedMemoryFD() > 0) &&
+			(ctx->sharedMemBase != MAP_FAILED)) {
+			overlay_shared_data data;
+			data.readyToQueue = 1;
+			memcpy(ctx->sharedMemBase, (void*)&data, sizeof(overlay_shared_data));
+		}
+return 0;
 	}
 
 	static int overlay_getPosition(struct overlay_control_device_t *dev,
@@ -383,10 +463,19 @@ public:
 		                        dev->common.module);
 
 		Mutex::Autolock objLock(m->pobjMutex);
+
+		if (obj && (obj->getSharedMemoryFD() > 0) &&
+			(ctx->sharedMemBase != MAP_FAILED)) {
+			overlay_shared_data data;
+			data.readyToQueue = 0;
+			memcpy(ctx->sharedMemBase, (void*)&data, sizeof(data));
+		}
+
 		bool ret = obj->setParameter(param, value, 0);
 		if (!ret)
 	            return -1;
-                return 0;
+
+        return 0;
 	}
 
 	static int overlay_control_close(struct hw_device_t *dev)
@@ -423,9 +512,26 @@ public:
 		int ovid = handle_get_ovId(handle);
 		int rotid = handle_get_rotId(handle);
 		int size = handle_get_size(handle);
+		int sharedFd = handle_get_shared_fd(handle);
+
 		private_module_t* m = reinterpret_cast<private_module_t*>(
 		                        dev->common.module);
 		Mutex::Autolock objLock(m->pobjMutex);
+
+		ctx->sharedMemBase = MAP_FAILED;
+
+		if(sharedFd > 0) {
+			void *base = mmap(0, sizeof(overlay_shared_data), PROT_READ,
+					MAP_SHARED|MAP_POPULATE, sharedFd, 0);
+			if(base == MAP_FAILED) {
+				LOGE("%s: map region failed %d", __func__, -errno);
+				return -1;
+			}
+			ctx->sharedMemBase = base;
+		} else {
+			LOGE("Received invalid shared memory fd");
+			return -1;
+		}
 
 		ctx->pobjDataChannel[0] = new OverlayDataChannel();
 		if (!ctx->pobjDataChannel[0]->startDataChannel(ovid, rotid,
@@ -477,6 +583,19 @@ public:
 		private_module_t* m = reinterpret_cast<private_module_t*>(
 		                        dev->common.module);
 		Mutex::Autolock objLock(m->pobjMutex);
+
+		// Check if readyToQueue is enabled.
+		overlay_shared_data data;
+		if(ctx->sharedMemBase != MAP_FAILED)
+			memcpy(&data, ctx->sharedMemBase, sizeof(data));
+		else
+			return false;
+
+		if(!data.readyToQueue) {
+			LOGE("Overlay is not ready to queue buffers");
+			return -1;
+		}
+
 		bool result = (ctx->pobjDataChannel[0] &&
 		                               ctx->pobjDataChannel[0]->
 		                               queueBuffer((uint32_t) buffer));
@@ -595,6 +714,10 @@ public:
 			    ctx->pobjDataChannel[1]->closeDataChannel();
 			    delete ctx->pobjDataChannel[1];
 			    ctx->pobjDataChannel[1] = 0;
+			}
+
+			if(ctx->sharedMemBase != MAP_FAILED) {
+			    munmap(ctx->sharedMemBase, sizeof(overlay_shared_data));
 			}
 
 			free(ctx);
