@@ -129,7 +129,7 @@ bool Overlay::setSource(uint32_t w, uint32_t h, int format, int orientation) {
         objOvCtrlChannel.closeControlChannel();
         objOvDataChannel.closeDataChannel();
         mChannelUP = false;
-        return startChannel(w, h, format, 0);
+        return startChannel(w, h, format, 0, !orientation);
     }
     else
         return true;
@@ -370,14 +370,13 @@ bool OverlayControlChannel::closeControlChannel() {
 
 bool OverlayControlChannel::setSource(uint32_t w, uint32_t h, int format, int orientation) {
     format = get_mdp_format(format);
-    if (format == MDP_Y_CRCB_H2V2_TILE) {
-        format = MDP_Y_CRCB_H2V2;
-        w = (((w-1)/64 +1)*64);
-        h = (((h-1)/32 +1)*32);
-    }
-
     if ((orientation == mOrientation) && ((orientation == MDP_ROT_90)
                        || (orientation == MDP_ROT_270))) {
+        if (format == MDP_Y_CRCB_H2V2_TILE) {
+            format = MDP_Y_CRCB_H2V2;
+            w = (((w-1)/64 +1)*64);
+            h = (((h-1)/32 +1)*32);
+        }
         int tmp = w;
         w = h;
         h = tmp;
