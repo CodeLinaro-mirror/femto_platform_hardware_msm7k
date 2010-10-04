@@ -440,6 +440,7 @@ private:
                 AudioSystem::audio_in_acoustics mAcoustics;
                 uint32_t    mDevices;
                 bool        mFirstread;
+                uint32_t	mFmRec;
     };
 
             static const uint32_t inputSamplingRates[];
