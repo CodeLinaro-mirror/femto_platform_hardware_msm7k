@@ -1357,9 +1357,15 @@ static status_t do_route_audio_rpc(uint32_t device,
         LOGV("In BT_HCO");
     }
     else if(device == SND_DEVICE_HEADSET_AND_SPEAKER) {
-        new_rx_device = DEVICE_SPEAKER_HEADSET_RX;
+        if(DEV_ID(device) == INVALID_DEVICE) {
+             new_rx_device = DEVICE_HEADSET_RX;
+             LOGV("Falling back to HEADSET_RX AND HEADSET_TX as no combo device support found");
+        }
+        else {
+             new_rx_device = DEVICE_SPEAKER_HEADSET_RX;
+             LOGV("In DEVICE_SPEAKER_HEADSET_RX and DEVICE_HEADSET_TX");
+        }
         new_tx_device = DEVICE_HEADSET_TX;
-        LOGV("In DEVICE_SPEAKER_HEADSET_RX and DEVICE_HEADSET_TX");
     }
     else if (device == SND_DEVICE_HDMI) {
         new_rx_device = DEVICE_HDMI_STERO_RX;
@@ -1496,16 +1502,7 @@ status_t AudioHardware::doRouting(AudioStreamInMSM72xx *input)
                     LOGI("Routing audio to Handset\n");
                     sndDevice = SND_DEVICE_HANDSET;
             }
-        }else {
-                if (outputDevices & AudioSystem::DEVICE_OUT_SPEAKER) {
-                    LOGI("Routing audio to Speakerphone\n");
-                    sndDevice = SND_DEVICE_SPEAKER;
-                    audProcess = (ADRC_ENABLE | EQ_ENABLE | RX_IIR_ENABLE | MBADRC_ENABLE);
-                } else {
-                    LOGI("Routing audio to Handset\n");
-                    sndDevice = SND_DEVICE_HANDSET;
-                }
-            }
+        }
         // if inputDevice == 0, restore output routing
     }
 
