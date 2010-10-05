@@ -435,7 +435,7 @@ void AudioPolicyManager::setPhoneState(int state)
     newDevice = AudioPolicyManagerBase::getNewDevice(mHardwareOutput, false);
     if (newDevice == 0 && (mLPADecodeOutput != -1 &&
         mOutputs.valueFor(mLPADecodeOutput)->isUsedByStrategy(STRATEGY_MEDIA))) {
-        newDevice = AudioPolicyManagerBase::getDeviceForStrategy(STRATEGY_MEDIA);
+        newDevice = getDeviceForStrategy(STRATEGY_MEDIA);
     }
 
 #ifdef WITH_A2DP
@@ -621,7 +621,7 @@ status_t AudioPolicyManager::startOutput(audio_io_handle_t output, AudioSystem::
     // necassary for a correct control of hardware output routing by startOutput() and stopOutput()
     outputDesc->changeRefCount(stream, 1);
 
-    if ((mPhoneState == AudioSystem::MODE_IN_CALL) && (stream == AudioSystem::MUSIC)) {
+    if (output != mLPADecodeOutput) {
         setOutputDevice(output, AudioPolicyManagerBase::getNewDevice(output));
     }
     else{
