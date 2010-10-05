@@ -1392,7 +1392,7 @@ status_t AudioHardware::AudioSessionOutMSM7xxx::standby()
         return -1;
     }
     deleteFromTable(LPA_DECODE);
-    if(!getNodeByStreamType(VOICE_CALL) && !getNodeByStreamType(PCM_PLAY)) {
+    if(!getNodeByStreamType(VOICE_CALL) && !getNodeByStreamType(PCM_PLAY) && !getNodeByStreamType(FM_RADIO)) {
         if(msm_en_device(DEV_ID(cur_rx), 0)) {
             LOGE("Disabling device failed for cur_rx %d", cur_rx);
             return 0;
