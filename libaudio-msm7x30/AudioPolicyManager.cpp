@@ -181,7 +181,7 @@ uint32_t AudioPolicyManager::getDeviceForStrategy(routing_strategy strategy, boo
         if (mPhoneState == AudioSystem::MODE_IN_CALL &&
             !AudioSystem::isA2dpDevice((AudioSystem::audio_devices)device) &&
             device != getDeviceForStrategy(STRATEGY_PHONE)) {
-            device = 0;
+            device = getDeviceForStrategy(STRATEGY_PHONE);
             LOGV("getDeviceForStrategy() incompatible media and phone devices");
         }
         } break;
@@ -435,7 +435,7 @@ void AudioPolicyManager::setPhoneState(int state)
     newDevice = AudioPolicyManagerBase::getNewDevice(mHardwareOutput, false);
     if (newDevice == 0 && (mLPADecodeOutput != -1 &&
         mOutputs.valueFor(mLPADecodeOutput)->isUsedByStrategy(STRATEGY_MEDIA))) {
-        newDevice = getDeviceForStrategy(STRATEGY_MEDIA);
+        newDevice = getDeviceForStrategy(STRATEGY_MEDIA, false);
     }
 
 #ifdef WITH_A2DP
