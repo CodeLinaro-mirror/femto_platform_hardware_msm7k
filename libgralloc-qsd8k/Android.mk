@@ -30,8 +30,8 @@ LOCAL_SRC_FILES := 	\
 LOCAL_MODULE := gralloc.$(TARGET_BOARD_PLATFORM)
 LOCAL_CFLAGS:= -DLOG_TAG=\"$(TARGET_BOARD_PLATFORM).gralloc\"
 
-ifeq ($(TARGET_PRODUCT),qsd8650a_st1x)
-LOCAL_CFLAGS += -DSF_MEM_ST1X
+ifneq (, $(filter msm7625_ffa msm7625_surf msm7627_ffa msm7627_surf msm7627_7x_ffa msm7627_7x_surf, $(QCOM_TARGET_PRODUCT)))
+LOCAL_CFLAGS += -DTARGET_MSM7x27
 endif
 
 ifeq ($(TARGET_HAVE_HDMI_OUT),true)
