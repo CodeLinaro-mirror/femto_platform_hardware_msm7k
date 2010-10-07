@@ -191,13 +191,19 @@ static int init_pmem_area_locked(private_module_t* m)
     if (master_fd >= 0) {
         
         size_t size;
+#ifndef TARGET_MSM7x27
+        pmem_region region;
+        if (ioctl(master_fd, PMEM_GET_TOTAL_SIZE, &region) < 0) {
+            LOGE("PMEM_GET_TOTAL_SIZE failed");
+            size = 8<<20;   // 8MB
+        } else {
+            size = region.len;
+        }
+#else
 #ifdef USE_ASHMEM
-    size = 0x152000; //set PMEM to hold 1 720p video clip and not more
+        size = m->info.xres * m->info.yres * 2;
 #else
-#ifndef SF_MEM_ST1X
-        size = 23<<20;   // 23 MiB
-#else
-        size = 64<<20;   // 64 MiB
+        size = 23<<20; // 23MB for 7x27
 #endif
 #endif
         sAllocator.setSize(size);
