@@ -58,7 +58,6 @@
 #define LOG_SND_RPC 0  // Set to 1 to log sound RPC's
 
 #define DUALMIC_KEY "dualmic_enabled"
-#define FMMUTE_KEY "FmMute"
 #define TTY_MODE_KEY "tty_mode"
 
 #define AMRNB_DEVICE_IN "/dev/msm_amrnb_in"
@@ -439,7 +438,7 @@ free(device_list);
 AudioHardware::AudioHardware() :
     mInit(false), mMicMute(true), mBluetoothNrec(true), mBluetoothId(0),
     mOutput(0), mSndEndpoints(NULL), mCurSndDevice(-1),
-    mTtyMode(TTY_OFF), mDualMicEnabled(false), mFmFd(-1), mCurrentFmVolume(0)
+    mTtyMode(TTY_OFF), mDualMicEnabled(false), mFmFd(-1)
 {
 
         int control;
@@ -760,18 +759,6 @@ status_t AudioHardware::setParameters(const String8& keyValuePairs)
         doRouting(NULL);
     }
 
-    key = String8(FMMUTE_KEY);
-    if (param.get(key, value) == NO_ERROR) {
-        if (value == "true") {
-            LOGV("Mute FM volume");
-            mPreviousFmVolume = mCurrentFmVolume;
-            setFmVolume(0);
-        } else {
-            LOGV("UnMute FM volume");
-            setFmVolume(mPreviousFmVolume);
-        }
-    }
-
     return NO_ERROR;
 }
 
@@ -886,7 +873,6 @@ status_t AudioHardware::setFmVolume(float v)
         LOGE("msm_set_volume(%d) failed for FM errno = %d",vol,errno);
         return -1;
     }
-    mCurrentFmVolume = v;
     LOGV("msm_set_volume(%d) for FM succeeded",vol);
     return NO_ERROR;
 }
