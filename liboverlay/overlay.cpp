@@ -39,9 +39,18 @@ struct overlay_control_context_t {
 	void *sharedMemBase;
 };
 
+struct ov_crop_rect_t {
+	int x;
+	int y;
+	int w;
+	int h;
+};
+
 struct overlay_data_context_t {
 	struct overlay_data_device_t device;
 	OverlayDataChannel* pobjDataChannel[2];
+	int setCrop;
+	struct ov_crop_rect_t cropRect;
 	void *sharedMemBase;
 };
 
@@ -231,10 +240,10 @@ public:
 		int result = -1;
 		switch (name) {
 			case OVERLAY_MINIFICATION_LIMIT:
-				result = 8;
+				result = HW_OVERLAY_MINIFICATION_LIMIT;
 				break;
 			case OVERLAY_MAGNIFICATION_LIMIT:
-				result = 8;
+				result = HW_OVERLAY_MAGNIFICATION_LIMIT;
 				break;
 			case OVERLAY_SCALING_FRAC_BITS:
 				result = 32;
@@ -371,11 +380,11 @@ public:
 				height = fbHeightHDMI;
 			}
 			/* Scaling of upto a max of 8 times supported */
-			if(width >(tempWidth*8)){
-				width = 8*tempWidth;
+			if(width >(tempWidth * HW_OVERLAY_MAGNIFICATION_LIMIT)){
+				width = HW_OVERLAY_MAGNIFICATION_LIMIT * tempWidth;
 			}
-			if(height >(tempHeight*8)) {
-				height = 8*tempHeight;
+			if(height >(tempHeight*HW_OVERLAY_MAGNIFICATION_LIMIT)) {
+				height = HW_OVERLAY_MAGNIFICATION_LIMIT * tempHeight;
 			}
 			if (width > fbWidthHDMI) width = fbWidthHDMI;
 			if (height > fbHeightHDMI) height = fbHeightHDMI;
@@ -595,6 +604,16 @@ return 0;
 			LOGE("Overlay is not ready to queue buffers");
 			return -1;
 		}
+		if(ctx->setCrop) {
+			bool result = (ctx->pobjDataChannel[0] &&
+				ctx->pobjDataChannel[0]->
+				setCrop(ctx->cropRect.x,ctx->cropRect.y,ctx->cropRect.w,ctx->cropRect.h));
+			if (!result) {
+				LOGE("set crop failed for framebuffer 0");
+				return -1;
+			}
+			ctx->setCrop = 0;
+		}
 
 		bool result = (ctx->pobjDataChannel[0] &&
 		                               ctx->pobjDataChannel[0]->
@@ -655,13 +674,13 @@ return 0;
 		                        dev->common.module);
 		struct overlay_data_context_t* ctx = (struct overlay_data_context_t*)dev;
 		Mutex::Autolock objLock(m->pobjMutex);
-		bool ret = (ctx->pobjDataChannel[0] &&
-		               ctx->pobjDataChannel[0]->
-			       setCrop(x, y, w, h));
-		if (!ret) {
-		    LOGE("set crop failed for framebuffer 0");
-		    return -1;
-		}
+
+		//For primary set Crop
+		ctx->setCrop = 1;
+		ctx->cropRect.x = x;
+		ctx->cropRect.y = y;
+		ctx->cropRect.w = w;
+		ctx->cropRect.h = h;
 
 		char value[PROPERTY_VALUE_MAX];
 		property_get("hw.hdmiON", value, "0");
@@ -669,7 +688,7 @@ return 0;
                         return 0;
 		}
 
-		ret = (ctx->pobjDataChannel[1] &&
+		bool ret = (ctx->pobjDataChannel[1] &&
 		               ctx->pobjDataChannel[1]->
 			       setCrop(x, y, w, h));
 		if (!ret) {
