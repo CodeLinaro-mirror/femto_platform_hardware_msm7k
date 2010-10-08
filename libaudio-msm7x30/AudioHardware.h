@@ -447,8 +447,6 @@ private:
             bool        mInit;
             bool        mMicMute;
             int         mFmFd;
-            float       mCurrentFmVolume;
-            float       mPreviousFmVolume;
             bool        mBluetoothNrec;
             uint32_t    mBluetoothId;
             AudioStreamOutMSM72xx*  mOutput;
