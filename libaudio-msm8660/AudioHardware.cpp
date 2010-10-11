@@ -33,8 +33,20 @@
 #include <sys/stat.h>
 #include <dlfcn.h>
 #include <fcntl.h>
+#include "AudioHardware.h"
+#include <media/AudioRecord.h>
+#include <cutils/properties.h>
+
+#include <linux/android_pmem.h>
+#include <linux/msm_audio_acdb.h>
+#include <sys/mman.h>
+
 #if defined(QC_PROP)
-#include "control.h"
+	#include "control.h"
+
+	extern "C" {
+	#include "acdb.h"
+	}
 #else
         #define msm_mixer_count() (-EPERM)
         #define msm_mixer_open(name, card) (-EPERM)
@@ -53,12 +65,10 @@
         #define msm_set_voice_tx_mute(mute) (-EPERM)
         #define msm_set_voice_rx_vol(volume) (-EPERM)
         #define msm_set_device_volume(dev_id,volume) (-EPERM)
+
+	#define acdb_ioctl(ioctl, cmd, cmd_len, res, res_len) (-EPERM)
 #endif
 // hardware specific functions
-
-#include "AudioHardware.h"
-#include <media/AudioRecord.h>
-#include <cutils/properties.h>
 
 #define LOG_SND_RPC 0  // Set to 1 to log sound RPC's
 
@@ -330,13 +340,6 @@ bool isDeviceListEmpty() {
 }
 
 /* ACDB Controls */
-#include <linux/android_pmem.h>
-#include <linux/msm_audio_acdb.h>
-#include <sys/mman.h>
-extern "C" {
-#include "acdb.h"
-}
-
 #define VSS_NETWORK_ID_DEFAULT	0x00010037
 #define VSS_NETWORK_ID_CDMA_NB	0x00010021
 #define VSS_NETWORK_ID_CDMA_WB	0x00010022
@@ -380,8 +383,10 @@ static void initialize_ACDB()
 
 	LOGD("ACDB -> ACDB_CMD_INITIALIZE\n");
 	result = acdb_ioctl(ACDB_CMD_INITIALIZE, NULL, 0, NULL, 0);
-	if (result)
+	if (result) {
 		LOGE("Error initializing ACDB returned = %d\n", result);
+		goto done;
+	}
 
 	acdb_handle = ::open("/dev/msm_acdb", O_RDWR);
 	if (acdb_handle < 0) {
