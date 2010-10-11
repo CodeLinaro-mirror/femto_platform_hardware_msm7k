@@ -313,6 +313,7 @@ public:
 			LOGE("%s: can't create overlay object!", __FUNCTION__);
 			if(ctx && (ctx->sharedMemBase != MAP_FAILED)) {
 				munmap(ctx->sharedMemBase, size);
+				ctx->sharedMemBase = MAP_FAILED;
 			}
 			if(fd > 0)
 				close(fd);
@@ -327,8 +328,9 @@ public:
 			LOGE("Failed to start control channel for framebuffer 0");
 			overlay->closeControlChannel(0);
 			if(ctx && (ctx->sharedMemBase != MAP_FAILED)) {
-                                munmap(ctx->sharedMemBase, size);
-                        }
+				munmap(ctx->sharedMemBase, size);
+				ctx->sharedMemBase = MAP_FAILED;
+			}
 			if(fd > 0)
 				close(fd);
 
@@ -346,8 +348,9 @@ public:
 			LOGE("Failed to start control channel for framebuffer 1");
 			overlay->closeControlChannel(1);
 			if(ctx && (ctx->sharedMemBase != MAP_FAILED)) {
-                                munmap(ctx->sharedMemBase, size);
-                        }
+				munmap(ctx->sharedMemBase, size);
+				ctx->sharedMemBase = MAP_FAILED;
+			}
 			if(fd > 0)
 				close(fd);
 
@@ -410,6 +413,7 @@ public:
 		Mutex::Autolock objLock(m->pobjMutex);
 		if(ctx && (ctx->sharedMemBase != MAP_FAILED)) {
 			munmap(ctx->sharedMemBase, sizeof(overlay_shared_data));
+			ctx->sharedMemBase = MAP_FAILED;
 		}
 		obj->destroy_overlay();
 		delete overlay;
@@ -737,7 +741,8 @@ return 0;
 			}
 
 			if(ctx->sharedMemBase != MAP_FAILED) {
-			    munmap(ctx->sharedMemBase, sizeof(overlay_shared_data));
+				munmap(ctx->sharedMemBase, sizeof(overlay_shared_data));
+				ctx->sharedMemBase = MAP_FAILED;
 			}
 
 			free(ctx);
