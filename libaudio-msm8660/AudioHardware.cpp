@@ -451,6 +451,19 @@ static int get_audcal_path(uint32_t capability)
 	return path;
 }
 
+static uint32_t get_samplerate(int  acdb_id)
+{
+	uint32_t sample_rate = ACDB_SAMPLERATE_48000Hz;
+
+	if (((uint32_t)acdb_id == DEVICE_BT_SCO_RX_ACDB_ID) ||
+		((uint32_t)acdb_id == DEVICE_BT_SCO_TX_ACDB_ID)) {
+
+		sample_rate = ACDB_SAMPLERATE_8000Hz;
+	}
+
+	return sample_rate;
+}
+
 static void get_audtable(int acdb_id, int path, struct cal_block *block)
 {
 	int32_t				result;
@@ -461,7 +474,7 @@ static void get_audtable(int acdb_id, int path, struct cal_block *block)
 		* ACDB_BLOCK_SIZE);
 
 	audtable.nDeviceId = acdb_id;
-	audtable.nDeviceSampleRateId = ACDB_SAMPLERATE_48000Hz;
+	audtable.nDeviceSampleRateId = get_samplerate(acdb_id);
 	audtable.nApplicationType = ACDB_APPTYPE_GENERAL_PLAYBACK;
 	audtable.nBufferLength = ACDB_BLOCK_SIZE;
 	audtable.nBufferPointer = (uint8_t *)addr;
@@ -591,8 +604,8 @@ static void get_voctable(int acdb_network, int vss_network, int idx,
 
 	voctable.nTxDeviceId = txacdb_id;
 	voctable.nRxDeviceId = rxacdb_id;
-	voctable.nTxDeviceSampleRateId = ACDB_SAMPLERATE_48000Hz;
-	voctable.nRxDeviceSampleRateId = ACDB_SAMPLERATE_48000Hz;
+	voctable.nTxDeviceSampleRateId = get_samplerate(txacdb_id);
+	voctable.nRxDeviceSampleRateId = get_samplerate(rxacdb_id);
 	voctable.nNetworkId = acdb_network;
 	voctable.nVocProcSampleRateId =
 		ACDB_VOCPROC_ID_NARROWBAND_WITHOUT_WIDEVOICE;
