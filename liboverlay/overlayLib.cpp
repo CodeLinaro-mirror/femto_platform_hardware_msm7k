@@ -267,7 +267,7 @@ bool OverlayControlChannel::setOverlayInformation(int w, int h,
     mOVInfo.alpha = 0xff;
     mOVInfo.transp_mask = 0xffffffff;
     mOVInfo.flags = flags;
-    mOVInfo.is_fg = 1;
+    mOVInfo.is_fg = 0;
     mSize = get_size(format, w, h);
     return true;
 }
