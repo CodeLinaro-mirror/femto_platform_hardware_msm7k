@@ -17,6 +17,8 @@
 
 #include "overlayLib.h"
 #include "gralloc_priv.h"
+
+#define INTERLACE_MASK 0x80
 /* Helper functions */
 
 static int get_mdp_format(int format) {
@@ -35,7 +37,6 @@ static int get_mdp_format(int format) {
         return MDP_Y_CRCB_H2V2;
     case OVERLAY_FORMAT_YCrCb_420_SP_TILE:
         return MDP_Y_CRCB_H2V2_TILE;
-    case OVERLAY_FORMAT_YCrCb_420_SP_INTERLACE: return MDP_Y_CRCB_H2V2;
     }
     return -1;
 }
@@ -329,14 +330,17 @@ bool OverlayControlChannel::startControlChannel(int w, int h,
     fb_var_screeninfo vinfo;
     int hw_format;
     int flags = 0;
-    hw_format = get_mdp_format(format);
+    int colorFormat = format;
+    if (format & INTERLACE_MASK) {
+        flags |= MDP_DEINTERLACE;
+
+        // Get the actual format
+        colorFormat = format ^ HAL_PIXEL_FORMAT_INTERLACE;
+    }
+    hw_format = get_mdp_format(colorFormat);
     if (hw_format < 0) {
 	reportError("Unsupported format");
         return false;
-    }
-
-    if (format == OVERLAY_FORMAT_YCrCb_420_SP_INTERLACE) {
-        flags |= MDP_DEINTERLACE;
     }
 
     if (!openDevices(fbnum))
