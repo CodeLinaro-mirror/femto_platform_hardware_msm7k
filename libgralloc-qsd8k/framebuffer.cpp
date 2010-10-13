@@ -84,6 +84,8 @@ struct fb_context_t {
     framebuffer_device_t  device;
 };
 
+bool orientationStateChanged = false;
+
 /*****************************************************************************/
 
 static void
@@ -186,7 +188,11 @@ static void *hdmi_ui_loop(void *ptr)
             pthread_mutex_unlock(&m->overlayLock);
             return NULL;
         }
-
+        if(orientationStateChanged) {
+            orientationStateChanged = false;
+            pthread_mutex_unlock(&m->overlayLock);
+            continue;
+        }
         if (m->pobjOverlay) {
             Overlay* pTemp = m->pobjOverlay;
             if (!m->enableHDMIOutput)
@@ -312,6 +318,7 @@ static int fb_orientationChanged(struct framebuffer_device_t* dev, int orientati
     private_module_t* m = reinterpret_cast<private_module_t*>(
             dev->common.module);
     pthread_mutex_lock(&m->overlayLock);
+    orientationStateChanged = true;
     m->orientation = orientation;
     pthread_mutex_unlock(&m->overlayLock);
     return 0;
