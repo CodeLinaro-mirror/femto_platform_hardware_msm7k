@@ -907,7 +907,8 @@ static status_t updateDeviceInfo(int rx_device,int tx_device) {
                 if(isRxDeviceEnabled == false) {
                     LOGE("enabling device");
                     enableDevice(rx_device,1);
-                   isRxDeviceEnabled = true;
+                    send_audio_cal(ACDB_ID(rx_device), CAPABILITY(rx_device));
+                    isRxDeviceEnabled = true;
                 }
                 if(msm_route_stream(PCM_PLAY,temp_ptr->dec_id,DEV_ID(rx_device),1)) {
                     LOGV("msm_route_stream(PCM_PLAY,%d,%d,1) failed",temp_ptr->dec_id,DEV_ID(rx_device));
@@ -925,7 +926,8 @@ static status_t updateDeviceInfo(int rx_device,int tx_device) {
                 if(isTxDeviceEnabled == false) {
                     enableDevice(temp_ptr->dev_id,0);
                     enableDevice(tx_device,1);
-                   isTxDeviceEnabled = true;
+                    send_audio_cal(ACDB_ID(tx_device), CAPABILITY(tx_device));
+                    isTxDeviceEnabled = true;
                 }
                 if(msm_route_stream(PCM_REC,temp_ptr->dec_id,DEV_ID(temp_ptr->dev_id),0)) {
                     LOGV("msm_route_stream(PCM_PLAY,%d,%d,0) failed",temp_ptr->dec_id,DEV_ID(temp_ptr->dev_id));
