@@ -58,6 +58,7 @@
 
 #include "AudioHardware.h"
 #include <media/AudioRecord.h>
+#include <cutils/properties.h>
 
 #define LOG_SND_RPC 0  // Set to 1 to log sound RPC's
 
@@ -134,8 +135,10 @@ static uint32_t DEVICE_HEADSET_TX_ACDB_ID = 8; // HEADSET_MIC
 static uint32_t DEVICE_FMRADIO_HANDSET_RX_ACDB_ID = INVALID_ACDB_ID; // Not support yet
 static uint32_t DEVICE_FMRADIO_HEADSET_RX_ACDB_ID = INVALID_ACDB_ID; // Not support yet
 static uint32_t DEVICE_FMRADIO_SPEAKER_RX_ACDB_ID = INVALID_ACDB_ID; // Not support yet
-static uint32_t DEVICE_DUALMIC_HANDSET_TX_ACDB_ID = 6; // HANDSET_MIC_ENDFIRE
-static uint32_t DEVICE_DUALMIC_SPEAKER_TX_ACDB_ID = 13; // SPKR_PHONE_MIC_ENDFIRE
+static uint32_t DEVICE_DUALMIC_HANDSET_TX_BROADSIDE_ACDB_ID = 5; // HANDSET_MIC_BROADSIDE
+static uint32_t DEVICE_DUALMIC_HANDSET_TX_ENDFIRE_ACDB_ID = 6; // HANDSET_MIC_ENDFIRE
+static uint32_t DEVICE_DUALMIC_SPEAKER_TX_BROADSIDE_ACDB_ID = 12; // SPKR_PHONE_MIC_BROADSIDE
+static uint32_t DEVICE_DUALMIC_SPEAKER_TX_ENDFIRE_ACDB_ID = 13; // SPKR_PHONE_MIC_ENDFIRE
 static uint32_t DEVICE_TTY_HEADSET_MONO_RX_ACDB_ID = 17; // TTY_HEADSET_SPKR
 static uint32_t DEVICE_TTY_HEADSET_MONO_TX_ACDB_ID = 16; // TTY_HEADSET_MIC
 static uint32_t DEVICE_BT_SCO_RX_ACDB_ID = 22; // BT_SCO_SPKR
@@ -143,6 +146,8 @@ static uint32_t DEVICE_BT_SCO_TX_ACDB_ID = 21; // BT_SCO_SPKR
 static uint32_t DEVICE_SPEAKER_HEADSET_RX_ACDB_ID = INVALID_ACDB_ID; // Not support yet
 static uint32_t DEVICE_FMRADIO_STEREO_TX_ACDB_ID = INVALID_ACDB_ID; // Not support yet
 static uint32_t DEVICE_HDMI_STEREO_RX_ACDB_ID = 18; // HDMI_SPKR
+static uint32_t FLUENCE_MODE_ENDFIRE = 0;
+static uint32_t FLUENCE_MODE_BROADSIDE = 1;
 
 
 int dev_cnt = 0;
@@ -985,6 +990,8 @@ AudioHardware::AudioHardware() :
         int control;
         int i = 0,index = 0;
 	int acdb_id = INVALID_ACDB_ID;
+	int fluence_mode = FLUENCE_MODE_ENDFIRE;
+	char value[128];
 
         head = (Routing_table* ) malloc(sizeof(Routing_table));
         head->next = NULL;
@@ -1005,6 +1012,11 @@ AudioHardware::AudioHardware() :
             LOGE("malloc failed for device list");
             return;
         }
+        property_get("persist.audio.fluence.mode",value,"0");
+        if (!strcmp("broadside", value)) {
+              fluence_mode = FLUENCE_MODE_BROADSIDE;
+        }
+
         for(i = 0;i<MAX_DEVICE_COUNT;i++)
             device_list[i].dev_id = INVALID_DEVICE;
 
@@ -1046,12 +1058,40 @@ AudioHardware::AudioHardware() :
                 acdb_id = DEVICE_FMRADIO_SPEAKER_RX_ACDB_ID;
             }
             else if(strcmp((char* )name[i],"handset_dual_mic_endfire_tx") == 0) {
-                index = DEVICE_DUALMIC_HANDSET_TX;
-                acdb_id = DEVICE_DUALMIC_HANDSET_TX_ACDB_ID;
+                if (fluence_mode == FLUENCE_MODE_ENDFIRE) {
+                     index = DEVICE_DUALMIC_HANDSET_TX;
+                     acdb_id = DEVICE_DUALMIC_HANDSET_TX_ENDFIRE_ACDB_ID;
+                } else {
+                     LOGV("Endfire handset found but user request for %d\n", fluence_mode);
+                     continue;
+                }
             }
             else if(strcmp((char* )name[i],"speaker_dual_mic_endfire_tx") == 0) {
-                index = DEVICE_DUALMIC_SPEAKER_TX;
-                acdb_id = DEVICE_DUALMIC_SPEAKER_TX_ACDB_ID;
+                if (fluence_mode == FLUENCE_MODE_ENDFIRE) {
+                     index = DEVICE_DUALMIC_SPEAKER_TX;
+                     acdb_id = DEVICE_DUALMIC_SPEAKER_TX_ENDFIRE_ACDB_ID;
+                } else {
+                     LOGV("Endfire speaker found but user request for %d\n", fluence_mode);
+                     continue;
+                }
+            }
+            else if(strcmp((char* )name[i],"handset_dual_mic_broadside_tx") == 0) {
+                if (fluence_mode == FLUENCE_MODE_BROADSIDE) {
+                     index = DEVICE_DUALMIC_HANDSET_TX;
+                     acdb_id = DEVICE_DUALMIC_HANDSET_TX_BROADSIDE_ACDB_ID;
+                } else {
+                     LOGV("Broadside handset found but user request for %d\n", fluence_mode);
+                     continue;
+                }
+            }
+            else if(strcmp((char* )name[i],"speaker_dual_mic_broadside_tx") == 0) {
+                if (fluence_mode == FLUENCE_MODE_BROADSIDE) {
+                     index = DEVICE_DUALMIC_SPEAKER_TX;
+                     acdb_id = DEVICE_DUALMIC_SPEAKER_TX_BROADSIDE_ACDB_ID;
+                } else {
+                     LOGV("Broadside speaker found but user request for %d\n", fluence_mode);
+                     continue;
+                }
             }
             else if(strcmp((char* )name[i],"tty_headset_mono_rx") == 0) {
                 index = DEVICE_TTY_HEADSET_MONO_RX;
