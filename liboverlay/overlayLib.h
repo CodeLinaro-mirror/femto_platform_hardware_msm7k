@@ -41,6 +41,9 @@
 #include <sys/ioctl.h>
 #include <hardware/overlay.h>
 
+#define HW_OVERLAY_MAGNIFICATION_LIMIT 8
+#define HW_OVERLAY_MINIFICATION_LIMIT HW_OVERLAY_MAGNIFICATION_LIMIT
+
 namespace overlay {
 
 class OverlayControlChannel {

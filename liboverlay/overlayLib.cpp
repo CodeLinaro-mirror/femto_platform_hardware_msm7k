@@ -276,7 +276,7 @@ bool OverlayControlChannel::startOVRotatorSessions(int w, int h,
                                           int format) {
     bool ret = true;
     if (ioctl(mFD, MSMFB_OVERLAY_SET, &mOVInfo)) {
-        reportError("Overlay set failed");
+        reportError("startOVRotatorSessions, Overlay set failed");
         ret = false;
     }
     else if (mNoRot)
@@ -390,6 +390,8 @@ bool OverlayControlChannel::setSource(uint32_t w, uint32_t h, int format, int or
 }
 
 bool OverlayControlChannel::setPosition(int x, int y, uint32_t w, uint32_t h) {
+
+    int width = w, height = h;
     if (!isChannelUP() ||
            (x < 0) || (y < 0) || ((x + w) > mFBWidth) ||
            ((y + h) > mFBHeight)) {
@@ -404,13 +406,20 @@ bool OverlayControlChannel::setPosition(int x, int y, uint32_t w, uint32_t h) {
         return false;
     }
 
+    /* Scaling of upto a max of 8 times supported */
+    if(w >(ov.src_rect.w * HW_OVERLAY_MAGNIFICATION_LIMIT)){
+        w = HW_OVERLAY_MAGNIFICATION_LIMIT * ov.src_rect.w;
+    }
+    if(h >(ov.src_rect.h * HW_OVERLAY_MAGNIFICATION_LIMIT)) {
+        h = HW_OVERLAY_MAGNIFICATION_LIMIT * ov.src_rect.h;
+   }
     ov.dst_rect.x = x;
     ov.dst_rect.y = y;
     ov.dst_rect.w = w;
     ov.dst_rect.h = h;
 
     if (ioctl(mFD, MSMFB_OVERLAY_SET, &ov)) {
-        reportError("Overlay SET failed");
+        reportError("setPosition, Overlay SET failed");
 	return false;
     }
     mOVInfo = ov;
@@ -567,7 +576,7 @@ bool OverlayControlChannel::getOrientation(int& orientation) const {
     mdp_overlay ov;
     ov.id = mOVInfo.id;
     if (ioctl(mFD, MSMFB_OVERLAY_GET, &ov)) {
-        reportError("getPosition, overlay GET failed");
+        reportError("getOrientation, overlay GET failed");
         return false;
     }
     orientation = ov.user_data[0];
@@ -798,6 +807,13 @@ bool OverlayDataChannel::setCrop(uint32_t x, uint32_t y, uint32_t w, uint32_t h)
     ov.src_rect.w = w;
     ov.src_rect.h = h;
 
+    /* Scaling of upto a max of 8 times supported */
+    if(ov.dst_rect.w >(ov.src_rect.w * HW_OVERLAY_MAGNIFICATION_LIMIT)){
+        ov.dst_rect.w = HW_OVERLAY_MAGNIFICATION_LIMIT * ov.src_rect.w;
+    }
+    if(ov.dst_rect.h >(ov.src_rect.h * HW_OVERLAY_MAGNIFICATION_LIMIT)) {
+        ov.dst_rect.h = HW_OVERLAY_MAGNIFICATION_LIMIT * ov.src_rect.h;
+    }
     if (ioctl(mFD, MSMFB_OVERLAY_SET, &ov)) {
         reportError("setCrop, overlay set error");
         return false;
