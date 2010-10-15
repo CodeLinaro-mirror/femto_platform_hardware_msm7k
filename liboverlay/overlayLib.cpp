@@ -493,7 +493,7 @@ bool OverlayControlChannel::setParameter(int param, int value) {
                     mOVInfo.src_rect.y = mOVInfo.src.height - (
 		                   mOVInfo.src_rect.y + mOVInfo.src_rect.h);
 		}
-	        else if (val == MDP_ROT_NOP) {
+	        else if (val == MDP_ROT_NOP || val == MDP_ROT_180) {
                     int tmp = mOVInfo.src_rect.x;
                     mOVInfo.src_rect.x = mOVInfo.src.height -
                                (mOVInfo.src_rect.y + mOVInfo.src_rect.h);
@@ -530,7 +530,7 @@ bool OverlayControlChannel::setParameter(int param, int value) {
                     mOVInfo.src_rect.x = mOVInfo.src.width -
                                (mOVInfo.src_rect.x + mOVInfo.src_rect.w);
 	        }
-	        else if (val == MDP_ROT_NOP) {
+	        else if (val == MDP_ROT_NOP || val == MDP_ROT_180) {
                     int tmp = mOVInfo.src_rect.y;
                     mOVInfo.src_rect.y = mOVInfo.src.width - (
 		                    mOVInfo.src_rect.x + mOVInfo.src_rect.w);
