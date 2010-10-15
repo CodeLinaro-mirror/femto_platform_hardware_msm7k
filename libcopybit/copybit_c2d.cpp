@@ -85,12 +85,17 @@ C2D_STATUS (*LINK_c2dDestroySurface)( uint32 surface_id );
 
 #define COPYBIT_SUCCESS 0
 #define COPYBIT_FAILURE -1
+
+#define RGB_SURFACE 0
+#define YUV_SURFACE 1
+#define NUM_SRC_SURFACES 2
+#define ALIGN(x, align) (((x) + ((align)-1)) & ~((align)-1))
 /******************************************************************************/
 
 /** State information for each device instance */
 struct copybit_context_t {
     struct copybit_device_t device;
-    unsigned int src;                /* src surface */
+    unsigned int src[NUM_SRC_SURFACES];
     unsigned int dst;                /* dst surface */
     unsigned int trg_transform;      /* target transform */
     C2D_OBJECT blitState;
@@ -133,13 +138,15 @@ struct copybit_module_t HAL_MODULE_INFO_SYM = {
 /* convert COPYBIT_FORMAT to C2D format */
 static int get_format(int format) {
     switch (format) {
-    case COPYBIT_FORMAT_RGB_565:        return C2D_COLOR_FORMAT_565_RGB;
-    case COPYBIT_FORMAT_RGBX_8888:      return C2D_COLOR_FORMAT_8888_ARGB | C2D_FORMAT_SWAP_RB;
-    case COPYBIT_FORMAT_RGBA_8888:      return C2D_COLOR_FORMAT_8888_ARGB | C2D_FORMAT_SWAP_RB;
-    case COPYBIT_FORMAT_BGRA_8888:      return C2D_COLOR_FORMAT_8888_ARGB;
-    case COPYBIT_FORMAT_RGBA_5551:      return C2D_COLOR_FORMAT_5551_RGBA;
-    case COPYBIT_FORMAT_RGBA_4444:      return C2D_COLOR_FORMAT_4444_RGBA;
-    case COPYBIT_FORMAT_YCbCr_420_SP:   return C2D_COLOR_FORMAT_420_NV12;
+    case HAL_PIXEL_FORMAT_RGB_565:        return C2D_COLOR_FORMAT_565_RGB;
+    case HAL_PIXEL_FORMAT_RGBX_8888:      return C2D_COLOR_FORMAT_8888_ARGB | C2D_FORMAT_SWAP_RB;
+    case HAL_PIXEL_FORMAT_RGBA_8888:      return C2D_COLOR_FORMAT_8888_ARGB | C2D_FORMAT_SWAP_RB;
+    case HAL_PIXEL_FORMAT_BGRA_8888:      return C2D_COLOR_FORMAT_8888_ARGB;
+    case HAL_PIXEL_FORMAT_RGBA_5551:      return C2D_COLOR_FORMAT_5551_RGBA;
+    case HAL_PIXEL_FORMAT_RGBA_4444:      return C2D_COLOR_FORMAT_4444_RGBA;
+    case HAL_PIXEL_FORMAT_YCbCr_420_SP:   return C2D_COLOR_FORMAT_420_NV12;
+    case HAL_PIXEL_FORMAT_YCrCb_420_SP:   return C2D_COLOR_FORMAT_420_NV21;
+    case HAL_PIXEL_FORMAT_YCbCr_420_SP_TILED: return C2D_COLOR_FORMAT_420_NV12 | C2D_FORMAT_MACROTILED;
     default:                            return -EINVAL;
     }
     return -EINVAL;
@@ -197,6 +204,7 @@ static uint32 c2d_get_gpuaddr(int device_fd, struct private_handle_t *handle)
     param.len = handle->size;
     param.offset = handle->offset;
     param.hostptr = handle->base;
+
     if (handle->flags & private_handle_t::PRIV_FLAGS_USES_PMEM)
         param.memtype = KGSL_USER_MEM_TYPE_PMEM;
     else
@@ -220,11 +228,74 @@ static uint32 c2d_unmap_gpuaddr(int device_fd, unsigned int gpuaddr)
     return COPYBIT_SUCCESS;
 }
 
+static int is_supported_rgb_format(int format)
+{
+    switch(format) {
+        case HAL_PIXEL_FORMAT_RGBA_8888:
+        case HAL_PIXEL_FORMAT_RGBX_8888:
+        case HAL_PIXEL_FORMAT_RGB_565:
+        case HAL_PIXEL_FORMAT_BGRA_8888:
+        case HAL_PIXEL_FORMAT_RGBA_5551:
+        case HAL_PIXEL_FORMAT_RGBA_4444: {
+            return COPYBIT_SUCCESS;
+        }
+        default:
+            return COPYBIT_FAILURE;
+    }
+}
+
+static int is_supported_yuv_format(int format)
+{
+    switch(format) {
+        case HAL_PIXEL_FORMAT_YCbCr_420_SP:
+        case HAL_PIXEL_FORMAT_YCrCb_420_SP:
+        case HAL_PIXEL_FORMAT_YCbCr_420_SP_TILED: {
+            return COPYBIT_SUCCESS;
+        }
+        default:
+            return COPYBIT_FAILURE;
+    }
+}
+
+static int calculate_yuv_offset_and_stride(int format, int width, int height, int *offset, int *yStride, int *uvStride)
+{
+    int aligned_height = 0;
+    int aligned_width = 0, size = 0;
+
+    switch (format) {
+        case HAL_PIXEL_FORMAT_YCbCr_420_SP_TILED: {
+            /* NV12 Tile buffers have their luma height aligned to 32bytes and width
+             * aligned to 128 bytes. The chroma offset starts at an 8K boundary
+             */
+            aligned_height = ALIGN(height, 32);
+            aligned_width  = ALIGN(width, 128);
+            size = aligned_width * aligned_height;
+            *offset = ALIGN(size,8192);
+            *yStride = aligned_width;
+            *uvStride = aligned_width;
+            break;
+        }
+        case HAL_PIXEL_FORMAT_YCbCr_420_SP:
+        case HAL_PIXEL_FORMAT_YCrCb_420_SP: {
+            aligned_width = ALIGN(width, 32);
+            *offset = aligned_width * height;
+            *yStride = aligned_width;
+            *uvStride = aligned_width;
+            break;
+        }
+        default: {
+            return COPYBIT_FAILURE;
+        }
+    }
+    return COPYBIT_SUCCESS;
+}
+
 /** create C2D surface from copybit image */
 static int set_image(int device_fd, uint32 surfaceId, const struct copybit_image_t *rhs, int *cformat, uint32_t *mapped)
 {
     struct private_handle_t* handle = (struct private_handle_t*)rhs->handle;
     C2D_SURFACE_TYPE surfaceType;
+    int status = COPYBIT_SUCCESS;
 
     *cformat  = get_format(rhs->format);
     if(*cformat == -EINVAL) {
@@ -234,14 +305,14 @@ static int set_image(int device_fd, uint32 surfaceId, const struct copybit_image
 
     if (handle->gpuaddr == 0) {
        handle->gpuaddr = c2d_get_gpuaddr(device_fd, handle);
-       if(!handle->gpuaddr)
+       if(!handle->gpuaddr) {
            return COPYBIT_FAILURE;
-
+       }
        *mapped = 1;
     }
 
     /* create C2D surface */
-    if(*cformat) {
+    if(is_supported_rgb_format(rhs->format) == COPYBIT_SUCCESS) {
         /* RGB */
         C2D_RGB_SURFACE_DEF surfaceDef;
 
@@ -253,57 +324,142 @@ static int set_image(int device_fd, uint32 surfaceId, const struct copybit_image
         surfaceDef.format = *cformat;
         surfaceDef.width = rhs->w;
         surfaceDef.height = rhs->h;
-        surfaceDef.stride = (((surfaceDef.width * c2diGetBpp(surfaceDef.format))>>3) + 31)&(~31);
+        surfaceDef.stride = ALIGN(((surfaceDef.width * c2diGetBpp(surfaceDef.format))>>3), 32);
 
         if(LINK_c2dUpdateSurface( surfaceId,C2D_TARGET | C2D_SOURCE, surfaceType, &surfaceDef)) {
-            LOGE("%s: c2dUpdateSurface ERROR", __func__);
-            if(*mapped == 1) {
-                c2d_unmap_gpuaddr(device_fd, handle->gpuaddr);
-                handle->gpuaddr = 0;
-            }
-            return COPYBIT_FAILURE;
+            LOGE("%s: RGB Surface c2dUpdateSurface ERROR", __func__);
+            goto error;
+            status = COPYBIT_FAILURE;
         }
-    }
-    else {
-        /* YUV */
-        /* TODO */
+    } else if (is_supported_yuv_format(rhs->format) == COPYBIT_SUCCESS) {
+        C2D_YUV_SURFACE_DEF surfaceDef;
+        int offset = 0;
+        int yStride = 0;
+        int uvStride = 0;
+        memset(&surfaceDef, 0, sizeof(surfaceDef));
+        surfaceType = (C2D_SURFACE_TYPE)(C2D_SURFACE_YUV_HOST | C2D_SURFACE_WITH_PHYS);
+        surfaceDef.format = *cformat;
+
+        status = calculate_yuv_offset_and_stride(rhs->format, rhs->w, rhs->h, &offset, &yStride, &uvStride);
+        if(status != COPYBIT_SUCCESS) {
+            LOGE("calculate_yuv_offset_and_stride error");
+            goto error;
+        }
+
+        surfaceDef.width = rhs->w;
+        surfaceDef.height = rhs->h;
+        surfaceDef.plane0 = (void*) (handle->base);
+        surfaceDef.phys0 = (void*) (handle->gpuaddr);
+        surfaceDef.stride0 = yStride;
+
+        surfaceDef.plane1 = (void*) (handle->base + offset);
+        surfaceDef.phys1 = (void*) (handle->gpuaddr + offset);
+        surfaceDef.stride1 = uvStride;
+
+        if(LINK_c2dUpdateSurface( surfaceId,C2D_TARGET | C2D_SOURCE, surfaceType, &surfaceDef)) {
+            LOGE("%s: YUV Surface c2dUpdateSurface ERROR", __func__);
+            goto error;
+            status = COPYBIT_FAILURE;
+        }
+    } else {
+        LOGE("%s: invalid format %x", __func__, rhs->format);
+        goto error;
+        status = COPYBIT_FAILURE;
     }
 
-    return COPYBIT_SUCCESS;
+    return status;
+
+error:
+    if(*mapped == 1) {
+        c2d_unmap_gpuaddr(device_fd, handle->gpuaddr);
+        handle->gpuaddr = 0;
+        *mapped = 0;
+    }
+    return status;
 }
 
-static int set_target_image(uint32 *surfaceId, const struct copybit_image_t *rhs)
+static int set_src_image(int device_fd, uint32 *surfaceId, const struct copybit_image_t *rhs, int *cformat, uint32 *mapped)
 {
     struct private_handle_t* handle = (struct private_handle_t*)rhs->handle;
-    uint32 cformat  = get_format(rhs->format);
+    *cformat  = get_format(rhs->format);
     C2D_SURFACE_TYPE surfaceType;
     uint32 gpuaddr = (uint32)handle->gpuaddr;
-    uint32 memoryMapped = 0;
+    int status = COPYBIT_SUCCESS;
+
+    if (handle->gpuaddr == 0)
+    {
+       handle->gpuaddr = c2d_get_gpuaddr(device_fd, handle);
+       if(!handle->gpuaddr)
+           return COPYBIT_FAILURE;
+
+       *mapped = 1;
+    }
 
     /* create C2D surface */
-    if(cformat) {
+    if(is_supported_rgb_format(rhs->format) == COPYBIT_SUCCESS) {
         /* RGB */
         C2D_RGB_SURFACE_DEF surfaceDef;
-        memset(&surfaceDef, 0, sizeof(surfaceDef));
+        surfaceType = (C2D_SURFACE_TYPE) (C2D_SURFACE_RGB_HOST | C2D_SURFACE_WITH_PHYS);
 
-        surfaceType = (C2D_SURFACE_TYPE) (C2D_SURFACE_RGB_EXT);
+        surfaceDef.phys = (void*) handle->gpuaddr;
+        surfaceDef.buffer = (void*) (handle->base);
+        surfaceDef.buffer = (void*) (handle->base + handle->offset);
+
         surfaceDef.format = get_format(rhs->format);
         surfaceDef.width = rhs->w;
         surfaceDef.height = rhs->h;
-        surfaceDef.stride = (((surfaceDef.width * c2diGetBpp(surfaceDef.format))>>3) + 31)&(~31);
+        surfaceDef.stride = ALIGN(((surfaceDef.width * c2diGetBpp(surfaceDef.format))>>3), 32);
 
         if(LINK_c2dCreateSurface( surfaceId, C2D_TARGET, surfaceType,(void*)&surfaceDef)) {
             LOGE("%s: LINK_c2dCreateSurface error", __func__);
-            return COPYBIT_FAILURE;
+            status = COPYBIT_FAILURE;
+            goto error;
+        }
+    } else if(is_supported_yuv_format(rhs->format) == COPYBIT_SUCCESS) {
+        /* YUV */
+        C2D_YUV_SURFACE_DEF surfaceDef;
+        int offset = 0;
+        int yStride = 0;
+        int uvStride = 0;
+        memset(&surfaceDef, 0, sizeof(surfaceDef));
+
+        surfaceType = (C2D_SURFACE_TYPE)(C2D_SURFACE_YUV_HOST | C2D_SURFACE_WITH_PHYS);
+        surfaceDef.format = get_format(rhs->format);
+        status = calculate_yuv_offset_and_stride(rhs->format, rhs->w, rhs->h, &offset, &yStride, &uvStride);
+        if(status != COPYBIT_SUCCESS) {
+            LOGE("calculate_yuv_offset_and_stride error");
+            goto error;
         }
 
-    }
-    else {
-        /* YUV */
-        /* TODO */
+        surfaceDef.width = rhs->w;
+        surfaceDef.height = rhs->h;
+        surfaceDef.plane0 = (void*) (handle->base);
+        surfaceDef.phys0 = (void*) handle->gpuaddr;
+        surfaceDef.stride0 = yStride;
+
+        surfaceDef.plane1 = (void*) (handle->base + offset);
+        surfaceDef.phys1 = (void*) (handle->gpuaddr + offset);
+        surfaceDef.stride1 = uvStride;
+
+        if(LINK_c2dCreateSurface( surfaceId, C2D_TARGET | C2D_SOURCE, surfaceType, (void*)&surfaceDef)) {
+            LOGE("%s: YUV surface LINK_c2dCreateSurface error", __func__);
+            status = COPYBIT_FAILURE;
+            goto error;
+        }
+    } else {
+        LOGE("%s: Invalid format %x", __func__, rhs->format);
+        status = COPYBIT_FAILURE;
     }
 
     return COPYBIT_SUCCESS;
+
+error:
+    if(*mapped == 1) {
+        c2d_unmap_gpuaddr(device_fd, handle->gpuaddr);
+        handle->gpuaddr = 0;
+        *mapped = 0;
+    }
+    return status;
 }
 
 void unset_image(int device_fd, uint32 surfaceId, const struct copybit_image_t *rhs, uint32 mmapped)
@@ -347,7 +503,7 @@ static int blit_to_target(int device_fd, uint32 surfaceId, const struct copybit_
         surfaceDef.format = get_format(rhs->format);
         surfaceDef.width = rhs->w;
         surfaceDef.height = rhs->h;
-        surfaceDef.stride = (((surfaceDef.width * c2diGetBpp(surfaceDef.format))>>3) + 31)&(~31);
+        surfaceDef.stride = ALIGN(((surfaceDef.width * c2diGetBpp(surfaceDef.format))>>3), 32);
 
         if(LINK_c2dReadSurface(surfaceId, surfaceType, (void*)&surfaceDef, 0, 0)) {
             LOGE("%s: LINK_c2dReadSurface ERROR", __func__);
@@ -562,24 +718,29 @@ static int stretch_copybit(
 {
     struct copybit_context_t* ctx = (struct copybit_context_t*)dev;
     int status = COPYBIT_SUCCESS;
-    uint32_t maxCount;
-    uint32_t src_mapped = 0, trg_mapped = 0;
+    uint32 maxCount;
+    uint32 src_mapped = 0, trg_mapped = 0;
     blitlist list;
     C2D_OBJECT *req;
     memset(&list, 0, sizeof(list));
     int cformat;
     c2d_ts_handle timestamp;
+    uint32 surface_index = 0;
 
     if (!ctx) {
         LOGE("%s: null context error", __func__);
         return -EINVAL;
     }
 
-    if (src->w > MAX_DIMENSION || src->h > MAX_DIMENSION)
+    if (src->w > MAX_DIMENSION || src->h > MAX_DIMENSION) {
+        LOGE("%s: src dimension error", __func__);
         return -EINVAL;
+    }
 
-    if (dst->w > MAX_DIMENSION || dst->h > MAX_DIMENSION)
+    if (dst->w > MAX_DIMENSION || dst->h > MAX_DIMENSION) {
+        LOGE("%s : dst dimension error dst w %d h %d",  __func__, dst->w, dst->h);
         return -EINVAL;
+    }
 
     maxCount = sizeof(list.blitObjects)/sizeof(C2D_OBJECT);
 
@@ -587,18 +748,31 @@ static int stretch_copybit(
     list.count = 0;
 
     status = set_image(ctx->g12_device_fd, ctx->dst, dst, &cformat, &trg_mapped);
-    if(status)
+    if(status) {
+        LOGE("%s: set_image error", __func__);
         return COPYBIT_FAILURE;
+    }
 
-    status = set_image(ctx->g12_device_fd, ctx->src, src, &cformat, &src_mapped);
-    if(status)
+    if(is_supported_rgb_format(src->format) == COPYBIT_SUCCESS) {
+        surface_index = RGB_SURFACE;
+    } else if (is_supported_yuv_format(src->format) == COPYBIT_SUCCESS) {
+        surface_index = YUV_SURFACE;
+    } else {
+        LOGE("%s: Invalid source surface format %x", __func__, src->format);
+        return -EINVAL;
+    }
+
+    status = set_image(ctx->g12_device_fd, ctx->src[surface_index], src, &cformat, &src_mapped);
+    if(status) {
+        LOGE("%s: set_src_image error", __func__);
         return COPYBIT_FAILURE;
+    }
 
     if(ctx->blitState.config_mask & C2D_GLOBAL_ALPHA_BIT) {
         ctx->blitState.config_mask &= ~C2D_ALPHA_BLEND_NONE;
         if(!(ctx->blitState.global_alpha)) {
             // src alpha is zero
-            unset_image(ctx->g12_device_fd, ctx->src, src, src_mapped);
+            unset_image(ctx->g12_device_fd, ctx->src[surface_index], src, src_mapped);
             unset_image(ctx->g12_device_fd, ctx->dst, dst, trg_mapped);
             return status;
         }
@@ -609,7 +783,7 @@ static int stretch_copybit(
             ctx->blitState.config_mask |= C2D_ALPHA_BLEND_NONE;
     }
 
-    ctx->blitState.surface_id = ctx->src;
+    ctx->blitState.surface_id = ctx->src[surface_index];
 
     while ((status == 0) && region->next(region, &clip)) {
         req = &(list.blitObjects[list.count]);
@@ -630,7 +804,8 @@ static int stretch_copybit(
         LOGE("%s: LINK_c2dFinish ERROR", __func__);
     }
 
-    unset_image(ctx->g12_device_fd, ctx->src, src, src_mapped);
+
+    unset_image(ctx->g12_device_fd, ctx->src[surface_index], src, src_mapped);
     unset_image(ctx->g12_device_fd, ctx->dst, dst, trg_mapped);
 
     return status;
@@ -655,8 +830,11 @@ static int close_copybit(struct hw_device_t *dev)
 {
     struct copybit_context_t* ctx = (struct copybit_context_t*)dev;
     if (ctx) {
-        LINK_c2dDestroySurface(ctx->src);
         LINK_c2dDestroySurface(ctx->dst);
+        for(int i = 0; i <NUM_SRC_SURFACES; i++) {
+            LINK_c2dDestroySurface(ctx->src[i]);
+        }
+
         if (ctx->libc2d2) {
            ::dlclose(ctx->libc2d2);
            LOGV("dlclose(libc2d2)");
@@ -676,6 +854,7 @@ static int open_copybit(const struct hw_module_t* module, const char* name,
 {
     int status = COPYBIT_SUCCESS;
     C2D_RGB_SURFACE_DEF surfDefinition = {0};
+    C2D_YUV_SURFACE_DEF yuvSurfaceDef = {0} ;
     struct copybit_context_t *ctx;
 
     ctx = (struct copybit_context_t *)malloc(sizeof(struct copybit_context_t));
@@ -732,6 +911,7 @@ static int open_copybit(const struct hw_module_t* module, const char* name,
         goto error1;
     }
 
+    /* Create RGB Surface */
     surfDefinition.buffer = (void*)0xdddddddd;
     surfDefinition.phys = (void*)0xdddddddd;
     surfDefinition.stride = 1 * 4;
@@ -739,29 +919,56 @@ static int open_copybit(const struct hw_module_t* module, const char* name,
     surfDefinition.height = 1;
     surfDefinition.format = C2D_COLOR_FORMAT_8888_ARGB;
 
-    if(LINK_c2dCreateSurface(&ctx->src,C2D_TARGET | C2D_SOURCE,
-                             (C2D_SURFACE_TYPE)(C2D_SURFACE_RGB_HOST |
-                             C2D_SURFACE_WITH_PHYS), &surfDefinition)) {
-        LOGE("%s: create ctx->src failed", __func__);
-        status = COPYBIT_FAILURE;
-        goto error2;
-    }
     if(LINK_c2dCreateSurface(&ctx->dst,C2D_TARGET | C2D_SOURCE,
                              (C2D_SURFACE_TYPE)(C2D_SURFACE_RGB_HOST |
                              C2D_SURFACE_WITH_PHYS), &surfDefinition)) {
         LOGE("%s: create ctx->dst failed", __func__);
         status = COPYBIT_FAILURE;
+        goto error2;
+    }
+
+    if(LINK_c2dCreateSurface(&(ctx->src[RGB_SURFACE]), C2D_TARGET | C2D_SOURCE,
+                             (C2D_SURFACE_TYPE)(C2D_SURFACE_RGB_HOST |
+                             C2D_SURFACE_WITH_PHYS), &surfDefinition)) {
+        LOGE("%s: create ctx->src[RGB_SURFACE] failed", __func__);
+        status = COPYBIT_FAILURE;
         goto error3;
     }
+
+    /* Create YUV source surface */
+    yuvSurfaceDef.format = C2D_COLOR_FORMAT_420_NV12;
+
+    yuvSurfaceDef.width = 4;
+    yuvSurfaceDef.height = 4;
+    yuvSurfaceDef.plane0 = (void*)0xaaaaaaaa;
+    yuvSurfaceDef.phys0 = (void*) 0xaaaaaaaa;
+    yuvSurfaceDef.stride0 = 4;
+
+    yuvSurfaceDef.plane1 = (void*)0xaaaaaaaa;
+    yuvSurfaceDef.phys1 = (void*) 0xaaaaaaaa;
+    yuvSurfaceDef.stride1 = 4;
+
+    if(LINK_c2dCreateSurface(&(ctx->src[YUV_SURFACE]),C2D_TARGET | C2D_SOURCE,
+                             (C2D_SURFACE_TYPE)(C2D_SURFACE_YUV_HOST | C2D_SURFACE_WITH_PHYS),
+                             &yuvSurfaceDef)) {
+        LOGE("%s: create ctx->src[YUV_SURFACE] failed", __func__);
+        status = COPYBIT_FAILURE;
+        goto error4;
+    }
+
     if (status == COPYBIT_SUCCESS)
         *device = &ctx->device.common;
-    else
+    else {
         close_copybit(&ctx->device.common);
+        goto error4;
+    }
 
     return status;
 
+error4:
+    LINK_c2dDestroySurface(ctx->src[RGB_SURFACE]);
 error3:
-    LINK_c2dDestroySurface(ctx->src);
+    LINK_c2dDestroySurface(ctx->dst);
 error2:
     close(ctx->g12_device_fd);
 error1:
