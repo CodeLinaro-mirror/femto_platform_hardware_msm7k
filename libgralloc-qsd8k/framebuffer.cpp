@@ -84,6 +84,7 @@ struct fb_context_t {
     framebuffer_device_t  device;
 };
 
+static int neworientation;
 /*****************************************************************************/
 
 static void
@@ -147,6 +148,7 @@ static void *disp_loop(void *ptr)
 
 #if defined(HDMI_DUAL_DISPLAY)
         pthread_mutex_lock(&m->overlayLock);
+        m->orientation = neworientation;
         m->currentOffset = offset;
         pthread_cond_signal(&(m->overlayPost));
         pthread_mutex_unlock(&m->overlayLock);
@@ -220,37 +222,70 @@ static void *hdmi_ui_loop(void *ptr)
                         x1 = (int)(width * WS_AS_RATIO_W) / 2;
                         y1 = (int)(height * WS_AS_RATIO_H) / 2;
                     }
-                    if (fbwidth < fbheight && !(m->orientation)) {
-                         x = (width - fbwidth) / 2;
-                         if (x < 0)
-                            x = 0;
-                         if (fbwidth < width)
-                            width = fbwidth;
-                         if (fbheight < height)
-                            height = fbheight;
-                         pTemp->setParameter(OVERLAY_TRANSFORM,
-                                           0);
+                    int rot = m->orientation;
+                    if (fbwidth < fbheight) {
+                         switch(rot) {
+                         // ROT_0
+                         case 0:
+                         // ROT_180
+                         case HAL_TRANSFORM_ROT_180:
+                            x = (width - fbwidth) / 2;
+                            if (x < 0)
+                               x = 0;
+                            if (fbwidth < width)
+                               width = fbwidth;
+                            if (fbheight < height)
+                               height = fbheight;
+                            if(rot ==  HAL_TRANSFORM_ROT_180)
+                               rot = OVERLAY_TRANSFORM_ROT_180;
+                            else
+                               rot = 0;
+                            break;
+                         // ROT_90
+                         case HAL_TRANSFORM_ROT_90:
+                            rot = OVERLAY_TRANSFORM_ROT_270;
+                            break;
+                         // ROT_270
+                         case HAL_TRANSFORM_ROT_270:
+                            rot = OVERLAY_TRANSFORM_ROT_90;
+                            break;
+                        }
+                        pTemp->setParameter(OVERLAY_TRANSFORM,
+                                          rot);
                     }
-                    else if (fbwidth > fbheight && m->orientation) {
-                         int t = fbwidth;
-                         fbwidth = fbheight;
-                         fbheight = t;
-                         x = (width - fbwidth) / 2;
-                         if (x < 0)
-                            x = 0;
-                         if (fbwidth < width)
-                            width = fbwidth;
-                         if (fbheight < height)
-                            height = fbheight;
-                         pTemp->setParameter(OVERLAY_TRANSFORM,
-                                           OVERLAY_TRANSFORM_ROT_270);
-                    }
-                    else if (fbwidth < fbheight && m->orientation) {
-                         pTemp->setParameter(OVERLAY_TRANSFORM,
-                                           OVERLAY_TRANSFORM_ROT_270);
-                    } else {
-                         pTemp->setParameter(OVERLAY_TRANSFORM,
-                                           0);
+                    else if (fbwidth > fbheight) {
+                         switch(rot) {
+                         // ROT_0
+                         case 0:
+                            rot = 0;
+                            break;
+                         // ROT_180
+                         case HAL_TRANSFORM_ROT_180:
+                            rot = OVERLAY_TRANSFORM_ROT_180;
+                            break;
+                         // ROT_90
+                         case HAL_TRANSFORM_ROT_90:
+                         // ROT_270
+                         case HAL_TRANSFORM_ROT_270:
+                            //Swap width and height
+                            int t = fbwidth;
+                            fbwidth = fbheight;
+                            fbheight = t;
+                            x = (width - fbwidth) / 2;
+                            if (x < 0)
+                               x = 0;
+                            if (fbwidth < width)
+                               width = fbwidth;
+                            if (fbheight < height)
+                               height = fbheight;
+                            if(rot == HAL_TRANSFORM_ROT_90)
+                               rot = OVERLAY_TRANSFORM_ROT_270;
+                            else
+                               rot = OVERLAY_TRANSFORM_ROT_90;
+                            break;
+                        }
+                        pTemp->setParameter(OVERLAY_TRANSFORM,
+                                          rot);
                     }
                     // Calculate the interection of final destination parameters
                     // Intersection of Action Safe rect and the orig rect will give the final dest rect
@@ -312,7 +347,7 @@ static int fb_orientationChanged(struct framebuffer_device_t* dev, int orientati
     private_module_t* m = reinterpret_cast<private_module_t*>(
             dev->common.module);
     pthread_mutex_lock(&m->overlayLock);
-    m->orientation = orientation;
+    neworientation = orientation;
     pthread_mutex_unlock(&m->overlayLock);
     return 0;
 }
