@@ -171,7 +171,7 @@ struct private_module_t {
     };
 #if defined(__cplusplus) && defined(HDMI_DUAL_DISPLAY)
     Overlay* pobjOverlay;
-    bool orientation;
+    int orientation;
     bool videoOverlay;
     uint32_t currentOffset;
     bool enableHDMIOutput;
