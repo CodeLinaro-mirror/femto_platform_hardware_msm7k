@@ -612,8 +612,9 @@ done:
 	return;
 }
 
-static void get_voctable(int acdb_network, int vss_network, int idx,
-			int rxacdb_id, int txacdb_id, struct cal_block *block)
+static void get_voctable(int acdb_network, int acdb_samplerate,
+				int vss_network, int idx, int rxacdb_id,
+				int txacdb_id, struct cal_block *block)
 {
 	int32_t				result;
 	AcdbVocProcTableCmdType		voctable;
@@ -626,8 +627,7 @@ static void get_voctable(int acdb_network, int vss_network, int idx,
 	voctable.nTxDeviceSampleRateId = get_samplerate(txacdb_id);
 	voctable.nRxDeviceSampleRateId = get_samplerate(rxacdb_id);
 	voctable.nNetworkId = acdb_network;
-	voctable.nVocProcSampleRateId =
-		ACDB_VOCPROC_ID_NARROWBAND_WITHOUT_WIDEVOICE;
+	voctable.nVocProcSampleRateId = acdb_samplerate;
 	voctable.nBufferLength = ACDB_BLOCK_SIZE;
 	voctable.nBufferPointer = (uint8_t *)&addr[2];
 
@@ -652,7 +652,9 @@ done:
 	return;
 }
 
-static void get_vocstrmtable(int acdb_network, int vss_network, int idx, struct cal_block *block)
+static void get_vocstrmtable(int acdb_network, int acdb_samplerate,
+				int vss_network, int idx,
+				struct cal_block *block)
 {
 	int32_t				result;
 	AcdbVocStrmTableCmdType		vocstrmtable;
@@ -662,8 +664,7 @@ static void get_vocstrmtable(int acdb_network, int vss_network, int idx, struct 
 		* ACDB_BLOCK_SIZE);
 
 	vocstrmtable.nNetworkId = acdb_network;
-	vocstrmtable.nVocProcSampleRateId =
-		ACDB_VOCPROC_ID_NARROWBAND_WITHOUT_WIDEVOICE;
+	vocstrmtable.nVocProcSampleRateId = acdb_samplerate;
 	vocstrmtable.nBufferLength = ACDB_BLOCK_SIZE;
 	vocstrmtable.nBufferPointer = (uint8_t *) &addr[2];
 
@@ -688,8 +689,9 @@ done:
 	return;
 }
 		
-static void get_vocvoltable(int acdb_network, int vss_network, int idx,
-			int rxacdb_id, int txacdb_id, struct cal_block *block)
+static void get_vocvoltable(int acdb_network, int acdb_samplerate,
+				int vss_network, int idx, int rxacdb_id,
+				int txacdb_id, struct cal_block *block)
 {
 	AcdbVocProcVolTblCmdType	vocvoltable;
 	int32_t				result;
@@ -701,8 +703,7 @@ static void get_vocvoltable(int acdb_network, int vss_network, int idx,
 	vocvoltable.nTxDeviceId = txacdb_id;
 	vocvoltable.nRxDeviceId = rxacdb_id;
 	vocvoltable.nNetworkId = acdb_network;
-	vocvoltable.nVocProcSampleRateId =
-		ACDB_VOCPROC_ID_NARROWBAND_WITHOUT_WIDEVOICE;
+	vocvoltable.nVocProcSampleRateId = acdb_samplerate;
 	vocvoltable.nBufferLength = ACDB_BLOCK_SIZE;
 	vocvoltable.nBufferPointer = (uint8_t *) &addr[1];
 
@@ -733,22 +734,28 @@ static void send_voctable(int rxacdb_id, int txacdb_id)
 	/* Add + 1 so we can store # of cal_blocks as first element */
 	uint32_t vocproc_cal[NUM_NETWORKS * sizeof(struct cal_block) + 1];
 
-	get_voctable(ACDB_NETWORK_ID_CDMA, VSS_NETWORK_ID_CDMA_NB, 0,
-			rxacdb_id, txacdb_id,
+	get_voctable(ACDB_NETWORK_ID_CDMA,
+			ACDB_VOCPROC_ID_NARROWBAND_WITHOUT_WIDEVOICE,
+			VSS_NETWORK_ID_CDMA_NB, 0, rxacdb_id, txacdb_id,
 			(struct cal_block *)&vocproc_cal[1]);
-	get_voctable(ACDB_NETWORK_ID_GSM, VSS_NETWORK_ID_GSM_NB, 1,
-			rxacdb_id, txacdb_id,
+	get_voctable(ACDB_NETWORK_ID_GSM,
+			ACDB_VOCPROC_ID_NARROWBAND_WITHOUT_WIDEVOICE,
+			VSS_NETWORK_ID_GSM_NB, 1, rxacdb_id, txacdb_id,
 			(struct cal_block *)&vocproc_cal[3]);
-	get_voctable(ACDB_NETWORK_ID_WCDMA, VSS_NETWORK_ID_WCDMA_NB, 2,
-			rxacdb_id, txacdb_id,
+	get_voctable(ACDB_NETWORK_ID_WCDMA,
+			ACDB_VOCPROC_ID_NARROWBAND_WITHOUT_WIDEVOICE,
+			VSS_NETWORK_ID_WCDMA_NB, 2, rxacdb_id, txacdb_id,
 			(struct cal_block *)&vocproc_cal[5]);
-	get_voctable(ACDB_NETWORK_ID_CDMA, VSS_NETWORK_ID_CDMA_WB, 3,
+	get_voctable(ACDB_NETWORK_ID_CDMA, ACDB_VOCPROC_ID_WIDEBAND,
+			VSS_NETWORK_ID_CDMA_WB, 3,
 			rxacdb_id, txacdb_id,
 			(struct cal_block *)&vocproc_cal[7]);
-	get_voctable(ACDB_NETWORK_ID_GSM, VSS_NETWORK_ID_GSM_WB, 4,
+	get_voctable(ACDB_NETWORK_ID_GSM, ACDB_VOCPROC_ID_WIDEBAND,
+			VSS_NETWORK_ID_GSM_WB, 4,
 			rxacdb_id, txacdb_id,
 			(struct cal_block *)&vocproc_cal[9]);
-	get_voctable(ACDB_NETWORK_ID_WCDMA, VSS_NETWORK_ID_WCDMA_WB, 5,
+	get_voctable(ACDB_NETWORK_ID_WCDMA, ACDB_VOCPROC_ID_WIDEBAND,
+			VSS_NETWORK_ID_WCDMA_WB, 5,
 			rxacdb_id, txacdb_id,
 			(struct cal_block *)&vocproc_cal[11]);
 
@@ -765,17 +772,26 @@ static void send_vocstrmtable(void) {
 	/* Add + 1 so we can store # of cal_blocks as first element */
 	uint32_t vocstrm_cal[NUM_NETWORKS * sizeof(struct cal_block) + 1];
 
-	get_vocstrmtable(ACDB_NETWORK_ID_CDMA, VSS_NETWORK_ID_CDMA_NB, 0,
+	get_vocstrmtable(ACDB_NETWORK_ID_CDMA,
+			ACDB_VOCPROC_ID_NARROWBAND_WITHOUT_WIDEVOICE,
+			VSS_NETWORK_ID_CDMA_NB, 0,
 			(struct cal_block *)&vocstrm_cal[1]);
-	get_vocstrmtable(ACDB_NETWORK_ID_GSM, VSS_NETWORK_ID_GSM_NB, 1,
+	get_vocstrmtable(ACDB_NETWORK_ID_GSM,
+			ACDB_VOCPROC_ID_NARROWBAND_WITHOUT_WIDEVOICE,
+			VSS_NETWORK_ID_GSM_NB, 1,
 			(struct cal_block *)&vocstrm_cal[3]);
-	get_vocstrmtable(ACDB_NETWORK_ID_WCDMA, VSS_NETWORK_ID_WCDMA_NB, 2,
+	get_vocstrmtable(ACDB_NETWORK_ID_WCDMA,
+			ACDB_VOCPROC_ID_NARROWBAND_WITHOUT_WIDEVOICE,
+			VSS_NETWORK_ID_WCDMA_NB, 2,
 			(struct cal_block *)&vocstrm_cal[5]);
-	get_vocstrmtable(ACDB_NETWORK_ID_CDMA, VSS_NETWORK_ID_CDMA_WB, 3,
+	get_vocstrmtable(ACDB_NETWORK_ID_CDMA, ACDB_VOCPROC_ID_WIDEBAND,
+			VSS_NETWORK_ID_CDMA_WB, 3,
 			(struct cal_block *)&vocstrm_cal[7]);
-	get_vocstrmtable(ACDB_NETWORK_ID_GSM, VSS_NETWORK_ID_GSM_WB, 4,
+	get_vocstrmtable(ACDB_NETWORK_ID_GSM, ACDB_VOCPROC_ID_WIDEBAND,
+			VSS_NETWORK_ID_GSM_WB, 4,
 			(struct cal_block *)&vocstrm_cal[9]);
-	get_vocstrmtable(ACDB_NETWORK_ID_WCDMA, VSS_NETWORK_ID_WCDMA_WB, 5,
+	get_vocstrmtable(ACDB_NETWORK_ID_WCDMA, ACDB_VOCPROC_ID_WIDEBAND,
+			VSS_NETWORK_ID_WCDMA_WB, 5,
 			(struct cal_block *)&vocstrm_cal[11]);
 
 	vocstrm_cal[0] = NUM_NETWORKS;
@@ -795,22 +811,31 @@ static void send_vocvoltable(int rxacdb_id, int txacdb_id)
 	/* Add + 1 so we can store # of cal_blocks as first element */
 	uint32_t vocvol_cal[NUM_NETWORKS * sizeof(struct cal_block) + 1];
 
-	get_vocvoltable(ACDB_NETWORK_ID_CDMA, VSS_NETWORK_ID_CDMA_NB, 0,
+	get_vocvoltable(ACDB_NETWORK_ID_CDMA,
+			ACDB_VOCPROC_ID_NARROWBAND_WITHOUT_WIDEVOICE,
+			VSS_NETWORK_ID_CDMA_NB, 0,
 			rxacdb_id, txacdb_id,
 			(struct cal_block *)&vocvol_cal[1]);
-	get_vocvoltable(ACDB_NETWORK_ID_GSM, VSS_NETWORK_ID_GSM_NB, 1,
+	get_vocvoltable(ACDB_NETWORK_ID_GSM,
+			ACDB_VOCPROC_ID_NARROWBAND_WITHOUT_WIDEVOICE,
+			VSS_NETWORK_ID_GSM_NB, 1,
 			rxacdb_id, txacdb_id,
 			(struct cal_block *)&vocvol_cal[3]);
-	get_vocvoltable(ACDB_NETWORK_ID_WCDMA, VSS_NETWORK_ID_WCDMA_NB, 2,
+	get_vocvoltable(ACDB_NETWORK_ID_WCDMA,
+			ACDB_VOCPROC_ID_NARROWBAND_WITHOUT_WIDEVOICE,
+			VSS_NETWORK_ID_WCDMA_NB, 2,
 			rxacdb_id, txacdb_id,
 			(struct cal_block *)&vocvol_cal[5]);
-	get_vocvoltable(ACDB_NETWORK_ID_CDMA, VSS_NETWORK_ID_CDMA_WB, 3,
+	get_vocvoltable(ACDB_NETWORK_ID_CDMA, ACDB_VOCPROC_ID_WIDEBAND,
+			VSS_NETWORK_ID_CDMA_WB, 3,
 			rxacdb_id, txacdb_id,
 			(struct cal_block *)&vocvol_cal[7]);
-	get_vocvoltable(ACDB_NETWORK_ID_GSM, VSS_NETWORK_ID_GSM_WB, 4,
+	get_vocvoltable(ACDB_NETWORK_ID_GSM, ACDB_VOCPROC_ID_WIDEBAND,
+			VSS_NETWORK_ID_GSM_WB, 4,
 			rxacdb_id, txacdb_id,
 			(struct cal_block *)&vocvol_cal[9]);
-	get_vocvoltable(ACDB_NETWORK_ID_WCDMA, VSS_NETWORK_ID_WCDMA_WB, 5,
+	get_vocvoltable(ACDB_NETWORK_ID_WCDMA, ACDB_VOCPROC_ID_WIDEBAND,
+			VSS_NETWORK_ID_WCDMA_WB, 5,
 			rxacdb_id, txacdb_id,
 			(struct cal_block *)&vocvol_cal[11]);
 
