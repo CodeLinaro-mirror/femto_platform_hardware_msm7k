@@ -1169,10 +1169,6 @@ status_t AudioHardware::doRouting(AudioStreamInMSM72xx *input)
             sndDevice = SND_DEVICE_HANDSET;
             audProcess = (ADRC_ENABLE | EQ_ENABLE | RX_IIR_ENABLE | MBADRC_ENABLE);
         }
-        else {
-            LOGD("Invalid device");
-            return NO_ERROR;
-        }
     }
 
     if (mDualMicEnabled && mMode == AudioSystem::MODE_IN_CALL) {
