@@ -621,7 +621,10 @@ status_t AudioPolicyManager::startOutput(audio_io_handle_t output, AudioSystem::
     // necassary for a correct control of hardware output routing by startOutput() and stopOutput()
     outputDesc->changeRefCount(stream, 1);
 
-    if (output != mLPADecodeOutput) {
+    if(stream == AudioSystem::FM && output == mA2dpOutput) {
+        setOutputDevice(output, AudioPolicyManagerBase::getNewDevice(output), true);
+    }
+    else if (output != mLPADecodeOutput) {
         setOutputDevice(output, AudioPolicyManagerBase::getNewDevice(output));
     }
     else{
