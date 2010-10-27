@@ -461,6 +461,10 @@ AudioHardware::AudioHardware() :
 
         dev_cnt = msm_get_device_count();
         LOGV("got device_count %d",dev_cnt);
+        if (dev_cnt <= 0) {
+                LOGE("NO devices registered\n");
+                return;
+        }
         name = msm_get_device_list();
         device_list = (Device_table* )malloc(sizeof(Device_table)*dev_cnt);
         if(device_list == NULL) {
