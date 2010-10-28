@@ -332,19 +332,19 @@ static status_t updateDeviceInfo(int rx_device,int tx_device) {
             case PCM_PLAY:
             case LPA_DECODE:
             case FM_RADIO:
-            LOGV("The node type is %d and decoder id is set to %d", temp_ptr->stream_type, temp_ptr->dec_id);
+            LOGD("The node type is %d and current rx %d", temp_ptr->stream_type, temp_ptr->dec_id);
                 if(rx_device == INVALID_DEVICE)
                     return -1;
+                if(rx_device == temp_ptr->dev_id)
+                    break;
                 LOGV("rx_device = %d,temp_ptr->dev_id = %d",rx_device,temp_ptr->dev_id);
-                if(rx_device != temp_ptr->dev_id) {
+                if(isRxDeviceEnabled == false) {
                     enableDevice(temp_ptr->dev_id,0);
+                    enableDevice(rx_device,1);
+                    isRxDeviceEnabled = true;
                 }
                 if(msm_route_stream(PCM_PLAY,temp_ptr->dec_id,DEV_ID(temp_ptr->dev_id),0)) {
-                     LOGE("msm_route_stream(PCM_PLAY,%d,%d,0) failed",temp_ptr->dec_id,DEV_ID(temp_ptr->dev_id));
-                }
-                if(isRxDeviceEnabled == false) {
-                    enableDevice(rx_device,1);
-                   isRxDeviceEnabled = true;
+                    LOGE("msm_route_stream(PCM_PLAY,%d,%d,0) failed",temp_ptr->dec_id,DEV_ID(temp_ptr->dev_id));
                 }
                 if(msm_route_stream(PCM_PLAY,temp_ptr->dec_id,DEV_ID(rx_device),1)) {
                     LOGE("msm_route_stream(PCM_PLAY,%d,%d,1) failed",temp_ptr->dec_id,DEV_ID(rx_device));
@@ -355,10 +355,12 @@ static status_t updateDeviceInfo(int rx_device,int tx_device) {
                 break;
             case PCM_REC:
 
+                LOGD("case PCM_REC");
                 if(tx_device == INVALID_DEVICE)
                     return -1;
+                if(tx_device == temp_ptr->dev_id)
+                    break;
 
-            LOGE("case PCM_REC");
                 if(isTxDeviceEnabled == false) {
                     enableDevice(temp_ptr->dev_id,0);
                     enableDevice(tx_device,1);
@@ -376,9 +378,12 @@ static status_t updateDeviceInfo(int rx_device,int tx_device) {
                 break;
             case VOICE_CALL:
 
+                LOGD("case VOICE_CALL");
                 if(rx_device == INVALID_DEVICE || tx_device == INVALID_DEVICE)
                     return -1;
-                LOGE("case VOICE_CALL");
+                if(rx_device == temp_ptr->dev_id && tx_device == temp_ptr->dev_id_tx)
+                    break;
+
                 msm_route_voice(DEV_ID(rx_device),DEV_ID(tx_device),1);
 
                 // Temporary work around for Speaker mode. The driver is not
