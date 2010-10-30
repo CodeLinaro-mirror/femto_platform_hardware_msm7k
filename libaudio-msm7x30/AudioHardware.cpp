@@ -332,7 +332,7 @@ static status_t updateDeviceInfo(int rx_device,int tx_device) {
             case PCM_PLAY:
             case LPA_DECODE:
             case FM_RADIO:
-            LOGD("The node type is %d and current rx %d", temp_ptr->stream_type, temp_ptr->dec_id);
+            LOGE("The node type is %d and current rx %d", temp_ptr->stream_type, temp_ptr->dec_id);
                 if(rx_device == INVALID_DEVICE)
                     return -1;
                 if(rx_device == temp_ptr->dev_id)
@@ -355,7 +355,7 @@ static status_t updateDeviceInfo(int rx_device,int tx_device) {
                 break;
             case PCM_REC:
 
-                LOGD("case PCM_REC");
+                LOGE("case PCM_REC");
                 if(tx_device == INVALID_DEVICE)
                     return -1;
                 if(tx_device == temp_ptr->dev_id)
@@ -378,7 +378,7 @@ static status_t updateDeviceInfo(int rx_device,int tx_device) {
                 break;
             case VOICE_CALL:
 
-                LOGD("case VOICE_CALL");
+                LOGE("case VOICE_CALL");
                 if(rx_device == INVALID_DEVICE || tx_device == INVALID_DEVICE)
                     return -1;
                 if(rx_device == temp_ptr->dev_id && tx_device == temp_ptr->dev_id_tx)
@@ -995,20 +995,27 @@ static status_t do_route_audio_rpc(uint32_t device,
                 return -1;
             }
 
-            if(cur_rx != INVALID_DEVICE && (enableDevice(cur_rx,0) == -1))
-                    return -1;
+            if(cur_rx == INVALID_DEVICE || new_rx_device == INVALID_DEVICE)
+                return -1;
 
-            if(cur_tx != INVALID_DEVICE&&(enableDevice(cur_tx,0) == -1))
-                    return -1;
+            if(cur_tx == INVALID_DEVICE || new_tx_device == INVALID_DEVICE)
+                return -1;
 
            //Enable RX device
-           if(new_rx_device !=INVALID_DEVICE && (enableDevice(new_rx_device,1) == -1))
-               return -1;
-            //Enable TX device
-           if(new_tx_device !=INVALID_DEVICE && (enableDevice(new_tx_device,1) == -1))
-               return -1;
+           if(new_rx_device != cur_rx) {
+               enableDevice(cur_rx,0);
+           }
+           enableDevice(new_rx_device,1);
+
+           //Enable TX device
+           if(new_tx_device != cur_tx) {
+               enableDevice(cur_tx,0);
+           }
+           enableDevice(new_tx_device,1);
+
            if(!isDeviceListEmpty())
                updateDeviceInfo(new_rx_device,new_tx_device);
+
             // start Voice call
             LOGE("Starting voice call and UnMuting the call");
             msm_start_voice();
@@ -1026,18 +1033,13 @@ static status_t do_route_audio_rpc(uint32_t device,
         // Ending voice call
         LOGE("Ending Voice call");
         msm_end_voice();
-
-        if(temp->dev_id != INVALID_DEVICE && temp->dev_id_tx != INVALID_DEVICE) {
-           enableDevice(temp->dev_id,0);
-           enableDevice(temp->dev_id_tx,0);
-        }
         deleteFromTable(VOICE_CALL);
         updateDeviceInfo(new_rx_device,new_tx_device);
         if(new_rx_device != INVALID_DEVICE && new_tx_device != INVALID_DEVICE) {
             cur_rx = new_rx_device;
             cur_tx = new_tx_device;
         }
-        }
+    }
     else {
         LOGE("else with updateDeviceInfo");
         updateDeviceInfo(new_rx_device,new_tx_device);
@@ -1260,13 +1262,7 @@ status_t AudioHardware::disableFM()
         }
     }
     deleteFromTable(FM_RADIO);
-    if(!getNodeByStreamType(VOICE_CALL) && !getNodeByStreamType(LPA_DECODE)
-        && !getNodeByStreamType(PCM_PLAY)) {
-        if(enableDevice(cur_rx, 0)) {
-            LOGV("Disable device[%d] failed errno = %d",cur_rx,errno);
-            return 0;
-        }
-    }
+    updateDeviceInfo(cur_rx, cur_tx);
     return NO_ERROR;
 }
 
@@ -1385,12 +1381,7 @@ status_t AudioHardware::AudioSessionOutMSM7xxx::standby()
         return -1;
     }
     deleteFromTable(LPA_DECODE);
-    if(!getNodeByStreamType(VOICE_CALL) && !getNodeByStreamType(PCM_PLAY)) {
-        if(enableDevice(cur_rx, 0)) {
-            LOGE("Disabling device failed for cur_rx %d", cur_rx);
-            return 0;
-        }
-    }
+    updateDeviceInfo(cur_rx, cur_tx);
 
     mStandby = true;
     return status;
@@ -1632,12 +1623,7 @@ status_t AudioHardware::AudioStreamOutMSM72xx::standby()
         return -1;
     }
     deleteFromTable(PCM_PLAY);
-    if(!getNodeByStreamType(VOICE_CALL) && !getNodeByStreamType(LPA_DECODE) && !getNodeByStreamType(FM_RADIO)) {
-        if(enableDevice(cur_rx, 0)) {
-            LOGE("Disabling device failed for cur_rx %d", cur_rx);
-            return 0;
-        }
-    }
+    updateDeviceInfo(cur_rx, cur_tx);
 
     if (!mStandby && mFd >= 0) {
         ::close(mFd);
@@ -2458,12 +2444,8 @@ status_t AudioHardware::AudioStreamInMSM72xx::standby()
     }
     LOGV("Disable device");
     deleteFromTable(PCM_REC);
-    if(!getNodeByStreamType(VOICE_CALL)) {
-        if(enableDevice(cur_tx, 0)) {
-            LOGE("Disabling device failed for cur_tx %d", cur_tx);
-            return 0;
-        }
-    }
+    updateDeviceInfo(cur_rx, cur_tx);
+
     // restore output routing if necessary
     mHardware->clearCurDevice();
     mHardware->doRouting(this);
