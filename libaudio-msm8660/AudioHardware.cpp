@@ -862,7 +862,7 @@ int enableDevice(int device,short enable) {
 
     LOGE("value of device and enable is %d %d",device,enable);
     if( msm_en_device(DEV_ID(device), enable)) {
-        LOGE("msm_en_device[%d],1 failed errno = %d",DEV_ID(device),errno);
+        LOGE("msm_en_device(%d,%d) failed errno = %d",DEV_ID(device),enable, errno);
         return -1;
     }
     return 0;
@@ -1855,8 +1855,8 @@ status_t AudioHardware::enableFM(int sndDevice)
            goto Error;
     }
 
-    if(msm_en_device(DEV_ID(DEVICE_FMRADIO_STEREO_TX), 1)) {
-           LOGE("msm_en_device failed for device cur_rx %d", cur_rx);
+    if(enableDevice(DEVICE_FMRADIO_STEREO_TX, 1)) {
+           LOGE("msm_en_device failed for device %d", DEVICE_FMRADIO_STEREO_TX);
            goto Error;
     }
     send_audio_cal(ACDB_ID(DEVICE_FMRADIO_STEREO_TX),
@@ -1867,7 +1867,7 @@ status_t AudioHardware::enableFM(int sndDevice)
     }
     addToTable(session_id,cur_rx,INVALID_DEVICE,FM_RADIO,true);
     if(sndDevice == mCurSndDevice) {
-        msm_en_device(DEV_ID(cur_rx), 1);
+        enableDevice(cur_rx, 1);
         send_audio_cal(ACDB_ID(cur_rx), CAPABILITY(cur_rx));
         msm_route_stream(PCM_PLAY,session_id,DEV_ID(cur_rx),1);
     }
@@ -1900,14 +1900,14 @@ status_t AudioHardware::disableFM()
            LOGE("msm_route_stream failed");
            return 0;
     }
-    if(msm_en_device(DEV_ID(DEVICE_FMRADIO_STEREO_TX), 0)) {
-        LOGE("msm_en_device failed for device cur_rx %d", cur_rx);
+    if(enableDevice(DEVICE_FMRADIO_STEREO_TX, 0)) {
+        LOGE("Device disable failed for device %d", DEVICE_FMRADIO_STEREO_TX);
     }
     deleteFromTable(FM_RADIO);
     if(!getNodeByStreamType(VOICE_CALL) && !getNodeByStreamType(LPA_DECODE)
         && !getNodeByStreamType(PCM_PLAY)) {
-        if(msm_en_device(DEV_ID(cur_rx), 0)) {
-            LOGV("msm_en_device[%d],1 failed errno = %d",DEV_ID(cur_rx),errno);
+        if(enableDevice(cur_rx, 0)) {
+            LOGV("Disable device[%d] failed errno = %d",DEV_ID(cur_rx),errno);
             return 0;
         }
     }
@@ -1994,7 +1994,7 @@ status_t AudioHardware::AudioSessionOutMSM7xxx::set(
         addToTable(sessionId,cur_rx,INVALID_DEVICE,LPA_DECODE,true);
 
         LOGV("msm_en_device(cur_rx = %d, dev_id = %d)",cur_rx,DEV_ID(cur_rx));
-        if(msm_en_device(DEV_ID(cur_rx), 1)) {
+        if(enableDevice(cur_rx, 1)) {
             LOGE("msm_en_device failed for device cur_rx %d", cur_rx);
             return 0;
         }
@@ -2032,7 +2032,7 @@ status_t AudioHardware::AudioSessionOutMSM7xxx::standby()
     }
     deleteFromTable(LPA_DECODE);
     if(!getNodeByStreamType(VOICE_CALL) && !getNodeByStreamType(PCM_PLAY)) {
-        if(msm_en_device(DEV_ID(cur_rx), 0)) {
+        if(enableDevice(cur_rx, 0)) {
             LOGE("Disabling device failed for cur_rx %d", cur_rx);
             return 0;
         }
@@ -2236,14 +2236,14 @@ ssize_t AudioHardware::AudioStreamOutMSM72xx::write(const void* buffer, size_t b
                 cur_tx = 1;
 }
 
-           // Mutex::Autolock lock(mDeviceSwitchLock);
+            Mutex::Autolock lock(mDeviceSwitchLock);
 
             LOGV("cur_rx for pcm playback = %d",cur_rx);
-            if(msm_en_device(DEV_ID(cur_rx), 1)) {
+            if(enableDevice(cur_rx, 1)) {
                 LOGE("msm_en_device failed for device cur_rx %d", cur_rx);
                 return 0;
             }
-	    send_audio_cal(ACDB_ID(cur_rx), CAPABILITY(cur_rx));
+            send_audio_cal(ACDB_ID(cur_rx), CAPABILITY(cur_rx));
             if(msm_route_stream(PCM_PLAY, dec_id, DEV_ID(cur_rx), 1)) {
                 LOGE("msm_route_stream failed");
                 return 0;
@@ -2284,7 +2284,7 @@ status_t AudioHardware::AudioStreamOutMSM72xx::standby()
     }
     deleteFromTable(PCM_PLAY);
     if(!getNodeByStreamType(VOICE_CALL) && !getNodeByStreamType(LPA_DECODE) && !getNodeByStreamType(FM_RADIO)) {
-        if(msm_en_device(DEV_ID(cur_rx), 0)) {
+        if(enableDevice(cur_rx, 0)) {
             LOGE("Disabling device failed for cur_rx %d", cur_rx);
             return 0;
         }
@@ -2828,8 +2828,8 @@ ssize_t AudioHardware::AudioStreamInMSM72xx::read( void* buffer, ssize_t bytes)
                 return -1;
             }
 
-            if(msm_en_device(DEV_ID(DEVICE_FMRADIO_STEREO_TX), 1)) {
-                LOGE("msm_en_device failed");
+            if(enableDevice(DEVICE_FMRADIO_STEREO_TX, 1)) {
+                LOGE("msm_en_device DEVICE_FMRADIO_STEREO_TX failed");
                 return -1;
              }
 
@@ -2852,8 +2852,8 @@ ssize_t AudioHardware::AudioStreamInMSM72xx::read( void* buffer, ssize_t bytes)
             LOGV("dec_id = %d,cur_tx= %d",dec_id,cur_tx);
             if(cur_tx == INVALID_DEVICE)
                 cur_tx = DEVICE_HANDSET_TX;
-            if(msm_en_device(DEV_ID(cur_tx), 1)) {
-                LOGE("msm_en_device failed");
+            if(enableDevice(cur_tx, 1)) {
+                LOGE("msm_en_device failed for device cur_rx %d",cur_rx);
                 return -1;
             }
 	    send_audio_cal(ACDB_ID(cur_tx), CAPABILITY(cur_tx));
@@ -3036,7 +3036,7 @@ status_t AudioHardware::AudioStreamInMSM72xx::standby()
     LOGV("Disable device");
     deleteFromTable(PCM_REC);
     if(!getNodeByStreamType(VOICE_CALL) && !getNodeByStreamType(LPA_DECODE)) {
-        if(msm_en_device(DEV_ID(cur_tx), 0)) {
+        if(enableDevice(cur_tx, 0)) {
             LOGE("Disabling device failed for cur_tx %d", cur_tx);
             return 0;
         }
