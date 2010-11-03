@@ -1805,8 +1805,8 @@ status_t AudioHardware::AudioStreamInMSM72xx::set(
     //mHardware->setMicMute_nosync(false);
     mState = AUDIO_INPUT_OPENED;
 
-    if (!acoustic)
-        return NO_ERROR;
+    //if (!acoustic)
+    //    return NO_ERROR;
 
     if (audpp_filter_inited)
     {
