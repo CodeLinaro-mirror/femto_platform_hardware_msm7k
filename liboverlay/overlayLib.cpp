@@ -823,6 +823,10 @@ bool OverlayDataChannel::setCrop(uint32_t x, uint32_t y, uint32_t w, uint32_t h)
            (ov.src_rect.w == w) &&
            (ov.src_rect.h == h))
         return true;
+    if ( (int) x < 0 || (int) y < 0 || (int) w < 0 || (int) h < 0){
+       LOGE("%s: invalid value for crop: x=%d,y=%d,w=%d,h=%d",__func__,x,y,w,h);
+       return false;
+    }
 
     ov.src_rect.x = x;
     ov.src_rect.y = y;

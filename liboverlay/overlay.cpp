@@ -608,11 +608,11 @@ return 0;
 			bool result = (ctx->pobjDataChannel[0] &&
 				ctx->pobjDataChannel[0]->
 				setCrop(ctx->cropRect.x,ctx->cropRect.y,ctx->cropRect.w,ctx->cropRect.h));
-			if (!result) {
+			ctx->setCrop = 0;
+                        if (!result) {
 				LOGE("set crop failed for framebuffer 0");
 				return -1;
 			}
-			ctx->setCrop = 0;
 		}
 
 		bool result = (ctx->pobjDataChannel[0] &&
