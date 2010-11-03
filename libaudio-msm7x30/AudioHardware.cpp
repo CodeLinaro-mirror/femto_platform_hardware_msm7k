@@ -17,6 +17,7 @@
 #include <math.h>
 
 //#define LOG_NDEBUG 0
+#define LOG_NDDEBUG 0
 
 #define LOG_TAG "AudioHardwareMSM7X30"
 #include <utils/Log.h>
@@ -298,7 +299,7 @@ bool isDeviceListEmpty() {
 }
 
 int enableDevice(int device,short enable) {
-    LOGE("value of device and enable is %d %d",device,enable);
+    LOGD("value of device and enable is %d %d",device,enable);
     if( msm_en_device(DEV_ID(device), enable)) {
         LOGE("msm_en_device(%d, %d) failed errno = %d",DEV_ID(device), enable, errno);
         return -1;
@@ -307,21 +308,29 @@ int enableDevice(int device,short enable) {
 }
 
 static status_t updateDeviceInfo(int rx_device,int tx_device) {
+    LOGD("In updateDeviceInfo with rx  %d and tx  %d", rx_device, tx_device);
     bool isRxDeviceEnabled = false,isTxDeviceEnabled = false;
     Routing_table *temp_ptr,*temp_head;
     temp_head = head;
 
     Mutex::Autolock lock(mDeviceSwitchLock);
 
-    if(temp_head->next == NULL) {
-        LOGE("simple device switch");
-        if(cur_rx!=INVALID_DEVICE)
-            enableDevice(cur_rx,0);
-        if(cur_tx != INVALID_DEVICE)
-            enableDevice(cur_tx,0);
+    if(!getNodeByStreamType(VOICE_CALL) && !getNodeByStreamType(PCM_PLAY) &&
+       !getNodeByStreamType(LPA_DECODE) && !getNodeByStreamType(FM_RADIO)) {
+        LOGD("No active voicecall/playback, disabling cur_rx %d", cur_rx);
+        if(cur_rx != INVALID_DEVICE && enableDevice(cur_rx, 0)) {
+            LOGE("Disabling device failed for cur_rx %d", cur_rx);
+        }
         cur_rx = rx_device;
+
+    }
+
+    if(!getNodeByStreamType(VOICE_CALL) && !getNodeByStreamType(PCM_REC)) {
+        LOGD("No active voicecall/recording, disabling cur_tx %d", cur_tx);
+        if(cur_tx != INVALID_DEVICE && enableDevice(cur_tx, 0)) {
+            LOGE("Disabling device failed for cur_tx %d", cur_tx);
+        }
         cur_tx = tx_device;
-        return NO_ERROR;
     }
 
     Mutex::Autolock lock_1(mRoutingTableLock);
@@ -451,13 +460,13 @@ AudioHardware::AudioHardware() :
         head = (Routing_table* ) malloc(sizeof(Routing_table));
         head->next = NULL;
 
-        LOGE("msm_mixer_open: Opening the device");
+        LOGD("msm_mixer_open: Opening the device");
         control = msm_mixer_open("/dev/snd/controlC0", 0);
         if(control< 0)
                 LOGE("ERROR opening the device");
 
         mixer_cnt = msm_mixer_count();
-        LOGE("msm_mixer_count:mixer_cnt =%d",mixer_cnt);
+        LOGD("msm_mixer_count:mixer_cnt =%d",mixer_cnt);
 
         dev_cnt = msm_get_device_count();
         LOGV("got device_count %d",dev_cnt);
@@ -683,7 +692,7 @@ status_t AudioHardware::setMicMute_nosync(bool state)
 {
     if (mMicMute != state) {
         mMicMute = state;
-        LOGE("setMicMute_nosync calling voice mute with the mMicMute %d", mMicMute);
+        LOGD("setMicMute_nosync calling voice mute with the mMicMute %d", mMicMute);
         msm_set_voice_tx_mute(mMicMute);
     }
     return NO_ERROR;
@@ -982,16 +991,16 @@ static status_t do_route_audio_rpc(uint32_t device,
     }
 
     if(new_rx_device != INVALID_DEVICE)
-        LOGE("new_rx = %d", DEV_ID(new_rx_device));
+        LOGD("new_rx = %d", DEV_ID(new_rx_device));
     if(new_tx_device != INVALID_DEVICE)
-        LOGE("new_tx = %d", DEV_ID(new_tx_device));
+        LOGD("new_tx = %d", DEV_ID(new_tx_device));
 
     if (ear_mute == false && !isStreamOn(VOICE_CALL)) {
         LOGV("Going to enable RX/TX device for voice stream");
             // Routing Voice
             if ( (new_rx_device != INVALID_DEVICE) && (new_tx_device != INVALID_DEVICE))
             {
-                LOGE("Starting voice on Rx %d and Tx %d device", DEV_ID(new_rx_device), DEV_ID(new_tx_device));
+                LOGD("Starting voice on Rx %d and Tx %d device", DEV_ID(new_rx_device), DEV_ID(new_tx_device));
                 msm_route_voice(DEV_ID(new_rx_device),DEV_ID(new_tx_device), 1);
             }
             else
@@ -1021,7 +1030,7 @@ static status_t do_route_audio_rpc(uint32_t device,
                updateDeviceInfo(new_rx_device,new_tx_device);
 
             // start Voice call
-            LOGE("Starting voice call and UnMuting the call");
+            LOGD("Starting voice call and UnMuting the call");
             msm_start_voice();
             msm_set_voice_tx_mute(0);
             cur_rx = new_rx_device;
@@ -1035,7 +1044,7 @@ static status_t do_route_audio_rpc(uint32_t device,
             return 0;
 
         // Ending voice call
-        LOGE("Ending Voice call");
+        LOGD("Ending Voice call");
         msm_end_voice();
         deleteFromTable(VOICE_CALL);
         updateDeviceInfo(new_rx_device,new_tx_device);
@@ -1045,7 +1054,6 @@ static status_t do_route_audio_rpc(uint32_t device,
         }
     }
     else {
-        LOGE("else with updateDeviceInfo");
         updateDeviceInfo(new_rx_device,new_tx_device);
     }
     return NO_ERROR;
@@ -1200,7 +1208,7 @@ status_t AudioHardware::doRouting(AudioStreamInMSM72xx *input)
 
 status_t AudioHardware::enableFM(int sndDevice)
 {
-    LOGE("enableFM");
+    LOGD("enableFM");
     status_t status = NO_INIT;
     unsigned short session_id = INVALID_DEVICE;
     status = ::open(FM_DEVICE, O_RDWR);
@@ -1243,7 +1251,7 @@ status_t AudioHardware::enableFM(int sndDevice)
 
 status_t AudioHardware::disableFM()
 {
-    LOGE("disableFM");
+    LOGD("disableFM");
     Routing_table* temp = NULL;
     temp = getNodeByStreamType(FM_RADIO);
     if(temp == NULL)
@@ -1339,7 +1347,7 @@ status_t AudioHardware::AudioSessionOutMSM7xxx::set(
     mDevices = devices;
 
     if(sessionId >= 0) {
-        LOGV("AudioSessionOutMSM7xxx::set() Adding LPA_DECODE Node to Table");
+        LOGD("AudioSessionOutMSM7xxx::set() Adding LPA_DECODE Node to Table");
 
         Mutex::Autolock lock(mDeviceSwitchLock);
 
@@ -1366,7 +1374,7 @@ AudioHardware::AudioSessionOutMSM7xxx::~AudioSessionOutMSM7xxx()
 status_t AudioHardware::AudioSessionOutMSM7xxx::standby()
 {
     Routing_table* temp = NULL;
-    LOGV("AudioSessionOutMSM7xxx::standby()");
+    LOGD("AudioSessionOutMSM7xxx::standby()");
     status_t status = NO_ERROR;
 
     temp = getNodeByStreamType(LPA_DECODE);
@@ -1609,7 +1617,7 @@ Error:
 status_t AudioHardware::AudioStreamOutMSM72xx::standby()
 {
     Routing_table* temp = NULL;
-    LOGV("Out::standby()");
+    LOGD("AudioStreamOutMSM72xx::standby()");
     status_t status = NO_ERROR;
 
     temp = getNodeByStreamType(PCM_PLAY);
@@ -2398,6 +2406,7 @@ ssize_t AudioHardware::AudioStreamInMSM72xx::read( void* buffer, ssize_t bytes)
 
 status_t AudioHardware::AudioStreamInMSM72xx::standby()
 {
+    LOGD("AudioStreamInMSM72xx::standby()");
     Routing_table* temp = NULL;
     if (!mHardware) return -1;
     if (mState > AUDIO_INPUT_CLOSED) {
