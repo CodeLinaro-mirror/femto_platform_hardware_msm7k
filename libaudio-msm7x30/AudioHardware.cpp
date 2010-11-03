@@ -1381,6 +1381,7 @@ status_t AudioHardware::AudioSessionOutMSM7xxx::standby()
         return -1;
     }
     deleteFromTable(LPA_DECODE);
+
     updateDeviceInfo(cur_rx, cur_tx);
 
     mStandby = true;
