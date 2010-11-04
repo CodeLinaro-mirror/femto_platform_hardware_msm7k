@@ -48,10 +48,14 @@
 #endif
 
 #if defined(HDMI_DUAL_DISPLAY)
-#define WS_AS_RATIO_H (4.5/100)  // Action Safe vertical limit for 16:9
-#define WS_AS_RATIO_W (3.5/100)  // Action Safe horizontal limit for 16:9
-#define NON_WS_AS_RATIO_H (8.0/100) //Action safe Vertical limit for 4:3
-#define NON_WS_AS_RATIO_W (5.0/100) //Action safe Horizontal limit for 4:3
+#define AS_1080_RATIO_H (4.25/100)  // Default Action Safe vertical limit for 1080p
+#define AS_1080_RATIO_W (4.25/100)  // Default Action Safe horizontal limit for 1080p
+#define AS_720_RATIO_H (6.0/100)  // Default Action Safe vertical limit for 720p
+#define AS_720_RATIO_W (4.25/100)  // Default Action Safe horizontal limit for 720p
+#define AS_480_RATIO_H (8.0/100)  // Default Action Safe vertical limit for 480p
+#define AS_480_RATIO_W (5.0/100)  // Default Action Safe horizontal limit for 480p
+#define HEIGHT_1080P 1080
+#define HEIGHT_720P 720
 #define HEIGHT_480P 480
 #define EVEN_OUT(x) if (x & 0x0001) {x--;}
 using overlay::Overlay;
@@ -187,6 +191,9 @@ static void *hdmi_ui_loop(void *ptr)
             return NULL;
         }
 
+        float asWidthRatio = m->actionsafeWidthRatio/100.0f;
+        float asHeightRatio = m->actionsafeHeightRatio/100.0f;
+
         if (m->pobjOverlay) {
             Overlay* pTemp = m->pobjOverlay;
             if (!m->enableHDMIOutput)
@@ -209,17 +216,29 @@ static void *hdmi_ui_loop(void *ptr)
                     int x1 = 0, y1 = 0; // Action safe x, y co-ordinates
                     int xx = 0, yy = 0; // Final x, y co-ordinates
                     int fbwidth = m->info.xres, fbheight = m->info.yres;
-                    if(height == HEIGHT_480P) {
-                        aswidth = (int)((float)width  - (float)(width * NON_WS_AS_RATIO_W));
-                        asheight = (int)((float)height  - (float)(height * NON_WS_AS_RATIO_H));
-                        x1 = (int)(width * NON_WS_AS_RATIO_W) / 2;
-                        y1 = (int)(height * NON_WS_AS_RATIO_H) / 2;
-                    } else {
-                        aswidth = (int)((float)width  - (float)(width * WS_AS_RATIO_W));
-                        asheight = (int)((float)height  - (float)(height * WS_AS_RATIO_H));
-                        x1 = (int)(width * WS_AS_RATIO_W) / 2;
-                        y1 = (int)(height * WS_AS_RATIO_H) / 2;
+
+                    float defaultASWidthRatio = 0.0f, defaultASHeightRatio = 0.0f;
+                    if(HEIGHT_1080P == height) {
+                        defaultASHeightRatio = AS_1080_RATIO_H;
+                        defaultASWidthRatio = AS_1080_RATIO_W;
+                    } else if(HEIGHT_720P == height) {
+                        defaultASHeightRatio = AS_720_RATIO_H;
+                        defaultASWidthRatio = AS_720_RATIO_W;
+                    } else if(HEIGHT_480P == height) {
+                        defaultASHeightRatio = AS_480_RATIO_H;
+                        defaultASWidthRatio = AS_480_RATIO_W;
                     }
+
+                    if(asWidthRatio <= 0.0f)
+                        asWidthRatio = defaultASWidthRatio;
+                    if(asHeightRatio <= 0.0f)
+                        asHeightRatio = defaultASHeightRatio;
+
+                    aswidth = (int)((float)width  - (float)(width * asWidthRatio));
+                    asheight = (int)((float)height  - (float)(height * asHeightRatio));
+                    x1 = (int)(width * asWidthRatio) / 2;
+                    y1 = (int)(height * asHeightRatio) / 2;
+
                     int rot = m->orientation;
                     if (fbwidth < fbheight) {
                          switch(rot) {
@@ -248,8 +267,6 @@ static void *hdmi_ui_loop(void *ptr)
                             rot = OVERLAY_TRANSFORM_ROT_90;
                             break;
                         }
-                        pTemp->setParameter(OVERLAY_TRANSFORM,
-                                          rot);
                     }
                     else if (fbwidth > fbheight) {
                          switch(rot) {
@@ -282,9 +299,9 @@ static void *hdmi_ui_loop(void *ptr)
                                rot = OVERLAY_TRANSFORM_ROT_90;
                             break;
                         }
-                        pTemp->setParameter(OVERLAY_TRANSFORM,
-                                          rot);
                     }
+                    pTemp->setParameter(OVERLAY_TRANSFORM,
+                                          rot);
                     // Calculate the interection of final destination parameters
                     // Intersection of Action Safe rect and the orig rect will give the final dest rect
                     xx = max(x1, x);
@@ -336,6 +353,26 @@ static int fb_enableHDMIOutput(struct framebuffer_device_t* dev, int enable)
         pTemp->closeChannel();
     m->enableHDMIOutput = enable;
     pthread_cond_signal(&(m->overlayPost));
+    pthread_mutex_unlock(&m->overlayLock);
+    return 0;
+}
+
+static int fb_setActionSafeWidthRatio(struct framebuffer_device_t* dev, float asWidthRatio)
+{
+    private_module_t* m = reinterpret_cast<private_module_t*>(
+            dev->common.module);
+    pthread_mutex_lock(&m->overlayLock);
+    m->actionsafeWidthRatio = asWidthRatio;
+    pthread_mutex_unlock(&m->overlayLock);
+    return 0;
+}
+
+static int fb_setActionSafeHeightRatio(struct framebuffer_device_t* dev, float asHeightRatio)
+{
+    private_module_t* m = reinterpret_cast<private_module_t*>(
+            dev->common.module);
+    pthread_mutex_lock(&m->overlayLock);
+    m->actionsafeHeightRatio = asHeightRatio;
     pthread_mutex_unlock(&m->overlayLock);
     return 0;
 }
@@ -762,6 +799,8 @@ int fb_device_open(hw_module_t const* module, const char* name,
         dev->device.orientationChanged = fb_orientationChanged;
         dev->device.videoOverlayStarted = fb_videoOverlayStarted;
         dev->device.enableHDMIOutput = fb_enableHDMIOutput;
+        dev->device.setActionSafeWidthRatio = fb_setActionSafeWidthRatio;
+        dev->device.setActionSafeHeightRatio = fb_setActionSafeHeightRatio;
 #endif
 
         private_module_t* m = (private_module_t*)module;
