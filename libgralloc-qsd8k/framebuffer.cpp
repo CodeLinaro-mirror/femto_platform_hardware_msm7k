@@ -557,6 +557,8 @@ int mapFrameBufferLocked(struct private_module_t* module)
 	char property[PROPERTY_VALUE_MAX];
 	if (property_get("debug.sf.hw", property, NULL) > 0 && atoi(property) == 0)
 		module->fbFormat = HAL_PIXEL_FORMAT_RGBX_8888;
+	else if(property_get("debug.composition.type", property, NULL) > 0 && (strncmp(property, "mdp", 3) == 0))
+		module->fbFormat = HAL_PIXEL_FORMAT_RGBX_8888;
 	else
 		module->fbFormat = HAL_PIXEL_FORMAT_RGBA_8888;
     } else {
