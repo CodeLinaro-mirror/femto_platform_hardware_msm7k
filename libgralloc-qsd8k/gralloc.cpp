@@ -289,7 +289,7 @@ try_ashmem:
                 close(fd);
                 err = -errno;
             } else {
-                base = mmap(0, size, prot, MAP_SHARED|MAP_POPULATE, fd, 0);
+                base = mmap(0, size, prot, MAP_SHARED|MAP_POPULATE|MAP_LOCKED, fd, 0);
                 if (base == MAP_FAILED) {
                     LOGE("alloc mmap(fd=%d, size=%d, prot=%x) failed (%s)",
                         fd, size, prot, strerror(-errno));
