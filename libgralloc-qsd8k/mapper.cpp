@@ -351,14 +351,66 @@ int gralloc_perform(struct gralloc_module_t const* module,
             hnd->offset = offset;
             hnd->base = intptr_t(base) + offset;
             hnd->lockState = private_handle_t::LOCK_STATE_MAPPED;
+            hnd->gpuaddr = 0;
             *handle = (native_handle_t *)hnd;
             res = 0;
+            break;
+        }
+        case GRALLOC_MODULE_PERFORM_DECIDE_PUSH_BUFFER_HANDLING: {
+            int format = va_arg(args, int);
+            char *compositionUsed = va_arg(args, char*);
+            int hasBlitEngine = va_arg(args, int);
+            int *needConversion = va_arg(args, int*);
+            int *useBufferDirectly = va_arg(args, int*);
+            int conversion = 0;
+            int direct = 0;
+            res = decideBufferHandlingMechanism(format, compositionUsed, hasBlitEngine,
+                                                needConversion, useBufferDirectly);
             break;
         }
     }
 
     va_end(args);
     return res;
+}
+
+int decideBufferHandlingMechanism(int format, const char *compositionUsed, int hasBlitEngine,
+                                  int *needConversion, int *useBufferDirectly)
+{
+    *needConversion = FALSE;
+    *useBufferDirectly = FALSE;
+    if(compositionUsed == NULL) {
+        LOGE("null pointer");
+        return -1;
+    }
+
+    if(strncmp(compositionUsed, "cpu", 3) == 0){
+        *needConversion = FALSE;
+        *useBufferDirectly = FALSE;
+    } else if(strncmp(compositionUsed, "gpu", 3) == 0) {
+        if(format == HAL_PIXEL_FORMAT_YCbCr_420_SP_TILED
+           || format == HAL_PIXEL_FORMAT_YCrCb_420_SP_ADRENO) {
+            *needConversion = FALSE;
+            *useBufferDirectly = TRUE;
+        } else if(hasBlitEngine) {
+            *needConversion = TRUE;
+            *useBufferDirectly = FALSE;
+        }
+    } else if ((strncmp(compositionUsed, "mdp", 3) == 0) ||
+               (strncmp(compositionUsed, "c2d", 3) == 0)){
+        if(format == HAL_PIXEL_FORMAT_YCbCr_420_SP ||
+           format == HAL_PIXEL_FORMAT_YCrCb_420_SP) {
+            *needConversion = FALSE;
+            *useBufferDirectly = TRUE;
+        } else if(hasBlitEngine) {
+            *needConversion = TRUE;
+            *useBufferDirectly = FALSE;
+        }
+    } else {
+        LOGE("Invalid composition type %s", compositionUsed);
+        return -1;
+    }
+    return 0;
 }
 
 size_t calculateBufferSize(int width, int height, int format)
