@@ -492,7 +492,7 @@ public:
 				ctx->pobjDataChannel[0]->
 				setCrop(ctx->cropRect.x,ctx->cropRect.y,ctx->cropRect.w,ctx->cropRect.h));
 			ctx->setCrop = 0;
-			if (!result) {
+                        if (!result) {
 				LOGE("set crop failed for framebuffer 0");
 				return -1;
 			}
