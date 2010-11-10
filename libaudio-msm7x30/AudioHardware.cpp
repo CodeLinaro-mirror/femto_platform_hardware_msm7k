@@ -1026,8 +1026,6 @@ static status_t do_route_audio_rpc(uint32_t device,
            }
            enableDevice(new_tx_device,1);
 
-           if(!isDeviceListEmpty())
-               updateDeviceInfo(new_rx_device,new_tx_device);
 
             // start Voice call
             LOGD("Starting voice call and UnMuting the call");
@@ -1036,6 +1034,7 @@ static status_t do_route_audio_rpc(uint32_t device,
             cur_rx = new_rx_device;
             cur_tx = new_tx_device;
             addToTable(0,cur_rx,cur_tx,VOICE_CALL,true);
+            updateDeviceInfo(new_rx_device,new_tx_device);
     }
     else if (ear_mute == true && isStreamOnAndActive(VOICE_CALL)) {
         LOGV("Going to disable RX/TX device during end of voice call");
