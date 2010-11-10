@@ -1610,11 +1610,19 @@ static status_t do_route_audio_rpc(uint32_t device,
         new_rx_device = DEVICE_HANDSET_RX;
         new_tx_device = DEVICE_DUALMIC_HANDSET_TX;
         LOGV("In DUALMIC_HANDSET");
+        if(DEV_ID(new_tx_device) == INVALID_DEVICE) {
+            new_tx_device = DEVICE_HANDSET_TX;
+            LOGV("Falling back to HANDSET_RX AND HANDSET_TX as no DUALMIC_HANDSET_TX support found");
+        }
     }
     else if(device == SND_DEVICE_IN_S_SADC_OUT_SPEAKER_PHONE) {
         new_rx_device = DEVICE_SPEAKER_RX;
         new_tx_device = DEVICE_DUALMIC_SPEAKER_TX;
         LOGV("In DUALMIC_SPEAKER");
+        if(DEV_ID(new_tx_device) == INVALID_DEVICE) {
+            new_tx_device = DEVICE_SPEAKER_TX;
+            LOGV("Falling back to SPEAKER_RX AND SPEAKER_TX as no DUALMIC_SPEAKER_TX support found");
+        }
     }
     else if(device == SND_DEVICE_TTY_FULL) {
         new_rx_device = DEVICE_TTY_HEADSET_MONO_RX;
@@ -1637,15 +1645,13 @@ static status_t do_route_audio_rpc(uint32_t device,
         LOGV("In BT_HCO");
     }
     else if(device == SND_DEVICE_HEADSET_AND_SPEAKER) {
-        if(DEV_ID(device) == INVALID_DEVICE) {
+        new_rx_device = DEVICE_SPEAKER_HEADSET_RX;
+        new_tx_device = DEVICE_HEADSET_TX;
+        LOGV("In DEVICE_SPEAKER_HEADSET_RX and DEVICE_HEADSET_TX");
+        if(DEV_ID(new_rx_device) == INVALID_DEVICE) {
              new_rx_device = DEVICE_HEADSET_RX;
              LOGV("Falling back to HEADSET_RX AND HEADSET_TX as no combo device support found");
         }
-        else {
-             new_rx_device = DEVICE_SPEAKER_HEADSET_RX;
-             LOGV("In DEVICE_SPEAKER_HEADSET_RX and DEVICE_HEADSET_TX");
-        }
-        new_tx_device = DEVICE_HEADSET_TX;
     }
     else if (device == SND_DEVICE_HDMI) {
         new_rx_device = DEVICE_HDMI_STERO_RX;
