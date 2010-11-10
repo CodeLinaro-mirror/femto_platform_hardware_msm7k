@@ -285,14 +285,14 @@ try_ashmem:
         } else {
             if (ashmem_set_prot_region(fd, prot) < 0) {
                 LOGE("ashmem_set_prot_region(fd=%d, prot=%x) failed (%s)",
-                    fd, prot, strerror(-errno));
+                    fd, prot, strerror(errno));
                 close(fd);
                 err = -errno;
             } else {
                 base = mmap(0, size, prot, MAP_SHARED|MAP_POPULATE|MAP_LOCKED, fd, 0);
                 if (base == MAP_FAILED) {
                     LOGE("alloc mmap(fd=%d, size=%d, prot=%x) failed (%s)",
-                        fd, size, prot, strerror(-errno));
+                        fd, size, prot, strerror(errno));
                     close(fd);
                     err = -errno;
                 } else {
