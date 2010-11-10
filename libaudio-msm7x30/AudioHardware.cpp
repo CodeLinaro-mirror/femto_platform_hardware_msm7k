@@ -1073,13 +1073,10 @@ status_t AudioHardware::doAudioRouteOrMute(uint32_t device)
         }
     }
 #endif
-    status_t ret = NO_ERROR;
+
     LOGV("doAudioRouteOrMute() device %x, mMode %d, mMicMute %d", device, mMode, mMicMute);
-    ret = do_route_audio_rpc(device,
+    return do_route_audio_rpc(device,
                               mMode != AudioSystem::MODE_IN_CALL, mMicMute);
-    if(isStreamOnAndActive(VOICE_CALL) && mMicMute == false)
-        msm_set_voice_tx_mute(0);
-    return ret;
 }
 
 status_t AudioHardware::doRouting(AudioStreamInMSM72xx *input)
