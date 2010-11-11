@@ -65,6 +65,8 @@ static bool mbadrc_filter_exists[3];
 static struct tx_iir tx_iir_cfg[9];
 static struct ns ns_cfg[9];
 static struct tx_agc tx_agc_cfg[9];
+static int enable_preproc_mask;
+
 
 #define PCM_OUT_DEVICE "/dev/msm_pcm_out"
 #define PCM_IN_DEVICE "/dev/msm_pcm_in"
@@ -188,6 +190,7 @@ AudioHardware::~AudioHardware()
       close(m7xsnddriverfd);
       m7xsnddriverfd = -1;
     }
+    enable_preproc_mask = 0;
     mInit = false;
 }
 
@@ -666,6 +669,7 @@ int check_and_set_audpp_parameters(char *buf, int size)
         }
 
         if (buf[0] == 'E')  {
+            enable_preproc_mask |= TX_IIR_ENABLE;
         /* TX_IIR filter */
         if (!(p = strtok(buf, ","))){
             goto token_err;}
@@ -694,6 +698,7 @@ int check_and_set_audpp_parameters(char *buf, int size)
         tx_iir_cfg[samp_index].cmd_id = 0;
 
         } else if(buf[0] == 'F')  {
+        enable_preproc_mask |= AGC_ENABLE;
         /* AGC filter */
         if (!(p = strtok(buf, ",")))
             goto token_err;
@@ -733,6 +738,7 @@ int check_and_set_audpp_parameters(char *buf, int size)
             }
 
         } else if ((buf[0] == 'G')) {
+        enable_preproc_mask |= NS_ENABLE;
         /* This is the NS record we are looking for.  Tokenize it */
         if (!(p = strtok(buf, ",")))
             goto token_err;
@@ -1554,7 +1560,6 @@ status_t AudioHardware::AudioStreamInMSM72xx::set(
         AudioHardware* hw, uint32_t devices, int *pFormat, uint32_t *pChannels, uint32_t *pRate,
         AudioSystem::audio_in_acoustics acoustic_flags)
 {
-    int enable_mask = (TX_IIR_ENABLE | AGC_ENABLE | NS_ENABLE);
     if ((pFormat == 0) ||
         ((*pFormat != AUDIO_HW_IN_FORMAT) &&
          (*pFormat != AudioSystem::AMR_NB) &&
@@ -1859,7 +1864,7 @@ status_t AudioHardware::AudioStreamInMSM72xx::set(
         }
 
          /*Setting AUDPRE_ENABLE*/
-        if (ioctl(fd, AUDIO_ENABLE_AUDPRE, &enable_mask) < 0)
+        if (ioctl(fd, AUDIO_ENABLE_AUDPRE, &enable_preproc_mask) < 0)
         {
            LOGE("set AUDPRE_ENABLE error.");
         }
