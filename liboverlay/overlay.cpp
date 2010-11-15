@@ -215,6 +215,7 @@ public:
 	}
 
 	void destroy_overlay() {
+	    close(mHandle.sharedMemoryFd);
 	    closeControlChannel(0);
 	    closeControlChannel(1);
 	}
