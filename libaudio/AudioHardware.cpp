@@ -49,8 +49,9 @@ const uint32_t AudioHardware::inputSamplingRates[] = {
 };
 
 static int get_audpp_filter(void);
-static int msm72xx_enable_audpp(uint16_t enable_mask, uint32_t device);
+static int msm72xx_enable_postproc(bool state);
 
+// Post processing paramters
 static struct rx_iir_filter iir_cfg[3];
 static struct adrc_filter adrc_cfg[3];
 static struct mbadrc_filter mbadrc_cfg[3];
@@ -61,12 +62,16 @@ static uint16_t rx_iir_flag[3];
 static bool audpp_filter_inited = false;
 static bool adrc_filter_exists[3];
 static bool mbadrc_filter_exists[3];
+static int post_proc_feature_mask = 0;
+static bool playback_in_progress = false;
 
+//Pre processing parameters
 static struct tx_iir tx_iir_cfg[9];
 static struct ns ns_cfg[9];
 static struct tx_agc tx_agc_cfg[9];
 static int enable_preproc_mask;
 
+static int snd_device = -1;
 
 #define PCM_OUT_DEVICE "/dev/msm_pcm_out"
 #define PCM_IN_DEVICE "/dev/msm_pcm_in"
@@ -852,31 +857,35 @@ static int get_audpp_filter(void)
     return 0;
 }
 
-static int msm72xx_enable_audpp(uint16_t enable_mask, uint32_t device)
+static int msm72xx_enable_postproc(bool state)
 {
     int fd;
     int device_id=0;
 
     if (!audpp_filter_inited)
     {
-            LOGE("Parsing error in AudioFilter.csv.");
-            return -EINVAL;
+        LOGE("Parsing error in AudioFilter.csv.");
+        return -EINVAL;
     }
-    LOGI("SET DEVICE - %d",device);
-    if(device == SND_DEVICE_SPEAKER)
-    {
-            device_id = 0;
-            LOGI("SET DEVICE TO SND_DEVICE_SPEAKER device_id=0 .");
+    if(snd_device < 0) {
+        LOGE("Enabling/Disabling post proc features for device: %d", snd_device);
+        return -EINVAL;
     }
-    if(device == SND_DEVICE_HANDSET)
+
+    if(snd_device == SND_DEVICE_SPEAKER)
     {
-            device_id = 1;
-             LOGI("SET DEVICE - SND_DEVICE_HANDSET device_id=1 .");
+        device_id = 0;
+        LOGI("set device to SND_DEVICE_SPEAKER device_id=0");
     }
-    if(device == SND_DEVICE_HEADSET)
+    if(snd_device == SND_DEVICE_HANDSET)
     {
-            device_id = 2;
-            LOGI("SET DEVICE - SND_DEVICE_HEADSET device_id=2 .");
+        device_id = 1;
+        LOGI("set device to SND_DEVICE_HANDSET device_id=1");
+    }
+    if(snd_device == SND_DEVICE_HEADSET)
+    {
+        device_id = 2;
+        LOGI("set device to SND_DEVICE_HEADSET device_id=2");
     }
 
     fd = open(PCM_CTL_DEVICE, O_RDWR);
@@ -885,12 +894,12 @@ static int msm72xx_enable_audpp(uint16_t enable_mask, uint32_t device)
         return -EPERM;
     }
 
-    if(mbadrc_filter_exists[device_id])
+    if(mbadrc_filter_exists[device_id] && state)
     {
-       if(enable_mask & MBADRC_ENABLE)
+       if(post_proc_feature_mask & MBADRC_ENABLE)
        {
-            enable_mask &= ~ADRC_ENABLE;
-            LOGV("MBADRC Enabled %d", enable_mask);
+            post_proc_feature_mask &= ~ADRC_ENABLE;
+            LOGV("MBADRC Enabled %d", post_proc_feature_mask);
 
             if (ioctl(fd, AUDIO_SET_MBADRC, &mbadrc_cfg[device_id]) < 0)
             {
@@ -898,14 +907,14 @@ static int msm72xx_enable_audpp(uint16_t enable_mask, uint32_t device)
             }
        }
     }
-    else if (adrc_filter_exists[device_id])
+    else if (adrc_filter_exists[device_id] && state)
     {
-        enable_mask &= ~MBADRC_ENABLE;
-        LOGV("ADRC Enabled %d", enable_mask);
+        post_proc_feature_mask &= ~MBADRC_ENABLE;
+        LOGV("ADRC Enabled %d", post_proc_feature_mask);
 
-        if (adrc_flag[device_id] == 0 && (enable_mask & ADRC_ENABLE))
-            enable_mask &= ~ADRC_ENABLE;
-        else if(enable_mask & ADRC_ENABLE)
+        if (adrc_flag[device_id] == 0 && (post_proc_feature_mask & ADRC_ENABLE))
+            post_proc_feature_mask &= ~ADRC_ENABLE;
+        else if(post_proc_feature_mask & ADRC_ENABLE)
         {
             LOGI("ADRC Filter ADRC FLAG = %02x.", adrc_flag[device_id]);
             LOGI("ADRC Filter COMP THRESHOLD = %02x.", adrc_cfg[device_id].adrc_params[0]);
@@ -923,19 +932,19 @@ static int msm72xx_enable_audpp(uint16_t enable_mask, uint32_t device)
         }
     }
 
-    if (eq_flag[device_id] == 0 && (enable_mask & EQ_ENABLE))
-        enable_mask &= ~EQ_ENABLE;
-    else if (enable_mask & EQ_ENABLE)
+    if (eq_flag[device_id] == 0 && (post_proc_feature_mask & EQ_ENABLE))
+        post_proc_feature_mask &= ~EQ_ENABLE;
+    else if ((post_proc_feature_mask & EQ_ENABLE) && state)
     {
-	LOGI("Setting EQ Filter");
+        LOGI("Setting EQ Filter");
         if (ioctl(fd, AUDIO_SET_EQ, &eqalizer[device_id]) < 0) {
             LOGE("set Equalizer error.");
         }
     }
 
-    if (rx_iir_flag[device_id] == 0 && (enable_mask & IIR_ENABLE))
-        enable_mask &= ~IIR_ENABLE;
-    else if (enable_mask & IIR_ENABLE)
+    if (rx_iir_flag[device_id] == 0 && (post_proc_feature_mask & RX_IIR_ENABLE))
+        post_proc_feature_mask &= ~RX_IIR_ENABLE;
+    else if ((post_proc_feature_mask & RX_IIR_ENABLE)&& state)
     {
         LOGI("IIR Filter FLAG = %02x.", rx_iir_flag[device_id]);
         LOGI("IIR NUMBER OF BANDS = %02x.", iir_cfg[device_id].num_bands);
@@ -955,15 +964,31 @@ static int msm72xx_enable_audpp(uint16_t enable_mask, uint32_t device)
         }
     }
 
-    LOGE("msm72xx_enable_audpp: 0x%04x", enable_mask);
-    if (ioctl(fd, AUDIO_ENABLE_AUDPP, &enable_mask) < 0) {
-        LOGE("enable audpp error");
-        close(fd);
-        return -EPERM;
-    }
+    if(state){
+        LOGI("Enabling post proc features with mask 0x%04x", post_proc_feature_mask);
+        if (ioctl(fd, AUDIO_ENABLE_AUDPP, &post_proc_feature_mask) < 0) {
+            LOGE("enable audpp error");
+            close(fd);
+            return -EPERM;
+        }
+    } else{
+        int disable_mask = 0;
 
-    close(fd);
-    return 0;
+        if(post_proc_feature_mask & MBADRC_ENABLE) disable_mask |= MBADRC_DISABLE;
+        if(post_proc_feature_mask & ADRC_ENABLE) disable_mask |= ADRC_DISABLE;
+        if(post_proc_feature_mask & EQ_ENABLE) disable_mask |= EQ_DISABLE;
+        if(post_proc_feature_mask & RX_IIR_ENABLE) disable_mask |= RX_IIR_DISABLE;
+
+        LOGI("disabling post proc features with mask 0x%04x", post_proc_feature_mask);
+        if (ioctl(fd, AUDIO_ENABLE_AUDPP, &disable_mask) < 0) {
+            LOGE("enable audpp error");
+            close(fd);
+            return -EPERM;
+        }
+   }
+
+   close(fd);
+   return 0;
 }
 
 static unsigned calculate_audpre_table_index(unsigned index)
@@ -1155,10 +1180,11 @@ status_t AudioHardware::doRouting(AudioStreamInMSM72xx *input)
     Mutex::Autolock lock(mLock);
     uint32_t outputDevices = mOutput->devices();
     status_t ret = NO_ERROR;
+    int new_snd_device = -1;
+    int new_post_proc_feature_mask = 0;
+
     //int (*msm72xx_enable_audpp)(int);
     //msm72xx_enable_audpp = (int (*)(int))::dlsym(acoustic, "msm72xx_enable_audpp");
-    int audProcess = (ADRC_DISABLE | EQ_DISABLE | RX_IIR_DISABLE | MBADRC_DISABLE);
-    int sndDevice = -1;
 
     if (input != NULL) {
         uint32_t inputDevice = input->devices();
@@ -1171,25 +1197,25 @@ status_t AudioHardware::doRouting(AudioStreamInMSM72xx *input)
         if (inputDevice != 0) {
             if (inputDevice & AudioSystem::DEVICE_IN_BLUETOOTH_SCO_HEADSET) {
                 LOGI("Routing audio to Bluetooth PCM\n");
-                sndDevice = SND_DEVICE_BT;
+                new_snd_device = SND_DEVICE_BT;
             } else if (inputDevice & AudioSystem::DEVICE_IN_WIRED_HEADSET) {
                     LOGI("Routing audio to Wired Headset\n");
-                    sndDevice = SND_DEVICE_HEADSET;
+                    new_snd_device = SND_DEVICE_HEADSET;
             } else {
                 if (outputDevices & AudioSystem::DEVICE_OUT_SPEAKER) {
                     LOGI("Routing audio to Speakerphone\n");
-                    sndDevice = SND_DEVICE_SPEAKER;
-                    audProcess = (ADRC_ENABLE | EQ_ENABLE | RX_IIR_ENABLE | MBADRC_ENABLE);
+                    new_snd_device = SND_DEVICE_SPEAKER;
+                    new_post_proc_feature_mask = (ADRC_ENABLE | EQ_ENABLE | RX_IIR_ENABLE | MBADRC_ENABLE);
                 } else {
                     LOGI("Routing audio to Handset\n");
-                    sndDevice = SND_DEVICE_HANDSET;
+                    new_snd_device = SND_DEVICE_HANDSET;
                 }
             }
         }
     }
-    // if inputDevice == 0, restore output routing
 
-    if (sndDevice == -1) {
+    // if inputDevice == 0, restore output routing
+    if (new_snd_device == -1) {
         if (outputDevices & (outputDevices - 1)) {
             if ((outputDevices & AudioSystem::DEVICE_OUT_SPEAKER) == 0) {
                 LOGW("Hardware does not support requested route combination (%#X),"
@@ -1201,66 +1227,77 @@ status_t AudioHardware::doRouting(AudioStreamInMSM72xx *input)
                 (outputDevices & AudioSystem::DEVICE_OUT_WIRED_HEADSET)) {
             if (mTtyMode == TTY_FULL) {
                 LOGI("Routing audio to TTY FULL Mode\n");
-                sndDevice = SND_DEVICE_TTY_HEADSET;
+                new_snd_device = SND_DEVICE_TTY_HEADSET;
             } else if (mTtyMode == TTY_VCO) {
                 LOGI("Routing audio to TTY VCO Mode\n");
-                sndDevice = SND_DEVICE_TTY_VCO;
+                new_snd_device = SND_DEVICE_TTY_VCO;
             } else if (mTtyMode == TTY_HCO) {
                 LOGI("Routing audio to TTY HCO Mode\n");
-                sndDevice = SND_DEVICE_TTY_HCO;
+                new_snd_device = SND_DEVICE_TTY_HCO;
             }
         } else if (outputDevices &
                    (AudioSystem::DEVICE_OUT_BLUETOOTH_SCO | AudioSystem::DEVICE_OUT_BLUETOOTH_SCO_HEADSET)) {
             LOGI("Routing audio to Bluetooth PCM\n");
-            sndDevice = SND_DEVICE_BT;
+            new_snd_device = SND_DEVICE_BT;
         } else if (outputDevices & AudioSystem::DEVICE_OUT_BLUETOOTH_SCO_CARKIT) {
             LOGI("Routing audio to Bluetooth PCM\n");
-            sndDevice = SND_DEVICE_CARKIT;
+            new_snd_device = SND_DEVICE_CARKIT;
 #ifdef COMBO_DEVICE_SUPPORTED
         } else if ((outputDevices & AudioSystem::DEVICE_OUT_WIRED_HEADSET) &&
                    (outputDevices & AudioSystem::DEVICE_OUT_SPEAKER)) {
             LOGI("Routing audio to Wired Headset and Speaker\n");
-            sndDevice = SND_DEVICE_HEADSET_AND_SPEAKER;
-            audProcess = (ADRC_ENABLE | EQ_ENABLE | RX_IIR_ENABLE | MBADRC_ENABLE);
+            new_snd_device = SND_DEVICE_HEADSET_AND_SPEAKER;
+            new_post_proc_feature_mask = (ADRC_ENABLE | EQ_ENABLE | RX_IIR_ENABLE | MBADRC_ENABLE);
         } else if (outputDevices & AudioSystem::DEVICE_OUT_WIRED_HEADPHONE) {
             if (outputDevices & AudioSystem::DEVICE_OUT_SPEAKER) {
                 LOGI("Routing audio to No microphone Wired Headset and Speaker (%d,%x)\n", mMode, outputDevices);
-                sndDevice = SND_DEVICE_HEADSET_AND_SPEAKER;
-                audProcess = (ADRC_ENABLE | EQ_ENABLE | RX_IIR_ENABLE | MBADRC_ENABLE);
+                new_snd_device = SND_DEVICE_HEADSET_AND_SPEAKER;
+                new_post_proc_feature_mask = (ADRC_ENABLE | EQ_ENABLE | RX_IIR_ENABLE | MBADRC_ENABLE);
             } else {
                 LOGI("Routing audio to No microphone Wired Headset (%d,%x)\n", mMode, outputDevices);
-                sndDevice = SND_DEVICE_NO_MIC_HEADSET;
+                new_snd_device = SND_DEVICE_NO_MIC_HEADSET;
             }
 #endif
         } else if (outputDevices & AudioSystem::DEVICE_OUT_WIRED_HEADSET) {
             LOGI("Routing audio to Wired Headset\n");
-            sndDevice = SND_DEVICE_HEADSET;
-            audProcess = (ADRC_ENABLE | EQ_ENABLE | RX_IIR_ENABLE | MBADRC_ENABLE);
+            new_snd_device = SND_DEVICE_HEADSET;
+            new_post_proc_feature_mask = (ADRC_ENABLE | EQ_ENABLE | RX_IIR_ENABLE | MBADRC_ENABLE);
         } else if (outputDevices & AudioSystem::DEVICE_OUT_SPEAKER) {
             LOGI("Routing audio to Speakerphone\n");
-            sndDevice = SND_DEVICE_SPEAKER;
-            audProcess = (ADRC_ENABLE | EQ_ENABLE | RX_IIR_ENABLE | MBADRC_ENABLE);
+            new_snd_device = SND_DEVICE_SPEAKER;
+            new_post_proc_feature_mask = (ADRC_ENABLE | EQ_ENABLE | RX_IIR_ENABLE | MBADRC_ENABLE);
         } else {
             LOGI("Routing audio to Handset\n");
-            sndDevice = SND_DEVICE_HANDSET;
-            audProcess = (ADRC_ENABLE | EQ_ENABLE | RX_IIR_ENABLE | MBADRC_ENABLE);
+            new_snd_device = SND_DEVICE_HANDSET;
+            new_post_proc_feature_mask = (ADRC_ENABLE | EQ_ENABLE | RX_IIR_ENABLE | MBADRC_ENABLE);
         }
     }
 
     if (mDualMicEnabled && mMode == AudioSystem::MODE_IN_CALL) {
-        if (sndDevice == SND_DEVICE_HANDSET) {
+        if (new_snd_device == SND_DEVICE_HANDSET) {
             LOGI("Routing audio to handset with DualMike enabled\n");
-            sndDevice = SND_DEVICE_IN_S_SADC_OUT_HANDSET;
-        } else if (sndDevice == SND_DEVICE_SPEAKER) {
+            new_snd_device = SND_DEVICE_IN_S_SADC_OUT_HANDSET;
+        } else if (new_snd_device == SND_DEVICE_SPEAKER) {
             LOGI("Routing audio to speakerphone with DualMike enabled\n");
-            sndDevice = SND_DEVICE_IN_S_SADC_OUT_SPEAKER_PHONE;
+            new_snd_device = SND_DEVICE_IN_S_SADC_OUT_SPEAKER_PHONE;
         }
     }
 
-    if (sndDevice != -1 && sndDevice != mCurSndDevice) {
-        ret = doAudioRouteOrMute(sndDevice);
-        msm72xx_enable_audpp(audProcess,sndDevice);
-        mCurSndDevice = sndDevice;
+    if (new_snd_device != -1 && new_snd_device != mCurSndDevice) {
+        ret = doAudioRouteOrMute(new_snd_device);
+
+       //disable post proc first for previous session
+       if(playback_in_progress)
+           msm72xx_enable_postproc(false);
+
+       //enable post proc for new device
+       snd_device = new_snd_device;
+       post_proc_feature_mask = new_post_proc_feature_mask;
+
+       if(playback_in_progress)
+           msm72xx_enable_postproc(true);
+
+       mCurSndDevice = new_snd_device;
     }
 
     return ret;
@@ -1444,6 +1481,9 @@ ssize_t AudioHardware::AudioStreamOutMSM72xx::write(const void* buffer, size_t b
     if (mStartCount) {
         if (--mStartCount == 0) {
             ioctl(mFd, AUDIO_START, 0);
+            playback_in_progress = true;
+            //enable post processing
+            msm72xx_enable_postproc(true);
         }
     }
     return bytes;
@@ -1463,6 +1503,9 @@ status_t AudioHardware::AudioStreamOutMSM72xx::standby()
 {
     status_t status = NO_ERROR;
     if (!mStandby && mFd >= 0) {
+        //disable post processing
+        msm72xx_enable_postproc(false);
+        playback_in_progress = false;
         ::close(mFd);
         mFd = -1;
     }
@@ -1815,8 +1858,12 @@ status_t AudioHardware::AudioStreamInMSM72xx::set(
 
     if (audpp_filter_inited)
     {
-        audpre_index = calculate_audpre_table_index(mSampleRate);
         int fd;
+        audpre_index = calculate_audpre_table_index(mSampleRate);
+        if(audpre_index < 0) {
+             LOGE("wrong sampling rate");
+             goto Error;
+        }
 
         fd = open(PREPROC_CTL_DEVICE, O_RDWR);
         if (fd < 0) {
@@ -1832,7 +1879,8 @@ status_t AudioHardware::AudioStreamInMSM72xx::set(
         LOGI("AGC Filter Param5= %02x.", tx_agc_cfg[audpre_index].adaptive_gain_flag);
         LOGI("AGC Filter Param6= %02x.", tx_agc_cfg[audpre_index].agc_params[0]);
         LOGI("AGC Filter Param7= %02x.", tx_agc_cfg[audpre_index].agc_params[18]);
-        if (ioctl(fd, AUDIO_SET_AGC, &tx_agc_cfg[audpre_index]) < 0)
+        if ((enable_preproc_mask & AGC_ENABLE) &&
+            (ioctl(fd, AUDIO_SET_AGC, &tx_agc_cfg[audpre_index]) < 0))
         {
             LOGE("set AGC filter error.");
         }
@@ -1846,7 +1894,8 @@ status_t AudioHardware::AudioStreamInMSM72xx::set(
         LOGI("NS Filter Param6= %02x.", ns_cfg[audpre_index].dens_limit_ns_d);
         LOGI("NS Filter Param7= %02x.", ns_cfg[audpre_index].wb_gamma_e);
         LOGI("NS Filter Param8= %02x.", ns_cfg[audpre_index].wb_gamma_n);
-        if (ioctl(fd, AUDIO_SET_NS, &ns_cfg[audpre_index]) < 0)
+        if ((enable_preproc_mask & NS_ENABLE) &&
+            (ioctl(fd, AUDIO_SET_NS, &ns_cfg[audpre_index]) < 0))
         {
             LOGE("set NS filter error.");
         }
@@ -1858,7 +1907,8 @@ status_t AudioHardware::AudioStreamInMSM72xx::set(
         LOGI("TX_IIR Filter Param4= %02x.", tx_iir_cfg[audpre_index].iir_params[0]);
         LOGI("TX_IIR Filter Param5= %02x.", tx_iir_cfg[audpre_index].iir_params[1]);
         LOGI("TX_IIR Filter Param6 %02x.", tx_iir_cfg[audpre_index].iir_params[47]);
-        if (ioctl(fd, AUDIO_SET_TX_IIR, &tx_iir_cfg[audpre_index]) < 0)
+        if ((enable_preproc_mask & TX_IIR_ENABLE) &&
+            (ioctl(fd, AUDIO_SET_TX_IIR, &tx_iir_cfg[audpre_index]) < 0))
         {
            LOGE("set TX IIR filter error.");
         }
@@ -1868,7 +1918,7 @@ status_t AudioHardware::AudioStreamInMSM72xx::set(
         {
            LOGE("set AUDPRE_ENABLE error.");
         }
-	close(fd);
+        close(fd);
     }
 
     return NO_ERROR;
