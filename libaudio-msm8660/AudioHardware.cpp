@@ -157,6 +157,7 @@ static uint32_t DEVICE_FMRADIO_STEREO_TX_ACDB_ID = INVALID_ACDB_ID; // Not suppo
 static uint32_t DEVICE_HDMI_STEREO_RX_ACDB_ID = 18; // HDMI_SPKR
 static uint32_t FLUENCE_MODE_ENDFIRE = 0;
 static uint32_t FLUENCE_MODE_BROADSIDE = 1;
+static int vr_enable = 0;
 
 
 int dev_cnt = 0;
@@ -1067,6 +1068,10 @@ AudioHardware::AudioHardware() :
               fluence_mode = FLUENCE_MODE_BROADSIDE;
         }
 
+	property_get("persist.audio.vr.enable",value,"Unknown");
+	if (!strcmp("true", value))
+		vr_enable = 1;
+
         for(i = 0;i<MAX_DEVICE_COUNT;i++)
             device_list[i].dev_id = INVALID_DEVICE;
 
@@ -1852,7 +1857,7 @@ status_t AudioHardware::doRouting(AudioStreamInMSM72xx *input)
         }
     }
 
-    if (mDualMicEnabled && mMode == AudioSystem::MODE_IN_CALL) {
+    if (mDualMicEnabled) {
         if (sndDevice == SND_DEVICE_HANDSET) {
             LOGI("Routing audio to handset with DualMike enabled\n");
             sndDevice = SND_DEVICE_IN_S_SADC_OUT_HANDSET;
@@ -2583,6 +2588,17 @@ status_t AudioHardware::AudioStreamInMSM72xx::set(
         mChannels = *pChannels;
         mSampleRate = config.sample_rate;
         mBufferSize = config.buffer_size;
+
+	if(vr_enable && hw->mDualMicEnabled) {
+		int audpre_mask = 0;
+		audpre_mask = FLUENCE_ENABLE;
+
+		LOGV("enable fluence");
+		if (ioctl(mFd, AUDIO_ENABLE_AUDPRE, &audpre_mask)) {
+			LOGV("cannot write audio config");
+			goto Error;
+		}
+	}
     }
     else if (*pFormat == AudioSystem::EVRC)
     {
