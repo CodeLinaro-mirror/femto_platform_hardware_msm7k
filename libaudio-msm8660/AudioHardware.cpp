@@ -490,6 +490,7 @@ static void get_audtable(int acdb_id, int path, struct cal_block *block)
 	int32_t				result;
 	AcdbAudProcTableCmdType		audtable;
 	AcdbQueryResponseType		response;
+	/* Point address to designated PMEM block */
 	uint32_t			*addr =
 		(uint32_t *)(virt_cal_buffer + (NUM_VOCPROC_BLOCKS + path)
 		* ACDB_BLOCK_SIZE);
@@ -522,6 +523,7 @@ static void get_audvoltable(int acdb_id, int path, struct cal_block *block)
 	int32_t					result;
 	AcdbAudProcGainDepVolTblStepCmdType	audvoltable;
 	AcdbQueryResponseType			response;
+	/* Point address to designated PMEM block */
 	uint32_t				*addr =
 		(uint32_t *)(virt_cal_buffer + (ACDB_AUDVOL_OFFSET + path)
 		* ACDB_BLOCK_SIZE);
@@ -553,13 +555,15 @@ done:
 static void send_audtable(int acdb_id, int path)
 {
 	int32_t				result;
+	/* Size buffer to store one cal block (64B) */
+	/* and its size as the first element */
 	uint32_t			audproc_cal[3];
 	LOGD("ACDB -> send_audtable\n");
 
 	get_audtable(acdb_id, path, (struct cal_block *)&audproc_cal[1]);
 
-	/* Set number of Cal buffers */
-	audproc_cal[0] = 1;
+	/* Set size of cal data sent */
+	audproc_cal[0] = sizeof(struct cal_block);
 
 	LOGD("ACDB -> AUDIO_SET_AUDPROC_CAL\n");
 
@@ -573,14 +577,16 @@ done:
 
 static void send_audvoltable(int acdb_id, int path)
 {
-	int32_t			result;
-	uint32_t		audvol_cal[3];
+	int32_t				result;
+	/* Size buffer to store one cal block (64B) */
+	/* and its size as the first element */
+	uint32_t			audvol_cal[3];
 	LOGD("ACDB -> send_audvoltable\n");
 
 	get_audvoltable(acdb_id, path, (struct cal_block *)&audvol_cal[1]);
 
-	/* Set number of Cal buffers */
-	audvol_cal[0] = 1;
+	/* Set size of cal data sent */
+	audvol_cal[0] = sizeof(struct cal_block);
 
 	LOGD("ACDB -> AUDIO_SET_AUDPROC_VOL_CAL\n");
 	result = ioctl(acdb_handle, audvol_ioctl[path],
@@ -614,6 +620,29 @@ done:
 	return;
 }
 
+static void get_sidetone(int rxacdb_id, int txacdb_id,
+			struct sidetone_cal *cal_data)
+{
+	int32_t				result;
+	AcdbAfeDataCmdType		sidetone;
+	AcdbQueryResponseType		response;
+
+	sidetone.nTxDeviceId = txacdb_id;
+	sidetone.nRxDeviceId = rxacdb_id;
+	sidetone.nModuleId = ACDB_MID_SIDETONE;
+	sidetone.nParamId = ACDB_PID_SIDETONE;
+	sidetone.nBufferLength = sizeof(cal_data);
+	sidetone.nBufferPointer = (uint8_t *)cal_data;
+
+	LOGD("ACDB -> ACDB_CMD_GET_AFE_DATA\n");
+
+	result = acdb_ioctl(ACDB_CMD_GET_AFE_DATA,
+		(const uint8_t *)&sidetone, sizeof(sidetone),
+		(uint8_t *)&response, sizeof(response));
+	if (result)
+		LOGE("Error: ACDB AFE DATA Returned = %d\n", result);
+}
+
 static void get_voctable(int acdb_network, int acdb_samplerate,
 				int vss_network, int idx, int rxacdb_id,
 				int txacdb_id, struct cal_block *block)
@@ -621,6 +650,7 @@ static void get_voctable(int acdb_network, int acdb_samplerate,
 	int32_t				result;
 	AcdbVocProcTableCmdType		voctable;
 	AcdbQueryResponseType		response;
+	/* Point address to designated PMEM block */
 	uint32_t			*addr =
 		(uint32_t *)(virt_cal_buffer + idx * ACDB_BLOCK_SIZE);
 
@@ -661,6 +691,7 @@ static void get_vocstrmtable(int acdb_network, int acdb_samplerate,
 	int32_t				result;
 	AcdbVocStrmTableCmdType		vocstrmtable;
 	AcdbQueryResponseType		response;
+	/* Point address to designated PMEM block */
 	uint32_t			*addr =
 		(uint32_t *)(virt_cal_buffer + (ACDB_VOCSTRM_OFFSET + idx)
 		* ACDB_BLOCK_SIZE);
@@ -698,6 +729,7 @@ static void get_vocvoltable(int acdb_network, int acdb_samplerate,
 	AcdbVocProcVolTblCmdType	vocvoltable;
 	int32_t				result;
 	AcdbQueryResponseType		response;
+	/* Point address to designated PMEM block */
 	uint32_t			*addr =
 		(uint32_t *)(virt_cal_buffer + (ACDB_VOCVOL_OFFSET + idx)
 		* ACDB_BLOCK_SIZE);
@@ -730,11 +762,32 @@ done:
 	return;
 }
 
+static void send_sidetone(int rxacdb_id, int txacdb_id)
+{
+	int 		result;
+	/* Size to one sidetone_cal block (32B) */
+	/* and store size as first element */
+	uint32_t	sidetone_cal[2];
+
+	get_sidetone(rxacdb_id, txacdb_id,
+		(struct sidetone_cal *)&sidetone_cal[1]);
+
+	/* Sidetone_cal data size */
+	sidetone_cal[0] = sizeof(struct sidetone_cal);
+
+	LOGD("ACDB -> AUDIO_SET_SIDETONE_CAL\n");
+	result = ioctl(acdb_handle, AUDIO_SET_SIDETONE_CAL,
+			(unsigned int)&sidetone_cal);
+	if (result)
+		LOGE("Error: Sending ACDB sidetone data result = %d\n", result);
+}
+
 static void send_voctable(int rxacdb_id, int txacdb_id)
 {
 	int result;
-	/* Add + 1 so we can store # of cal_blocks as first element */
-	uint32_t vocproc_cal[NUM_NETWORKS * sizeof(struct cal_block) + 1];
+	/* Allocate a cal_block (64B) for each network */
+	/* Add + 1 so we can store size as first element */
+	uint32_t vocproc_cal[NUM_NETWORKS * 2 + 1];
 
 	get_voctable(ACDB_NETWORK_ID_CDMA,
 			ACDB_VOCPROC_ID_NARROWBAND_WITHOUT_WIDEVOICE,
@@ -761,7 +814,7 @@ static void send_voctable(int rxacdb_id, int txacdb_id)
 			rxacdb_id, txacdb_id,
 			(struct cal_block *)&vocproc_cal[11]);
 
-	vocproc_cal[0] = NUM_NETWORKS;
+	vocproc_cal[0] = NUM_NETWORKS * sizeof(struct cal_block);
 
 	LOGD("ACDB -> AUDIO_SET_VOCPROC_CAL\n");
 	result = ioctl(acdb_handle, AUDIO_SET_VOCPROC_CAL, (unsigned int)&vocproc_cal);
@@ -771,8 +824,9 @@ static void send_voctable(int rxacdb_id, int txacdb_id)
 
 static void send_vocstrmtable(void) {
 	int result;
-	/* Add + 1 so we can store # of cal_blocks as first element */
-	uint32_t vocstrm_cal[NUM_NETWORKS * sizeof(struct cal_block) + 1];
+	/* Allocate a cal_block (64B) for each network */
+	/* Add + 1 so we can store size as first element */
+	uint32_t vocstrm_cal[NUM_NETWORKS * 2 + 1];
 
 	get_vocstrmtable(ACDB_NETWORK_ID_CDMA,
 			ACDB_VOCPROC_ID_NARROWBAND_WITHOUT_WIDEVOICE,
@@ -796,7 +850,7 @@ static void send_vocstrmtable(void) {
 			VSS_NETWORK_ID_WCDMA_WB, 5,
 			(struct cal_block *)&vocstrm_cal[11]);
 
-	vocstrm_cal[0] = NUM_NETWORKS;
+	vocstrm_cal[0] = NUM_NETWORKS * sizeof(struct cal_block);
 
 	LOGD("ACDB -> AUDIO_SET_VOCPROC_STREAM_CAL\n");
 	result = ioctl(acdb_handle, AUDIO_SET_VOCPROC_STREAM_CAL,
@@ -810,8 +864,9 @@ static void send_vocstrmtable(void) {
 static void send_vocvoltable(int rxacdb_id, int txacdb_id)
 {
 	int result;
-	/* Add + 1 so we can store # of cal_blocks as first element */
-	uint32_t vocvol_cal[NUM_NETWORKS * sizeof(struct cal_block) + 1];
+	/* Allocate a cal_block (64B) for each network */
+	/* Add + 1 so we can store size as first element */
+	uint32_t vocvol_cal[NUM_NETWORKS * 2 + 1];
 
 	get_vocvoltable(ACDB_NETWORK_ID_CDMA,
 			ACDB_VOCPROC_ID_NARROWBAND_WITHOUT_WIDEVOICE,
@@ -841,7 +896,7 @@ static void send_vocvoltable(int rxacdb_id, int txacdb_id)
 			rxacdb_id, txacdb_id,
 			(struct cal_block *)&vocvol_cal[11]);
 
-	vocvol_cal[0] = NUM_NETWORKS;
+	vocvol_cal[0] = NUM_NETWORKS * sizeof(struct cal_block);
 
 	LOGD("ACDB -> AUDIO_SET_VOCPROC_VOL_CAL\n");
 	result = ioctl(acdb_handle, AUDIO_SET_VOCPROC_VOL_CAL,
@@ -860,6 +915,7 @@ static void send_voice_cal(int rxacdb_id, int txacdb_id)
 		goto done;
 	}
 
+	send_sidetone(rxacdb_id, txacdb_id);
 	send_voctable(rxacdb_id, txacdb_id);
 	send_vocstrmtable();
 	send_vocvoltable(rxacdb_id, txacdb_id);
