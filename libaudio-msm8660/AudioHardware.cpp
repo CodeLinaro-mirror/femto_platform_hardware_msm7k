@@ -17,11 +17,8 @@
 
 #include <math.h>
 
-#define LOG_NDEBUG 0
-#define LOGV LOGE
-#define LOGI LOGE
-#define LOGW LOGE
-#define LOGD LOGE
+//#define LOG_NDEBUG 0
+#define LOG_NDDEBUG 0
 #define LOG_TAG "AudioHardwareMSM8660"
 #include <utils/Log.h>
 #include <utils/String8.h>
@@ -885,7 +882,7 @@ int enableDevice(int device,short enable) {
         return 0;
     }
 
-    LOGE("value of device and enable is %d %d",device,enable);
+    LOGD("value of device and enable is %d %d",device,enable);
     if( msm_en_device(DEV_ID(device), enable)) {
         LOGE("msm_en_device(%d,%d) failed errno = %d",DEV_ID(device),enable, errno);
         return -1;
@@ -898,17 +895,18 @@ static status_t updateDeviceInfo(int rx_device,int tx_device) {
     Routing_table *temp_ptr,*temp_head;
     temp_head = head;
 
+    LOGD("updateDeviceInfo: E");
     Mutex::Autolock lock(mDeviceSwitchLock);
 
     if(temp_head->next == NULL) {
-        LOGE("simple device switch");
-    if(cur_rx!=INVALID_DEVICE)
-        enableDevice(cur_rx,0);
-    if(cur_tx != INVALID_DEVICE)
-        enableDevice(cur_tx,0);
-    cur_rx = rx_device;
-    cur_tx = tx_device;
-    return NO_ERROR;
+        LOGD("simple device switch");
+        if(cur_rx!=INVALID_DEVICE)
+            enableDevice(cur_rx,0);
+        if(cur_tx != INVALID_DEVICE)
+            enableDevice(cur_tx,0);
+        cur_rx = rx_device;
+        cur_tx = tx_device;
+        return NO_ERROR;
     }
 
     Mutex::Autolock lock_1(mRoutingTableLock);
@@ -919,9 +917,9 @@ static status_t updateDeviceInfo(int rx_device,int tx_device) {
             case PCM_PLAY:
             case LPA_DECODE:
             case FM_RADIO:
-            LOGV("The node type is %d and decoder id is set to %d", temp_ptr->stream_type, temp_ptr->dec_id);
                 if(rx_device == INVALID_DEVICE)
                     return -1;
+                LOGD("The node type is %d", temp_ptr->stream_type);
                 LOGV("rx_device = %d,temp_ptr->dev_id = %d",rx_device,temp_ptr->dev_id);
                 if(rx_device != temp_ptr->dev_id) {
                     enableDevice(temp_ptr->dev_id,0);
@@ -930,7 +928,6 @@ static status_t updateDeviceInfo(int rx_device,int tx_device) {
                      LOGV("msm_route_stream(PCM_PLAY,%d,%d,0) failed",temp_ptr->dec_id,DEV_ID(temp_ptr->dev_id));
                 }
                 if(isRxDeviceEnabled == false) {
-                    LOGE("enabling device");
                     enableDevice(rx_device,1);
                     send_audio_cal(ACDB_ID(rx_device), CAPABILITY(rx_device));
                     isRxDeviceEnabled = true;
@@ -942,12 +939,13 @@ static status_t updateDeviceInfo(int rx_device,int tx_device) {
                 cur_tx = tx_device ;
                 cur_rx = rx_device ;
                 break;
+
             case PCM_REC:
 
                 if(tx_device == INVALID_DEVICE)
                     return -1;
 
-            LOGE("case PCM_REC");
+                LOGD("case PCM_REC");
                 if(isTxDeviceEnabled == false) {
                     enableDevice(temp_ptr->dev_id,0);
                     enableDevice(tx_device,1);
@@ -968,8 +966,8 @@ static status_t updateDeviceInfo(int rx_device,int tx_device) {
 
                 if(rx_device == INVALID_DEVICE || tx_device == INVALID_DEVICE)
                     return -1;
-                LOGE("case VOICE_CALL");
-		send_voice_cal(ACDB_ID(rx_device),ACDB_ID(tx_device));
+                LOGD("case VOICE_CALL");
+                send_voice_cal(ACDB_ID(rx_device),ACDB_ID(tx_device));
                 msm_route_voice(DEV_ID(rx_device),DEV_ID(tx_device),1);
 
                 // Temporary work around for Speaker mode. The driver is not
@@ -1008,6 +1006,7 @@ static status_t updateDeviceInfo(int rx_device,int tx_device) {
         }
         temp_head = temp_head->next;
     }
+    LOGD("updateDeviceInfo: X");
     return NO_ERROR;
 }
 
@@ -1039,17 +1038,17 @@ AudioHardware::AudioHardware() :
         head = (Routing_table* ) malloc(sizeof(Routing_table));
         head->next = NULL;
 
-        LOGE("msm_mixer_open: Opening the device");
+        LOGD("msm_mixer_open: Opening the device");
         control = msm_mixer_open("/dev/snd/controlC0", 0);
         if(control< 0)
                 LOGE("ERROR opening the device");
 
         mixer_cnt = msm_mixer_count();
-        LOGE("msm_mixer_count:mixer_cnt =%d",mixer_cnt);
+        LOGD("msm_mixer_count:mixer_cnt =%d",mixer_cnt);
 
         dev_cnt = msm_get_device_count();
         LOGV("got device_count %d",dev_cnt);
-	if (dev_cnt <= 0) {
+        if (dev_cnt <= 0) {
            LOGE("NO devices registered\n");
            return;
         }
@@ -1345,7 +1344,7 @@ status_t AudioHardware::setMicMute_nosync(bool state)
 {
     if (mMicMute != state) {
         mMicMute = state;
-        LOGE("setMicMute_nosync calling voice mute with the mMicMute %d", mMicMute);
+        LOGD("setMicMute_nosync calling voice mute with the mMicMute %d", mMicMute);
         msm_set_voice_tx_mute(mMicMute);
     }
     return NO_ERROR;
@@ -1654,9 +1653,9 @@ static status_t do_route_audio_rpc(uint32_t device,
     }
 
     if(new_rx_device != INVALID_DEVICE)
-        LOGE("new_rx = %d", DEV_ID(new_rx_device));
+        LOGD("new_rx = %d", DEV_ID(new_rx_device));
     if(new_tx_device != INVALID_DEVICE)
-        LOGE("new_tx = %d", DEV_ID(new_tx_device));
+        LOGD("new_tx = %d", DEV_ID(new_tx_device));
 
     if (ear_mute == false && !isStreamOn(VOICE_CALL)) {
         LOGV("Going to enable RX/TX device for voice stream");
@@ -1664,7 +1663,7 @@ static status_t do_route_audio_rpc(uint32_t device,
             if ( (new_rx_device != INVALID_DEVICE) && (new_tx_device != INVALID_DEVICE))
             {
                 send_voice_cal(ACDB_ID(new_rx_device),ACDB_ID(new_tx_device));
-                LOGE("Starting voice on Rx %d and Tx %d device", DEV_ID(new_rx_device), DEV_ID(new_tx_device));
+                LOGD("Starting voice on Rx %d and Tx %d device", DEV_ID(new_rx_device), DEV_ID(new_tx_device));
                 msm_route_voice(DEV_ID(new_rx_device),DEV_ID(new_tx_device), 1);
             }
             else
@@ -1687,7 +1686,7 @@ static status_t do_route_audio_rpc(uint32_t device,
            if(!isDeviceListEmpty())
                updateDeviceInfo(new_rx_device,new_tx_device);
             // start Voice call
-            LOGE("Starting voice call and UnMuting the call");
+            LOGD("Starting voice call and UnMuting the call");
             msm_start_voice();
             msm_set_voice_tx_mute(0);
             cur_rx = new_rx_device;
@@ -1701,7 +1700,7 @@ static status_t do_route_audio_rpc(uint32_t device,
             return 0;
 
         // Ending voice call
-        LOGE("Ending Voice call");
+        LOGD("Ending Voice call");
         msm_end_voice();
 
         if(temp->dev_id != INVALID_DEVICE && temp->dev_id_tx != INVALID_DEVICE) {
@@ -1714,9 +1713,9 @@ static status_t do_route_audio_rpc(uint32_t device,
             cur_rx = new_rx_device;
             cur_tx = new_tx_device;
         }
-        }
+    }
     else {
-        LOGE("updateDeviceInfo() called for default case");
+        LOGD("updateDeviceInfo() called for default case");
         updateDeviceInfo(new_rx_device,new_tx_device);
     }
     return NO_ERROR;
@@ -1872,7 +1871,7 @@ status_t AudioHardware::doRouting(AudioStreamInMSM72xx *input)
 
 status_t AudioHardware::enableFM(int sndDevice)
 {
-    LOGE("enableFM");
+    LOGD("enableFM");
     status_t status = NO_INIT;
     unsigned short session_id = INVALID_DEVICE;
     status = ::open(FM_DEVICE, O_RDWR);
@@ -1918,7 +1917,7 @@ status_t AudioHardware::enableFM(int sndDevice)
 
 status_t AudioHardware::disableFM()
 {
-    LOGE("disableFM");
+    LOGD("disableFM");
     Routing_table* temp = NULL;
     temp = getNodeByStreamType(FM_RADIO);
     if(temp == NULL)
@@ -2259,13 +2258,12 @@ ssize_t AudioHardware::AudioStreamOutMSM72xx::write(const void* buffer, size_t b
                 LOGE("AUDIO_GET_SESSION_ID failed*********");
                 return 0;
             }
-            LOGV("dec_id = %d\n",dec_id);
-            LOGE("cur_rx = %d",cur_rx);
+            LOGD("write(): dec_id = %d cur_rx = %d\n",dec_id,cur_rx);
             if(cur_rx == INVALID_DEVICE) {
                 //return 0; //temporary fix until team upmerges code to froyo tip
                 cur_rx = 0;
                 cur_tx = 1;
-}
+            }
 
             Mutex::Autolock lock(mDeviceSwitchLock);
 
@@ -2880,6 +2878,9 @@ ssize_t AudioHardware::AudioStreamInMSM72xx::read( void* buffer, ssize_t bytes)
                 LOGE("AUDIO_GET_SESSION_ID failed*********");
                 return -1;
             }
+
+            Mutex::Autolock lock(mDeviceSwitchLock);
+
             LOGV("dec_id = %d,cur_tx= %d",dec_id,cur_tx);
             if(cur_tx == INVALID_DEVICE)
                 cur_tx = DEVICE_HANDSET_TX;
@@ -2887,7 +2888,7 @@ ssize_t AudioHardware::AudioStreamInMSM72xx::read( void* buffer, ssize_t bytes)
                 LOGE("msm_en_device failed for device cur_rx %d",cur_rx);
                 return -1;
             }
-	    send_audio_cal(ACDB_ID(cur_tx), CAPABILITY(cur_tx));
+            send_audio_cal(ACDB_ID(cur_tx), CAPABILITY(cur_tx));
             if(msm_route_stream(PCM_REC, dec_id, DEV_ID(cur_tx), 1)) {
                 LOGE("msm_route_stream failed");
                 return -1;
