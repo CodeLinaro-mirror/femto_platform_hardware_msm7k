@@ -310,7 +310,7 @@ int enableDevice(int device,short enable) {
 }
 
 static status_t updateDeviceInfo(int rx_device,int tx_device) {
-    LOGD("In updateDeviceInfo with rx  %d and tx  %d", rx_device, tx_device);
+    LOGD("updateDeviceInfo: E rx_device %d and tx_device %d", rx_device, tx_device);
     bool isRxDeviceEnabled = false,isTxDeviceEnabled = false;
     Routing_table *temp_ptr,*temp_head;
     temp_head = head;
@@ -343,7 +343,7 @@ static status_t updateDeviceInfo(int rx_device,int tx_device) {
             case PCM_PLAY:
             case LPA_DECODE:
             case FM_RADIO:
-            LOGE("The node type is %d and current rx %d", temp_ptr->stream_type, temp_ptr->dec_id);
+                LOGD("The node type is %d and cur device %d new device %d ", temp_ptr->stream_type, temp_ptr->dev_id, rx_device);
                 if(rx_device == INVALID_DEVICE)
                     return -1;
                 if(rx_device == temp_ptr->dev_id)
@@ -366,7 +366,7 @@ static status_t updateDeviceInfo(int rx_device,int tx_device) {
                 break;
             case PCM_REC:
 
-                LOGE("case PCM_REC");
+                LOGD("case PCM_REC");
                 if(tx_device == INVALID_DEVICE)
                     return -1;
                 if(tx_device == temp_ptr->dev_id)
@@ -389,7 +389,7 @@ static status_t updateDeviceInfo(int rx_device,int tx_device) {
                 break;
             case VOICE_CALL:
 
-                LOGE("case VOICE_CALL");
+                LOGD("case VOICE_CALL");
                 if(rx_device == INVALID_DEVICE || tx_device == INVALID_DEVICE)
                     return -1;
                 if(rx_device == temp_ptr->dev_id && tx_device == temp_ptr->dev_id_tx)
@@ -434,6 +434,7 @@ static status_t updateDeviceInfo(int rx_device,int tx_device) {
         temp_head = temp_head->next;
     }
 
+    LOGD("updateDeviceInfo: X cur_rx %d cur_tx", cur_rx, cur_tx);
     return NO_ERROR;
 }
 
@@ -2292,6 +2293,9 @@ ssize_t AudioHardware::AudioStreamInMSM72xx::read( void* buffer, ssize_t bytes)
             LOGV("dec_id = %d,cur_tx= %d",dec_id,cur_tx);
             if(cur_tx == INVALID_DEVICE)
                 cur_tx = DEVICE_HANDSET_TX;
+
+            Mutex::Autolock lock(mDeviceSwitchLock);
+
             if(enableDevice(cur_tx, 1)) {
                 LOGE("enableDevice failed, device %d",cur_tx);
                 return -1;
