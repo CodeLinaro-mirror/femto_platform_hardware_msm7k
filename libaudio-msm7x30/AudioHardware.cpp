@@ -2403,6 +2403,7 @@ ssize_t AudioHardware::AudioStreamInMSM72xx::read( void* buffer, ssize_t bytes)
 
 status_t AudioHardware::AudioStreamInMSM72xx::standby()
 {
+    bool isDriverClosed = false;
     LOGD("AudioStreamInMSM72xx::standby()");
     Routing_table* temp = NULL;
     if (!mHardware) return -1;
@@ -2410,6 +2411,8 @@ status_t AudioHardware::AudioStreamInMSM72xx::standby()
         if (mFd >= 0) {
             ::close(mFd);
             mFd = -1;
+            LOGV("driver closed");
+            isDriverClosed = true;
         }
         //mHardware->checkMicMute();
         mState = AUDIO_INPUT_CLOSED;
@@ -2443,16 +2446,17 @@ status_t AudioHardware::AudioStreamInMSM72xx::standby()
     if(temp == NULL)
         return NO_ERROR;
 
-    LOGV("Deroute pcm stream");
-    if(msm_route_stream(PCM_REC, temp->dec_id,DEV_ID(temp->dev_id), 0)) {
-        LOGE("could not set stream routing\n");
+    if(isDriverClosed){
+        LOGV("Deroute pcm stream");
+        if(msm_route_stream(PCM_REC, temp->dec_id,DEV_ID(temp->dev_id), 0)) {
+            LOGE("could not set stream routing\n");
+            deleteFromTable(PCM_REC);
+            return -1;
+        }
+        LOGV("Disable device");
         deleteFromTable(PCM_REC);
-        return -1;
-    }
-    LOGV("Disable device");
-    deleteFromTable(PCM_REC);
-    updateDeviceInfo(cur_rx, cur_tx);
-
+        updateDeviceInfo(cur_rx, cur_tx);
+    }//mRecordingSession condition.
     // restore output routing if necessary
     mHardware->clearCurDevice();
     mHardware->doRouting(this);
