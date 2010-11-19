@@ -101,6 +101,8 @@ struct copybit_context_t {
     C2D_OBJECT blitState;
     void *libc2d2;
     int g12_device_fd;
+    int fb_width;
+    int fb_height;
 };
 
 struct blitlist{
@@ -536,17 +538,17 @@ static void set_rects(struct copybit_context_t *ctx,
        (ctx->trg_transform & C2D_TARGET_ROTATE_180)) {
         /* target rotation is 270 */
         c2dObject->target_rect.x        = (dst->t)<<16;
-        c2dObject->target_rect.y        = (480 - (dst->r))<<16;
+        c2dObject->target_rect.y        = (ctx->fb_width - (dst->r))<<16;
         c2dObject->target_rect.height   = ((dst->r) - (dst->l))<<16;
         c2dObject->target_rect.width    = ((dst->b) - (dst->t))<<16;
     } else if(ctx->trg_transform & C2D_TARGET_ROTATE_90) {
-        c2dObject->target_rect.x        = (800 - dst->b)<<16;
+        c2dObject->target_rect.x        = (ctx->fb_height - dst->b)<<16;
         c2dObject->target_rect.y        = (dst->l)<<16;
         c2dObject->target_rect.height   = ((dst->r) - (dst->l))<<16;
         c2dObject->target_rect.width    = ((dst->b) - (dst->t))<<16;
     } else if(ctx->trg_transform & C2D_TARGET_ROTATE_180) {
-        c2dObject->target_rect.y        = (800 - dst->b)<<16;
-        c2dObject->target_rect.x        = (480 - dst->r)<<16;
+        c2dObject->target_rect.y        = (ctx->fb_height - dst->b)<<16;
+        c2dObject->target_rect.x        = (ctx->fb_width - dst->r)<<16;
         c2dObject->target_rect.height   = ((dst->b) - (dst->t))<<16;
         c2dObject->target_rect.width    = ((dst->r) - (dst->l))<<16;
     } else {
@@ -856,6 +858,14 @@ static int open_copybit(const struct hw_module_t* module, const char* name,
     C2D_RGB_SURFACE_DEF surfDefinition = {0};
     C2D_YUV_SURFACE_DEF yuvSurfaceDef = {0} ;
     struct copybit_context_t *ctx;
+    char const * const device_template[] = {
+            "/dev/graphics/fb%u",
+            "/dev/fb%u",
+            0 };
+
+    int fd = -1;
+    int i=0;
+    char fbName[64];
 
     ctx = (struct copybit_context_t *)malloc(sizeof(struct copybit_context_t));
     if(!ctx) {
@@ -963,8 +973,26 @@ static int open_copybit(const struct hw_module_t* module, const char* name,
         goto error4;
     }
 
+    while ((fd==-1) && device_template[i]) {
+        snprintf(fbName, 64, device_template[i], 0);
+        fd = open(fbName, O_RDWR, 0);
+        i++;
+    }
+    if (fd < 0)
+        goto error4;
+
+    struct fb_var_screeninfo info;
+    if (ioctl(fd, FBIOGET_VSCREENINFO, &info) == -1)
+        goto error5;
+
+    ctx->fb_width = info.xres;
+    ctx->fb_height = info.yres;
+    close(fd);
     return status;
 
+error5:
+    close(fd);
+    fd = -1;
 error4:
     LINK_c2dDestroySurface(ctx->src[RGB_SURFACE]);
 error3:
