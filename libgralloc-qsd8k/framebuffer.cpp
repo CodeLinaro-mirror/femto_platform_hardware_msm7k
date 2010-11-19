@@ -157,14 +157,12 @@ static void *disp_loop(void *ptr)
             LOGE("ERROR FBIOPUT_VSCREENINFO failed; frame not displayed");
         }
 
-        if (m->mddi_panel || (cur_buf == -1)) {
-            // MDDI: mark buf as avail since it has been copied
+        if (cur_buf == -1) {
             pthread_mutex_lock(&(m->avail[nxtBuf.idx].lock));
             m->avail[nxtBuf.idx].is_avail = true;
             pthread_cond_signal(&(m->avail[nxtBuf.idx].cond));
             pthread_mutex_unlock(&(m->avail[nxtBuf.idx].lock));
         } else {
-            // LCDC: can't release this buffer till another post happens
             pthread_mutex_lock(&(m->avail[cur_buf].lock));
             m->avail[cur_buf].is_avail = true;
             pthread_cond_signal(&(m->avail[cur_buf].cond));
@@ -382,24 +380,10 @@ static int fb_post(struct framebuffer_device_t* dev, buffer_handle_t buffer)
                     reuse = true;
                 pthread_mutex_unlock(&(m->avail[nxtIdx].lock));
             }
-        } else {    // swapInterval = 1
-            if ((m->mddi_panel) && (m->currentIdx >= 0))  {
-                // make sure prior posting of this buf is avail
-                pthread_mutex_lock(&(m->avail[m->currentIdx].lock));
-                if (! m->avail[m->currentIdx].is_avail) {
-                        pthread_cond_wait(&(m->avail[m->currentIdx].cond),
-                                         &(m->avail[m->currentIdx].lock));
-                        m->avail[m->currentIdx].is_avail = true;
-                    }
-                    pthread_mutex_unlock(&(m->avail[m->currentIdx].lock));
-            }
         }
 
         if(!reuse){
             // unlock previous ("current") Buffer and lock the new buffer
-                if (m->currentBuffer && m->mddi_panel) {
-                    m->base.unlock(&m->base, m->currentBuffer);
-                }
                 m->base.lock(&m->base, buffer,
                          private_module_t::PRIV_USAGE_LOCKED_FOR_POST,
                          0,0, m->info.xres, m->info.yres, NULL);
@@ -418,7 +402,7 @@ static int fb_post(struct framebuffer_device_t* dev, buffer_handle_t buffer)
 
             // LCDC: after new buffer grabbed by MDP can unlock previous
             // (current) buffer
-            if (!m->mddi_panel && m->currentBuffer) {
+            if (m->currentBuffer) {
                 if (m->swapInterval != 0) {
                     pthread_mutex_lock(&(m->avail[m->currentIdx].lock));
                     if (! m->avail[m->currentIdx].is_avail) {
@@ -468,17 +452,6 @@ static int fb_post(struct framebuffer_device_t* dev, buffer_handle_t buffer)
     }
 
     return 0;
-}
-
-bool is_MDDI_panel(struct fb_fix_screeninfo &finfo)
-{
-    int len = strlen("msmfbXX_");
-
-    if ((finfo.id)[len] == MDDI_PANEL)
-        return true;
-    else
-        // treat all other panels as LCDC-like: can't release until post new one
-        return false;
 }
 
 static int fb_compositionComplete(struct framebuffer_device_t* dev)
@@ -694,7 +667,6 @@ int mapFrameBufferLocked(struct private_module_t* module)
         pthread_cond_init(&(module->avail[i].cond), NULL);
         module->avail[i].is_avail = true;
     }
-    module->mddi_panel = is_MDDI_panel(module->finfo);
 
     /* create display update thread */
     pthread_t thread1;
