@@ -156,7 +156,6 @@ struct private_module_t {
     int swapInterval;
 #ifdef __cplusplus
     Queue<struct qbuf_t> disp; // non-empty when buffer is ready for display
-    bool mddi_panel;
 #endif
     int currentIdx;
     struct avail_t avail[NUM_BUFFERS];
