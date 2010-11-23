@@ -59,10 +59,11 @@ class OverlayControlChannel {
     int mRotFD;
     int mSize;
     int mOrientation;
+    unsigned int mFormat3D;
     mdp_overlay mOVInfo;
     msm_rotator_img_info mRotInfo;
     bool openDevices(int fbnum = -1);
-    bool setOverlayInformation(int w, int h, int format, int flags);
+    bool setOverlayInformation(int w, int h, int format, int flags, int zorder = 0);
     bool startOVRotatorSessions(int w, int h, int format);
     void swapOVRotWidthHeight();
 
@@ -70,7 +71,7 @@ public:
     OverlayControlChannel();
     ~OverlayControlChannel();
     bool startControlChannel(int w, int h, int format,
-                               int fbnum, bool norot = false);
+                               int fbnum, bool norot = false, unsigned int format3D = 0, int zorder = 0);
     bool closeControlChannel();
     bool setPosition(int x, int y, uint32_t w, uint32_t h);
     bool setParameter(int param, int value);
@@ -81,6 +82,7 @@ public:
     bool isChannelUP() const { return (mFD > 0); }
     int getFBWidth() const { return mFBWidth; }
     int getFBHeight() const { return mFBHeight; }
+    int getFormat3D() const { return mFormat3D; }
     bool getOrientation(int& orientation) const;
     bool setSource(uint32_t w, uint32_t h, int format, int orientation);
 };
@@ -128,7 +130,7 @@ public:
     Overlay();
     ~Overlay();
 
-    bool startChannel(int w, int h, int format, int fbnum, bool norot = false, bool uichannel = false);
+    bool startChannel(int w, int h, int format, int fbnum, bool norot = false, bool uichannel = false, unsigned int format3D = 0);
     bool closeChannel();
     bool setPosition(int x, int y, uint32_t w, uint32_t h);
     bool setParameter(int param, int value);
