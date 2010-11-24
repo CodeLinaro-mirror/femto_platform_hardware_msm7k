@@ -120,6 +120,7 @@ static uint32_t DEVICE_BT_SCO_TX = 18; //bt_sco_tx
 static uint32_t DEVICE_SPEAKER_HEADSET_RX = 13; //headset_stereo_speaker_stereo_rx
 static uint32_t DEVICE_FMRADIO_STEREO_TX = 14;
 static uint32_t DEVICE_HDMI_STERO_RX = 15; //hdmi_stereo_rx
+static uint32_t DEVICE_COUNT = DEVICE_BT_SCO_TX +1;
 
 
 int dev_cnt = 0;
@@ -475,7 +476,7 @@ AudioHardware::AudioHardware() :
                 return;
         }
         name = msm_get_device_list();
-        device_list = (Device_table* )malloc(sizeof(Device_table)*dev_cnt);
+        device_list = (Device_table* )malloc(sizeof(Device_table)*DEVICE_COUNT);
         if(device_list == NULL) {
             LOGE("malloc failed for device list");
             return;
