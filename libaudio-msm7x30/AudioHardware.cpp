@@ -1026,9 +1026,6 @@ static status_t do_route_audio_rpc(uint32_t device,
            }
            enableDevice(new_tx_device,1);
 
-           if(!isDeviceListEmpty())
-               updateDeviceInfo(new_rx_device,new_tx_device);
-
             // start Voice call
             LOGD("Starting voice call and UnMuting the call");
             msm_start_voice();
