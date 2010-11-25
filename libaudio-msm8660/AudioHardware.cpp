@@ -77,6 +77,8 @@
 #define QCELP_DEVICE_IN "/dev/msm_qcelp_in"
 #define AAC_DEVICE_IN "/dev/msm_aac_in"
 #define FM_DEVICE  "/dev/msm_fm"
+#define FM_A2DP_REC 1
+#define FM_FILE_REC 2
 
 #define AMRNB_FRAME_SIZE 32
 #define EVRC_FRAME_SIZE 23
@@ -190,7 +192,9 @@ PCM_PLAY=1,
 PCM_REC,
 LPA_DECODE,
 VOICE_CALL,
-FM_RADIO
+FM_RADIO,
+FM_REC,
+FM_A2DP
 };
 
 enum FM_STATE {
@@ -1764,9 +1768,8 @@ status_t AudioHardware::doRouting(AudioStreamInMSM72xx *input)
         // call
         // Recording will happen through currently active tx device
         if((inputDevice == AudioSystem::DEVICE_IN_VOICE_CALL)
-#if 0
            || (inputDevice == AudioSystem::DEVICE_IN_FM_RX)
-#endif
+           || (inputDevice == AudioSystem::DEVICE_IN_FM_RX_A2DP)
           )
             return NO_ERROR;
         if (inputDevice != 0) {
@@ -1858,14 +1861,12 @@ status_t AudioHardware::doRouting(AudioStreamInMSM72xx *input)
             sndDevice = SND_DEVICE_IN_S_SADC_OUT_SPEAKER_PHONE;
         }
     }
-#if 0
     if ((outputDevices & AudioSystem::DEVICE_OUT_FM) && (mFmFd == -1)){
         enableFM(sndDevice);
     }
     if ((mFmFd != -1) && !(outputDevices & AudioSystem::DEVICE_OUT_FM)){
         disableFM();
     }
-#endif
 
     if (sndDevice != -1 && sndDevice != mCurSndDevice) {
         ret = doAudioRouteOrMute(sndDevice);
@@ -1896,7 +1897,7 @@ status_t AudioHardware::enableFM(int sndDevice)
            goto Error;
     }
     send_audio_cal(ACDB_ID(DEVICE_FMRADIO_STEREO_TX),
-	    CAPABILITY(DEVICE_FMRADIO_STEREO_TX));
+    CAPABILITY(DEVICE_FMRADIO_STEREO_TX));
     if(msm_route_stream(PCM_PLAY, session_id, DEV_ID(DEVICE_FMRADIO_STEREO_TX), 1)) {
            LOGE("msm_route_stream failed");
            goto Error;
@@ -1936,8 +1937,10 @@ status_t AudioHardware::disableFM()
            LOGE("msm_route_stream failed");
            return 0;
     }
-    if(enableDevice(DEVICE_FMRADIO_STEREO_TX, 0)) {
-        LOGE("Device disable failed for device %d", DEVICE_FMRADIO_STEREO_TX);
+    if(!getNodeByStreamType(FM_A2DP)) {
+       if(enableDevice(DEVICE_FMRADIO_STEREO_TX, 0)) {
+          LOGE("Device disable failed for device %d", DEVICE_FMRADIO_STEREO_TX);
+       }
     }
     deleteFromTable(FM_RADIO);
     if(!getNodeByStreamType(VOICE_CALL) && !getNodeByStreamType(LPA_DECODE)
@@ -2067,7 +2070,7 @@ status_t AudioHardware::AudioSessionOutMSM7xxx::standby()
         return -1;
     }
     deleteFromTable(LPA_DECODE);
-    if(!getNodeByStreamType(VOICE_CALL) && !getNodeByStreamType(PCM_PLAY)) {
+    if(!getNodeByStreamType(VOICE_CALL) && !getNodeByStreamType(PCM_PLAY) && !getNodeByStreamType(FM_RADIO)) {
         if(enableDevice(cur_rx, 0)) {
             LOGE("Disabling device failed for cur_rx %d", cur_rx);
             return 0;
@@ -2146,7 +2149,7 @@ status_t AudioHardware::AudioSessionOutMSM7xxx::setVolume(float left, float righ
         LOGE("msm_set_volume(%d %f) failed errno = %d",mSessionId, vol,errno);
         return -1;
     }
-    LOGV("msm_set_volume(%d) succeeded",vol);
+    LOGV("msm_set_volume(%f) succeeded",vol);
     return NO_ERROR;
 }
 
@@ -2464,7 +2467,60 @@ status_t AudioHardware::AudioStreamInMSM72xx::set(
     }
     status_t status =0;
     struct msm_voicerec_mode voc_rec_cfg;
-    if(*pFormat == AUDIO_HW_IN_FORMAT)
+    if(devices == AudioSystem::DEVICE_IN_FM_RX_A2DP) {
+        status = ::open("/dev/msm_a2dp_in", O_RDONLY);
+        if (status < 0) {
+            LOGE("Cannot open /dev/msm_a2dp_in errno: %d", errno);
+            goto Error;
+        }
+        mFd = status;
+        // configuration
+        LOGV("get config");
+        struct msm_audio_config config;
+        status = ioctl(mFd, AUDIO_GET_CONFIG, &config);
+        if (status < 0) {
+            LOGE("Cannot read config");
+            goto Error;
+        }
+
+        LOGV("set config");
+        config.channel_count = AudioSystem::popCount(*pChannels);
+        config.sample_rate = *pRate;
+        config.buffer_size = bufferSize();
+        config.buffer_count = 2;
+        config.codec_type = CODEC_TYPE_PCM;
+        status = ioctl(mFd, AUDIO_SET_CONFIG, &config);
+        if (status < 0) {
+            LOGE("Cannot set config");
+            if (ioctl(mFd, AUDIO_GET_CONFIG, &config) == 0) {
+                if (config.channel_count == 1) {
+                    *pChannels = AudioSystem::CHANNEL_IN_MONO;
+                } else {
+                    *pChannels = AudioSystem::CHANNEL_IN_STEREO;
+                }
+                *pRate = config.sample_rate;
+            }
+            goto Error;
+        }
+
+        LOGV("confirm config");
+        status = ioctl(mFd, AUDIO_GET_CONFIG, &config);
+        if (status < 0) {
+            LOGE("Cannot read config");
+            goto Error;
+        }
+        LOGV("buffer_size: %u", config.buffer_size);
+        LOGV("buffer_count: %u", config.buffer_count);
+        LOGV("channel_count: %u", config.channel_count);
+        LOGV("sample_rate: %u", config.sample_rate);
+
+        mDevices = devices;
+        mFormat = AUDIO_HW_IN_FORMAT;
+        mChannels = *pChannels;
+        mSampleRate = config.sample_rate;
+        mBufferSize = config.buffer_size;
+    }
+    else if(*pFormat == AUDIO_HW_IN_FORMAT)
     {
         // open audio input device
         status = ::open("/dev/msm_pcm_in", O_RDWR);
@@ -2852,34 +2908,43 @@ ssize_t AudioHardware::AudioStreamInMSM72xx::read( void* buffer, ssize_t bytes)
         AudioHardware *hw = mHardware;
         hw->mLock.lock();
         status_t status = set(hw, mDevices, &mFormat, &mChannels, &mSampleRate, mAcoustics);
-        hw->mLock.unlock();
         if (status != NO_ERROR) {
+            hw->mLock.unlock();
             return -1;
         }
-#if 0
         if((mDevices == AudioSystem::DEVICE_IN_FM_RX) || (mDevices == AudioSystem::DEVICE_IN_FM_RX_A2DP) ){
             if(ioctl(mFd, AUDIO_GET_SESSION_ID, &dec_id)) {
                 LOGE("AUDIO_GET_SESSION_ID failed*********");
+                hw->mLock.unlock();
                 return -1;
             }
 
             if(enableDevice(DEVICE_FMRADIO_STEREO_TX, 1)) {
                 LOGE("msm_en_device DEVICE_FMRADIO_STEREO_TX failed");
+                hw->mLock.unlock();
                 return -1;
              }
-
-	    send_audio_cal(ACDB_ID(DEVICE_FMRADIO_STEREO_TX),
-		CAPABILITY(DEVICE_FMRADIO_STEREO_TX));
+            send_audio_cal(ACDB_ID(DEVICE_FMRADIO_STEREO_TX),
+            CAPABILITY(DEVICE_FMRADIO_STEREO_TX));
+            LOGV("route FM");
             if(msm_route_stream(PCM_REC, dec_id, DEV_ID(DEVICE_FMRADIO_STEREO_TX), 1)) {
                 LOGE("msm_route_stream failed");
+                hw->mLock.unlock();
                 return -1;
             }
 
             //addToTable(dec_id,cur_tx,INVALID_DEVICE,PCM_REC,true);
             mFirstread = false;
-        }
-        else{
-#endif
+            if (mDevices == AudioSystem::DEVICE_IN_FM_RX_A2DP) {
+                addToTable(dec_id,cur_tx,INVALID_DEVICE,FM_A2DP,true);
+                mFmRec = FM_A2DP_REC;
+            } else {
+                addToTable(dec_id,cur_tx,INVALID_DEVICE,FM_REC,true);
+                mFmRec = FM_FILE_REC;
+            }
+            hw->mLock.unlock();
+        } else{
+            hw->mLock.unlock();
             if(ioctl(mFd, AUDIO_GET_SESSION_ID, &dec_id)) {
                 LOGE("AUDIO_GET_SESSION_ID failed*********");
                 return -1;
@@ -2901,9 +2966,7 @@ ssize_t AudioHardware::AudioStreamInMSM72xx::read( void* buffer, ssize_t bytes)
             }
             addToTable(dec_id,cur_tx,INVALID_DEVICE,PCM_REC,true);
             mFirstread = false;
-#if 0
         }
-#endif
     }
 
 
@@ -3060,6 +3123,31 @@ status_t AudioHardware::AudioStreamInMSM72xx::standby()
         }
         //mHardware->checkMicMute();
         mState = AUDIO_INPUT_CLOSED;
+    }
+    if (mFmRec == FM_A2DP_REC) {
+        //A2DP Recording
+        temp = getNodeByStreamType(FM_A2DP);
+        if(temp == NULL)
+            return NO_ERROR;
+        if(msm_route_stream(PCM_PLAY, temp->dec_id, DEV_ID(DEVICE_FMRADIO_STEREO_TX), 0)) {
+           LOGE("msm_route_stream failed");
+           return 0;
+        }
+        deleteFromTable(FM_A2DP);
+        if(msm_en_device(DEV_ID(DEVICE_FMRADIO_STEREO_TX), 0)) {
+            LOGE("msm_en_device failed for device cur_rx %d", cur_rx);
+        }
+    }
+    if (mFmRec == FM_FILE_REC) {
+        //FM Recording
+        temp = getNodeByStreamType(FM_REC);
+        if(temp == NULL)
+            return NO_ERROR;
+        if(msm_route_stream(PCM_PLAY, temp->dec_id, DEV_ID(DEVICE_FMRADIO_STEREO_TX), 0)) {
+           LOGE("msm_route_stream failed");
+           return 0;
+        }
+        deleteFromTable(FM_REC);
     }
     temp = getNodeByStreamType(PCM_REC);
     if(temp == NULL)
