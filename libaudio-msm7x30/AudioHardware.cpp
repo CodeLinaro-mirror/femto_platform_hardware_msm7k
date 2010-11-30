@@ -50,6 +50,7 @@
         #define msm_set_voice_tx_mute(mute) (-EPERM)
         #define msm_set_voice_rx_vol(volume) (-EPERM)
         #define msm_set_device_volume(dev_id,volume) (-EPERM)
+        #define msm_reset_all_device() (-EPERM)
 #endif
 // hardware specific functions
 
@@ -465,6 +466,9 @@ AudioHardware::AudioHardware() :
         control = msm_mixer_open("/dev/snd/controlC0", 0);
         if(control< 0)
                 LOGE("ERROR opening the device");
+
+        if(msm_reset_all_device() < 0)
+            LOGE("msm_reset_all_device() failed");
 
         mixer_cnt = msm_mixer_count();
         LOGD("msm_mixer_count:mixer_cnt =%d",mixer_cnt);
