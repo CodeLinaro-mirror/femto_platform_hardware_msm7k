@@ -383,8 +383,12 @@ int decideBufferHandlingMechanism(int format, const char *compositionUsed, int h
         LOGE("null pointer");
         return -1;
     }
-
-    if(strncmp(compositionUsed, "cpu", 3) == 0){
+    if(format == HAL_PIXEL_FORMAT_RGB_565) {
+       // Software video renderer gives the output in RGB565 format.
+       // This can be handled by all compositors
+       *needConversion = FALSE;
+       *useBufferDirectly = TRUE;
+    } else if(strncmp(compositionUsed, "cpu", 3) == 0){
         *needConversion = FALSE;
         *useBufferDirectly = FALSE;
     } else if(strncmp(compositionUsed, "gpu", 3) == 0) {
@@ -452,6 +456,10 @@ size_t calculateBufferSize(int width, int height, int format)
             /* Camera and video YUV 420 semi-planar buffers are allocated with
              size equal to w * h * 1.5 */
             size = width * height * 3/2;
+            break;
+        }
+        case HAL_PIXEL_FORMAT_RGB_565: {
+            size = width * height * 2;
             break;
         }
         default:
