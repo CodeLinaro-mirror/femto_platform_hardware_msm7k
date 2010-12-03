@@ -115,12 +115,14 @@ static uint32_t DEVICE_DUALMIC_HANDSET_TX = 9; //handset_dual_mic_endfire_tx
 static uint32_t DEVICE_DUALMIC_SPEAKER_TX = 10; //speaker_dual_mic_endfire_tx
 static uint32_t DEVICE_TTY_HEADSET_MONO_RX = 11; //tty_headset_mono_rx
 static uint32_t DEVICE_TTY_HEADSET_MONO_TX = 12; //tty_headset_mono_tx
-static uint32_t DEVICE_BT_SCO_RX = 17; //bt_sco_rx
-static uint32_t DEVICE_BT_SCO_TX = 18; //bt_sco_tx
 static uint32_t DEVICE_SPEAKER_HEADSET_RX = 13; //headset_stereo_speaker_stereo_rx
 static uint32_t DEVICE_FMRADIO_STEREO_TX = 14;
 static uint32_t DEVICE_HDMI_STERO_RX = 15; //hdmi_stereo_rx
-
+static uint32_t DEVICE_BT_SCO_RX = 17; //bt_sco_rx
+static uint32_t DEVICE_BT_SCO_TX = 18; //bt_sco_tx
+// To add devices, add them before this and ensure the value is less than DEVICE_MAX.
+// This is to ensure enough memory is allocated for the device_list array.
+static uint32_t DEVICE_MAX = 30;
 
 int dev_cnt = 0;
 const char ** name = NULL;
@@ -475,7 +477,11 @@ AudioHardware::AudioHardware() :
                 return;
         }
         name = msm_get_device_list();
-        device_list = (Device_table* )malloc(sizeof(Device_table)*dev_cnt);
+        if (dev_cnt > DEVICE_MAX) {
+            LOGE("dev_cnt = %d is greater than DEVICE_MAX = %d.", dev_cnt, DEVICE_MAX);
+            return;
+        }
+        device_list = (Device_table* )malloc(sizeof(Device_table)*DEVICE_MAX);
         if(device_list == NULL) {
             LOGE("malloc failed for device list");
             return;
