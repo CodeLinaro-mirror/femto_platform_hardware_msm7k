@@ -447,6 +447,38 @@ void freeMemory() {
 free(device_list);
 }
 
+// Returns true if device is Fluid, false otherwise.
+// Need this because 7x30 Fluid does not support AAC encoding in NT mode.
+static bool isFluid()
+{
+    // Max device size name. We only need to see if it "Fluid" or not."
+    const int DEVICE_NAME_SIZE = 10;
+    char deviceName[DEVICE_NAME_SIZE];
+    const char * fluidDeviceName = "Fluid";
+    int fluidDeviceNameLen = strlen(fluidDeviceName);
+
+    bool ret = false;
+
+    FILE * deviceFilePtr = fopen("/sys/devices/system/soc/soc0/hw_platform", "rb");
+    if (deviceFilePtr)
+    {
+        fgets(deviceName, sizeof(deviceName), deviceFilePtr);
+        LOGI("Device name is: %s", deviceName);
+        int minSize = strnlen(deviceName, sizeof(deviceName));
+        if (fluidDeviceNameLen < minSize)
+        {
+            minSize = fluidDeviceNameLen;
+        }
+        if (!strncmp(fluidDeviceName, deviceName, minSize))
+        {
+            ret = true;
+        }
+        fclose(deviceFilePtr);
+    }
+
+    return ret;
+}
+
 //
 // ----------------------------------------------------------------------------
 
@@ -2100,7 +2132,14 @@ status_t AudioHardware::AudioStreamInMSM72xx::set(
     {
           LOGI("Recording format: AAC");
           // open aac input device
-          status = ::open(AAC_DEVICE_IN, O_RDWR);
+          if (isFluid())
+          {
+              status = ::open(AAC_DEVICE_IN, O_RDONLY);
+          }
+          else
+          {
+              status = ::open(AAC_DEVICE_IN, O_RDWR);
+          }
           if (status < 0) {
               LOGE("Cannot open aac device for read");
               goto Error;
