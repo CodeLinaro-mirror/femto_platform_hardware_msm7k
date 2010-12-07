@@ -493,7 +493,46 @@ status_t AudioHardware::setMasterVolume(float v)
     // return error - software mixer will handle it
     return -1;
 }
+status_t AudioHardware::AudioStreamInMSM72xx::disableDualMicIfNeeded() {
 
+    uint32_t out_device[2] = {0,0}, mic_device[2] = {0,0};
+    int fd = 0;
+    bool bDeviceChanged = false;
+    if(curr_out_device[0] == HANDSET_SPKR && curr_mic_device[0] == HANDSET_DUALMIC) {
+        curr_mic_device[0] = HANDSET_MIC;
+        curr_mic_device[1] = 0;
+        bDeviceChanged = true;
+    }
+    else if(curr_out_device[0] == SPKR_PHONE_MONO && curr_mic_device[0] == SPKR_DUALMIC) {
+        curr_mic_device[0] = SPKR_PHONE_MIC;
+        curr_mic_device[1] = 0;
+        bDeviceChanged = true;
+    }
+
+    if(bDeviceChanged) {
+        out_device[0] = curr_out_device[0];
+        mic_device[0] = curr_mic_device[0];
+        mic_device[1] = curr_mic_device[1];
+
+        fd = open("/dev/msm_audio_ctl", O_RDWR);
+        if (fd < 0)        {
+           LOGE("Cannot open msm_audio_ctl");
+           return -1;
+        }
+        if (ioctl(fd, AUDIO_SWITCH_DEVICE, &out_device)) {
+           LOGE("Cannot switch audio device");
+           close(fd);
+           return -1;
+        }
+        if (ioctl(fd, AUDIO_SWITCH_DEVICE, &mic_device)) {
+           LOGE("Cannot switch mic device");
+           close(fd);
+           return -1;
+        }
+        close(fd);
+    }
+    return NO_ERROR;
+}
 static status_t do_route_audio_dev_ctrl(uint32_t device, bool inCall)
 {
     uint32_t out_device[2] = {0,0}, mic_device[2] = {0,0};
@@ -798,7 +837,7 @@ status_t AudioHardware::doRouting(AudioStreamInMSM72xx *input)
         }
     }
 
-    if (mDualMicEnabled && mMode == AudioSystem::MODE_IN_CALL) {
+    if (mDualMicEnabled && mMode == AudioSystem::MODE_IN_CALL && input && !(input->isRecordingEnabled())) {
         if (sndDevice == SND_DEVICE_HANDSET) {
             LOGI("Routing audio to handset with DualMike enabled\n");
             sndDevice = SND_DEVICE_HANDSET_DUAL_MIC;
@@ -1147,7 +1186,7 @@ AudioHardware::AudioStreamInMSM72xx::AudioStreamInMSM72xx() :
     mHardware(0), mFd(-1), mState(AUDIO_INPUT_CLOSED), mRetryCount(0),
     mFormat(AUDIO_HW_IN_FORMAT), mChannels(AUDIO_HW_IN_CHANNELS),
     mSampleRate(AUDIO_HW_IN_SAMPLERATE), mBufferSize(AUDIO_HW_IN_BUFSZ),
-    mAcoustics((AudioSystem::audio_in_acoustics)0), mDevices(0)
+    mAcoustics((AudioSystem::audio_in_acoustics)0),mRecordingEnabled(false), mDevices(0)
 {
 }
 
@@ -1532,7 +1571,7 @@ status_t AudioHardware::AudioStreamInMSM72xx::set(
           break;
       }
     }
-
+    mRecordingEnabled = true;
     //mHardware->setMicMute_nosync(false);
     mState = AUDIO_INPUT_OPENED;
 
@@ -1573,7 +1612,7 @@ ssize_t AudioHardware::AudioStreamInMSM72xx::read( void* buffer, ssize_t bytes)
     uint32_t* recogPtr = (uint32_t *)p;
     uint16_t* frameCountPtr;
     uint16_t* frameSizePtr;
-
+    disableDualMicIfNeeded();
     if (mState < AUDIO_INPUT_OPENED) {
         AudioHardware *hw = mHardware;
         hw->mLock.lock();
@@ -1755,6 +1794,7 @@ status_t AudioHardware::AudioStreamInMSM72xx::standby()
         //mHardware->checkMicMute();
         mState = AUDIO_INPUT_CLOSED;
     }
+    mRecordingEnabled = false;
     LOGI("AudioHardware PCM record is going to standby.");
     // restore output routing if necessary
     mHardware->clearCurDevice();
