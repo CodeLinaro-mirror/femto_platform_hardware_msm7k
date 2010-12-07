@@ -296,6 +296,8 @@ private:
         virtual unsigned int  getInputFramesLost() const { return 0; }
                 uint32_t    devices() { return mDevices; }
                 int         state() const { return mState; }
+        static  status_t disableDualMicIfNeeded();
+        bool isRecordingEnabled() { return mRecordingEnabled;}
 
     private:
                 AudioHardware* mHardware;
@@ -307,6 +309,7 @@ private:
                 uint32_t    mSampleRate;
                 size_t      mBufferSize;
                 AudioSystem::audio_in_acoustics mAcoustics;
+                bool mRecordingEnabled;
                 uint32_t    mDevices;
                 bool mFirstread;
     };
