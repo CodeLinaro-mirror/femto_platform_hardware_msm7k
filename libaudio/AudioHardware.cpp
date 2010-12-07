@@ -57,6 +57,7 @@ static struct adrc_filter adrc_cfg[3];
 static struct mbadrc_filter mbadrc_cfg[3];
 eqalizer eqalizer[3];
 static uint16_t adrc_flag[3];
+static uint16_t mbadrc_flag[3];
 static uint16_t eq_flag[3];
 static uint16_t rx_iir_flag[3];
 static bool audpp_filter_inited = false;
@@ -458,8 +459,7 @@ int check_and_set_audpp_parameters(char *buf, int size)
             goto token_err;
 
         for (i = 0; i < 48; i++) {
-            j = (i >= 40)? i : ((i % 2)? (i - 1) : (i + 1));
-            iir_cfg[device_id].iir_params[j] = (uint16_t)strtol(p, &ps, 16);
+            iir_cfg[device_id].iir_params[i] = (uint16_t)strtol(p, &ps, 16);
             if (!(p = strtok(NULL, seps)))
                 goto token_err;
         }
@@ -637,7 +637,12 @@ int check_and_set_audpp_parameters(char *buf, int size)
             if (!(p = strtok(NULL, seps)))
                 goto token_err;
             mbadrc_cfg[device_id].ext_buf.buff[i] = (uint16_t)strtol(p, &ps, 16);
-            }
+        }
+        if (!(p = strtok(NULL, seps)))
+            goto token_err;
+
+        mbadrc_flag[device_id] = (uint16_t)strtol(p, &ps, 16);
+        LOGV("MBADRC flag = %02x.", mbadrc_flag[device_id]);
     }else if ((buf[0] == 'E') || (buf[0] == 'F') || (buf[0] == 'G')){
      //Pre-Processing Features TX_IIR,NS,AGC
         switch (buf[1]) {
@@ -896,24 +901,30 @@ static int msm72xx_enable_postproc(bool state)
 
     if(mbadrc_filter_exists[device_id] && state)
     {
-       if(post_proc_feature_mask & MBADRC_ENABLE)
-       {
-            post_proc_feature_mask &= ~ADRC_ENABLE;
+        LOGV("MBADRC Enabled");
+        post_proc_feature_mask &= ADRC_DISABLE;
+        if ((mbadrc_flag[device_id] == 0) && (post_proc_feature_mask & MBADRC_ENABLE))
+        {
+            LOGV("MBADRC Disable");
+            post_proc_feature_mask &= MBADRC_DISABLE;
+        }
+        else if(post_proc_feature_mask & MBADRC_ENABLE)
+        {
             LOGV("MBADRC Enabled %d", post_proc_feature_mask);
 
             if (ioctl(fd, AUDIO_SET_MBADRC, &mbadrc_cfg[device_id]) < 0)
             {
                 LOGE("set mbadrc filter error");
             }
-       }
+        }
     }
     else if (adrc_filter_exists[device_id] && state)
     {
-        post_proc_feature_mask &= ~MBADRC_ENABLE;
+        post_proc_feature_mask &= MBADRC_DISABLE;
         LOGV("ADRC Enabled %d", post_proc_feature_mask);
 
         if (adrc_flag[device_id] == 0 && (post_proc_feature_mask & ADRC_ENABLE))
-            post_proc_feature_mask &= ~ADRC_ENABLE;
+            post_proc_feature_mask &= ADRC_DISABLE;
         else if(post_proc_feature_mask & ADRC_ENABLE)
         {
             LOGI("ADRC Filter ADRC FLAG = %02x.", adrc_flag[device_id]);
@@ -931,9 +942,14 @@ static int msm72xx_enable_postproc(bool state)
             }
         }
     }
+    else
+    {
+        LOGV("MBADRC and ADRC Disabled");
+        post_proc_feature_mask &= (MBADRC_DISABLE | ADRC_DISABLE);
+    }
 
     if (eq_flag[device_id] == 0 && (post_proc_feature_mask & EQ_ENABLE))
-        post_proc_feature_mask &= ~EQ_ENABLE;
+        post_proc_feature_mask &= EQ_DISABLE;
     else if ((post_proc_feature_mask & EQ_ENABLE) && state)
     {
         LOGI("Setting EQ Filter");
@@ -943,7 +959,7 @@ static int msm72xx_enable_postproc(bool state)
     }
 
     if (rx_iir_flag[device_id] == 0 && (post_proc_feature_mask & RX_IIR_ENABLE))
-        post_proc_feature_mask &= ~RX_IIR_ENABLE;
+        post_proc_feature_mask &= RX_IIR_DISABLE;
     else if ((post_proc_feature_mask & RX_IIR_ENABLE)&& state)
     {
         LOGI("IIR Filter FLAG = %02x.", rx_iir_flag[device_id]);
