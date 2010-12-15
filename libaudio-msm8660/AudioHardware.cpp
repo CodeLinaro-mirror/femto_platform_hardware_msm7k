@@ -62,8 +62,8 @@
         #define msm_set_voice_tx_mute(mute) (-EPERM)
         #define msm_set_voice_rx_vol(volume) (-EPERM)
         #define msm_set_device_volume(dev_id,volume) (-EPERM)
-
-	#define acdb_ioctl(ioctl, cmd, cmd_len, res, res_len) (-EPERM)
+        #define msm_reset_all_device() (-EPERM)
+        #define acdb_ioctl(ioctl, cmd, cmd_len, res, res_len) (-EPERM)
 #endif
 // hardware specific functions
 
@@ -1112,6 +1112,7 @@ AudioHardware::AudioHardware() :
         if(control< 0)
                 LOGE("ERROR opening the device");
 
+
         mixer_cnt = msm_mixer_count();
         LOGD("msm_mixer_count:mixer_cnt =%d",mixer_cnt);
 
@@ -1121,6 +1122,10 @@ AudioHardware::AudioHardware() :
            LOGE("NO devices registered\n");
            return;
         }
+
+        if(msm_reset_all_device() < 0)
+            LOGE("msm_reset_all_device() failed");
+
         name = msm_get_device_list();
         device_list = (Device_table* )malloc(sizeof(Device_table)*MAX_DEVICE_COUNT);
         if(device_list == NULL) {
