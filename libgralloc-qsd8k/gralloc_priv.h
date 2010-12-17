@@ -35,6 +35,8 @@
 using namespace overlay;
 #endif
 
+#define GPU_ALIGNMENT_MINUS_ONE 31
+
 /*****************************************************************************/
 #ifdef __cplusplus
 template <class T>

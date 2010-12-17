@@ -404,8 +404,8 @@ static int gralloc_alloc(alloc_device_t* dev,
                 return -EINVAL;
         }
     } else {
-        alignedw = (w + 31) & ~31;
-        alignedh = (h + 31) & ~31;
+        alignedw = (w + GPU_ALIGNMENT_MINUS_ONE) & ~GPU_ALIGNMENT_MINUS_ONE;
+        alignedh = (h + GPU_ALIGNMENT_MINUS_ONE) & ~GPU_ALIGNMENT_MINUS_ONE;
         int bpp = 0;
         switch (format) {
             case HAL_PIXEL_FORMAT_RGBA_8888:

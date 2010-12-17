@@ -200,9 +200,12 @@ static void *hdmi_ui_loop(void *ptr)
                 pTemp->closeChannel();
             else if (m->enableHDMIOutput && !m->videoOverlay) {
                 if (!pTemp->isChannelUP()) {
-                   if (pTemp->startChannel(m->info.xres, m->info.yres,
-                                 m->fbFormat, 1, false, true))
+                   int alignedW = (m->info.xres + GPU_ALIGNMENT_MINUS_ONE) & ~GPU_ALIGNMENT_MINUS_ONE;
+                   if (pTemp->startChannel(alignedW, m->info.yres,
+                                 m->fbFormat, 1, false, true)) {
                         pTemp->setFd(m->framebuffer->fd);
+                        pTemp->setCrop(0, 0, m->info.xres, m->info.yres);
+                   }
                    else
                        pTemp->closeChannel();
                 }
