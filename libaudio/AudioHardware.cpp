@@ -60,6 +60,9 @@ static uint16_t adrc_flag[3];
 static uint16_t mbadrc_flag[3];
 static uint16_t eq_flag[3];
 static uint16_t rx_iir_flag[3];
+static uint16_t agc_flag[3];
+static uint16_t ns_flag[3];
+static uint16_t txiir_flag[3];
 static bool audpp_filter_inited = false;
 static bool adrc_filter_exists[3];
 static bool mbadrc_filter_exists[3];
@@ -668,7 +671,6 @@ int check_and_set_audpp_parameters(char *buf, int size)
         }
 
         if (buf[0] == 'E')  {
-            enable_preproc_mask |= TX_IIR_ENABLE;
         /* TX_IIR filter */
         if (!(p = strtok(buf, ","))){
             goto token_err;}
@@ -692,12 +694,18 @@ int check_and_set_audpp_parameters(char *buf, int size)
         if (!(p = strtok(NULL, seps))){
             goto token_err;}
 
+        txiir_flag[device_id] = (uint16_t)strtol(p, &ps, 16);
+
+        if (!(p = strtok(NULL, seps)))
+            goto token_err;
         tx_iir_cfg[samp_index].num_bands = (uint16_t)strtol(p, &ps, 16);
 
         tx_iir_cfg[samp_index].cmd_id = 0;
 
+        LOGV("TX IIR flag = %02x.", txiir_flag[device_id]);
+        if (txiir_flag[device_id] != 0)
+             enable_preproc_mask |= TX_IIR_ENABLE;
         } else if(buf[0] == 'F')  {
-        enable_preproc_mask |= AGC_ENABLE;
         /* AGC filter */
         if (!(p = strtok(buf, ",")))
             goto token_err;
@@ -736,8 +744,11 @@ int check_and_set_audpp_parameters(char *buf, int size)
                 goto token_err;
             }
 
+        agc_flag[device_id] = (uint16_t)strtol(p, &ps, 16);
+        LOGV("AGC flag = %02x.", agc_flag[device_id]);
+        if (agc_flag[device_id != 0])
+            enable_preproc_mask |= AGC_ENABLE;
         } else if ((buf[0] == 'G')) {
-        enable_preproc_mask |= NS_ENABLE;
         /* This is the NS record we are looking for.  Tokenize it */
         if (!(p = strtok(buf, ",")))
             goto token_err;
@@ -782,6 +793,11 @@ int check_and_set_audpp_parameters(char *buf, int size)
 
         if (!(p = strtok(NULL, seps)))
             goto token_err;
+        ns_flag[device_id] = (uint16_t)strtol(p, &ps, 16);
+
+        LOGV("NS flag = %02x.", ns_flag[device_id]);
+        if (ns_flag[device_id] != 0)
+            enable_preproc_mask |= NS_ENABLE;
         }
     }
     return 0;
@@ -1876,49 +1892,54 @@ status_t AudioHardware::AudioStreamInMSM72xx::set(
              return -EPERM;
         }
 
-         /* Setting AGC Params */
-        LOGI("AGC Filter Param1= %02x.", tx_agc_cfg[audpre_index].cmd_id);
-        LOGI("AGC Filter Param2= %02x.", tx_agc_cfg[audpre_index].tx_agc_param_mask);
-        LOGI("AGC Filter Param3= %02x.", tx_agc_cfg[audpre_index].tx_agc_enable_flag);
-        LOGI("AGC Filter Param4= %02x.", tx_agc_cfg[audpre_index].static_gain);
-        LOGI("AGC Filter Param5= %02x.", tx_agc_cfg[audpre_index].adaptive_gain_flag);
-        LOGI("AGC Filter Param6= %02x.", tx_agc_cfg[audpre_index].agc_params[0]);
-        LOGI("AGC Filter Param7= %02x.", tx_agc_cfg[audpre_index].agc_params[18]);
-        if ((enable_preproc_mask & AGC_ENABLE) &&
-            (ioctl(fd, AUDIO_SET_AGC, &tx_agc_cfg[audpre_index]) < 0))
-        {
-            LOGE("set AGC filter error.");
+        if (enable_preproc_mask & AGC_ENABLE) {
+            /* Setting AGC Params */
+            LOGI("AGC Filter Param1= %02x.", tx_agc_cfg[audpre_index].cmd_id);
+            LOGI("AGC Filter Param2= %02x.", tx_agc_cfg[audpre_index].tx_agc_param_mask);
+            LOGI("AGC Filter Param3= %02x.", tx_agc_cfg[audpre_index].tx_agc_enable_flag);
+            LOGI("AGC Filter Param4= %02x.", tx_agc_cfg[audpre_index].static_gain);
+            LOGI("AGC Filter Param5= %02x.", tx_agc_cfg[audpre_index].adaptive_gain_flag);
+            LOGI("AGC Filter Param6= %02x.", tx_agc_cfg[audpre_index].agc_params[0]);
+            LOGI("AGC Filter Param7= %02x.", tx_agc_cfg[audpre_index].agc_params[18]);
+            if ((enable_preproc_mask & AGC_ENABLE) &&
+                (ioctl(fd, AUDIO_SET_AGC, &tx_agc_cfg[audpre_index]) < 0))
+            {
+                LOGE("set AGC filter error.");
+            }
         }
 
-         /* Setting NS Params */
-        LOGI("NS Filter Param1= %02x.", ns_cfg[audpre_index].cmd_id);
-        LOGI("NS Filter Param2= %02x.", ns_cfg[audpre_index].ec_mode_new);
-        LOGI("NS Filter Param3= %02x.", ns_cfg[audpre_index].dens_gamma_n);
-        LOGI("NS Filter Param4= %02x.", ns_cfg[audpre_index].dens_nfe_block_size);
-        LOGI("NS Filter Param5= %02x.", ns_cfg[audpre_index].dens_limit_ns);
-        LOGI("NS Filter Param6= %02x.", ns_cfg[audpre_index].dens_limit_ns_d);
-        LOGI("NS Filter Param7= %02x.", ns_cfg[audpre_index].wb_gamma_e);
-        LOGI("NS Filter Param8= %02x.", ns_cfg[audpre_index].wb_gamma_n);
-        if ((enable_preproc_mask & NS_ENABLE) &&
-            (ioctl(fd, AUDIO_SET_NS, &ns_cfg[audpre_index]) < 0))
-        {
-            LOGE("set NS filter error.");
+        if (enable_preproc_mask & NS_ENABLE) {
+            /* Setting NS Params */
+            LOGI("NS Filter Param1= %02x.", ns_cfg[audpre_index].cmd_id);
+            LOGI("NS Filter Param2= %02x.", ns_cfg[audpre_index].ec_mode_new);
+            LOGI("NS Filter Param3= %02x.", ns_cfg[audpre_index].dens_gamma_n);
+            LOGI("NS Filter Param4= %02x.", ns_cfg[audpre_index].dens_nfe_block_size);
+            LOGI("NS Filter Param5= %02x.", ns_cfg[audpre_index].dens_limit_ns);
+            LOGI("NS Filter Param6= %02x.", ns_cfg[audpre_index].dens_limit_ns_d);
+            LOGI("NS Filter Param7= %02x.", ns_cfg[audpre_index].wb_gamma_e);
+            LOGI("NS Filter Param8= %02x.", ns_cfg[audpre_index].wb_gamma_n);
+            if ((enable_preproc_mask & NS_ENABLE) &&
+                (ioctl(fd, AUDIO_SET_NS, &ns_cfg[audpre_index]) < 0))
+            {
+                LOGE("set NS filter error.");
+            }
         }
 
-        /* Setting TX_IIR Params */
-        LOGI("TX_IIR Filter Param1= %02x.", tx_iir_cfg[audpre_index].cmd_id);
-        LOGI("TX_IIR Filter Param2= %02x.", tx_iir_cfg[audpre_index].active_flag);
-        LOGI("TX_IIR Filter Param3= %02x.", tx_iir_cfg[audpre_index].num_bands);
-        LOGI("TX_IIR Filter Param4= %02x.", tx_iir_cfg[audpre_index].iir_params[0]);
-        LOGI("TX_IIR Filter Param5= %02x.", tx_iir_cfg[audpre_index].iir_params[1]);
-        LOGI("TX_IIR Filter Param6 %02x.", tx_iir_cfg[audpre_index].iir_params[47]);
-        if ((enable_preproc_mask & TX_IIR_ENABLE) &&
-            (ioctl(fd, AUDIO_SET_TX_IIR, &tx_iir_cfg[audpre_index]) < 0))
-        {
-           LOGE("set TX IIR filter error.");
+        if (enable_preproc_mask & TX_IIR_ENABLE) {
+            /* Setting TX_IIR Params */
+            LOGI("TX_IIR Filter Param1= %02x.", tx_iir_cfg[audpre_index].cmd_id);
+            LOGI("TX_IIR Filter Param2= %02x.", tx_iir_cfg[audpre_index].active_flag);
+            LOGI("TX_IIR Filter Param3= %02x.", tx_iir_cfg[audpre_index].num_bands);
+            LOGI("TX_IIR Filter Param4= %02x.", tx_iir_cfg[audpre_index].iir_params[0]);
+            LOGI("TX_IIR Filter Param5= %02x.", tx_iir_cfg[audpre_index].iir_params[1]);
+            LOGI("TX_IIR Filter Param6 %02x.", tx_iir_cfg[audpre_index].iir_params[47]);
+            if ((enable_preproc_mask & TX_IIR_ENABLE) &&
+                (ioctl(fd, AUDIO_SET_TX_IIR, &tx_iir_cfg[audpre_index]) < 0))
+            {
+               LOGE("set TX IIR filter error.");
+            }
         }
-
-         /*Setting AUDPRE_ENABLE*/
+        /*Setting AUDPRE_ENABLE*/
         if (ioctl(fd, AUDIO_ENABLE_AUDPRE, &enable_preproc_mask) < 0)
         {
            LOGE("set AUDPRE_ENABLE error.");
