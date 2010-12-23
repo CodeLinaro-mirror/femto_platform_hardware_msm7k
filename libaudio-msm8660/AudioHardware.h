@@ -457,7 +457,6 @@ private:
             int mNumSndEndpoints;
             int mCurSndDevice;
             int m7xsnddriverfd;
-            bool    mDualMicEnabled;
             int     mTtyMode;
 
      friend class AudioStreamInMSM72xx;

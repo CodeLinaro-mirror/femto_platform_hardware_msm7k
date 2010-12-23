@@ -165,6 +165,8 @@ const char ** name = NULL;
 int mixer_cnt = 0;
 static uint32_t cur_tx = INVALID_DEVICE;
 static uint32_t cur_rx = INVALID_DEVICE;
+static bool dualmic_enabled = false;
+
 typedef struct routing_table
 {
     unsigned short dec_id;
@@ -1006,6 +1008,12 @@ static status_t updateDeviceInfo(int rx_device,int tx_device) {
                 if(tx_device == INVALID_DEVICE)
                     return -1;
 
+                // If dual  mic is enabled in QualComm settings then that takes preference.
+                if ( dualmic_enabled )
+                {
+                   tx_device = DEVICE_DUALMIC_SPEAKER_TX;
+                }
+
                 LOGD("case PCM_REC");
                 if(isTxDeviceEnabled == false) {
                     enableDevice(temp_ptr->dev_id,0);
@@ -1087,7 +1095,7 @@ free(device_list);
 AudioHardware::AudioHardware() :
     mInit(false), mMicMute(true), mBluetoothNrec(true), mBluetoothId(0),
     mOutput(0), mSndEndpoints(NULL), mCurSndDevice(-1),
-    mTtyMode(TTY_OFF), mDualMicEnabled(false), mFmFd(-1)
+    mTtyMode(TTY_OFF), mFmFd(-1)
 {
 
         int control;
@@ -1469,11 +1477,11 @@ status_t AudioHardware::setParameters(const String8& keyValuePairs)
     key = String8(DUALMIC_KEY);
     if (param.get(key, value) == NO_ERROR) {
         if (value == "true") {
-            mDualMicEnabled = true;
-            LOGI("DualMike feature Enabled");
+            dualmic_enabled = true;
+            LOGI("DualMic feature Enabled");
         } else {
-            mDualMicEnabled = false;
-            LOGI("DualMike feature Disabled");
+            dualmic_enabled = false;
+            LOGI("DualMic feature Disabled");
         }
         doRouting(NULL);
     }
@@ -1503,7 +1511,7 @@ String8 AudioHardware::getParameters(const String8& keys)
 
     String8 key = String8(DUALMIC_KEY);
     if (param.get(key, value) == NO_ERROR) {
-        value = String8(mDualMicEnabled ? "true" : "false");
+        value = String8(dualmic_enabled ? "true" : "false");
         param.add(key, value);
     }
 
@@ -1913,7 +1921,7 @@ status_t AudioHardware::doRouting(AudioStreamInMSM72xx *input)
         }
     }
 
-    if (mDualMicEnabled) {
+    if (dualmic_enabled) {
         if (sndDevice == SND_DEVICE_HANDSET) {
             LOGI("Routing audio to handset with DualMike enabled\n");
             sndDevice = SND_DEVICE_IN_S_SADC_OUT_HANDSET;
@@ -2645,7 +2653,7 @@ status_t AudioHardware::AudioStreamInMSM72xx::set(
         mSampleRate = config.sample_rate;
         mBufferSize = config.buffer_size;
 
-	if(vr_enable && hw->mDualMicEnabled) {
+	if(vr_enable && dualmic_enabled) {
 		int audpre_mask = 0;
 		audpre_mask = FLUENCE_ENABLE;
 
