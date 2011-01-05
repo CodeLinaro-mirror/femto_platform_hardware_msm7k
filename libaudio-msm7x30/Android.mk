@@ -1,5 +1,5 @@
 
-ifneq ($(BUILD_TINY_ANDROID),false)
+ifneq ($(BUILD_TINY_ANDROID),true)
 ifeq ($(strip $(QC_PROP)),true)
 
 LOCAL_PATH := $(call my-dir)
