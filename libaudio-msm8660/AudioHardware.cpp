@@ -42,7 +42,8 @@
 	#include "control.h"
 
 	extern "C" {
-	#include "acdb.h"
+	#include "acdb-loader.h"
+	#include "acdb-id-mapper.h"
 	}
 #else
         #define msm_mixer_count() (-EPERM)
@@ -132,29 +133,6 @@ static uint32_t DEVICE_SPEAKER_HEADSET_RX = 13; //headset_stereo_speaker_stereo_
 static uint32_t DEVICE_FMRADIO_STEREO_TX = 14;
 static uint32_t DEVICE_HDMI_STERO_RX = 15; //hdmi_stereo_rx
 
-/* ACDB ID for 8660 */
-#define INVALID_ACDB_ID 0xff
-
-static uint32_t DEVICE_HANDSET_RX_ACDB_ID = 7; // HANDSET_SPKR
-static uint32_t DEVICE_HANDSET_TX_ACDB_ID = 4;// HANDSET_MIC
-static uint32_t DEVICE_SPEAKER_RX_ACDB_ID = 15; // SPKR_PHONE_SPKR_STEREO
-static uint32_t DEVICE_SPEAKER_TX_ACDB_ID = 11;// SPKR_PHONE_MIC
-static uint32_t DEVICE_HEADSET_RX_ACDB_ID = 10; // HEADSET_SPKR_STEREO
-static uint32_t DEVICE_HEADSET_TX_ACDB_ID = 8; // HEADSET_MIC
-static uint32_t DEVICE_FMRADIO_HANDSET_RX_ACDB_ID = INVALID_ACDB_ID; // Not support yet
-static uint32_t DEVICE_FMRADIO_HEADSET_RX_ACDB_ID = INVALID_ACDB_ID; // Not support yet
-static uint32_t DEVICE_FMRADIO_SPEAKER_RX_ACDB_ID = INVALID_ACDB_ID; // Not support yet
-static uint32_t DEVICE_DUALMIC_HANDSET_TX_BROADSIDE_ACDB_ID = 5; // HANDSET_MIC_BROADSIDE
-static uint32_t DEVICE_DUALMIC_HANDSET_TX_ENDFIRE_ACDB_ID = 6; // HANDSET_MIC_ENDFIRE
-static uint32_t DEVICE_DUALMIC_SPEAKER_TX_BROADSIDE_ACDB_ID = 12; // SPKR_PHONE_MIC_BROADSIDE
-static uint32_t DEVICE_DUALMIC_SPEAKER_TX_ENDFIRE_ACDB_ID = 13; // SPKR_PHONE_MIC_ENDFIRE
-static uint32_t DEVICE_TTY_HEADSET_MONO_RX_ACDB_ID = 17; // TTY_HEADSET_SPKR
-static uint32_t DEVICE_TTY_HEADSET_MONO_TX_ACDB_ID = 16; // TTY_HEADSET_MIC
-static uint32_t DEVICE_BT_SCO_RX_ACDB_ID = 22; // BT_SCO_SPKR
-static uint32_t DEVICE_BT_SCO_TX_ACDB_ID = 21; // BT_SCO_SPKR
-static uint32_t DEVICE_SPEAKER_HEADSET_RX_ACDB_ID = INVALID_ACDB_ID; // Not support yet
-static uint32_t DEVICE_FMRADIO_STEREO_TX_ACDB_ID = INVALID_ACDB_ID; // Not support yet
-static uint32_t DEVICE_HDMI_STEREO_RX_ACDB_ID = 18; // HDMI_SPKR
 static uint32_t FLUENCE_MODE_ENDFIRE = 0;
 static uint32_t FLUENCE_MODE_BROADSIDE = 1;
 static int vr_enable = 0;
@@ -342,598 +320,6 @@ bool isDeviceListEmpty() {
         return false;
 }
 
-/* ACDB Controls */
-#define VSS_NETWORK_ID_DEFAULT	0x00010037
-#define VSS_NETWORK_ID_CDMA_NB	0x00010021
-#define VSS_NETWORK_ID_CDMA_WB	0x00010022
-#define VSS_NETWORK_ID_CDMA_WV	0x00011100
-#define VSS_NETWORK_ID_GSM_NB	0x00010023
-#define VSS_NETWORK_ID_GSM_WB	0x00010024
-#define VSS_NETWORK_ID_GSM_WV	0x00011101
-#define VSS_NETWORK_ID_WCDMA_NB	0x00010025
-#define VSS_NETWORK_ID_WCDMA_WB	0x00010026
-#define VSS_NETWORK_ID_WCDMA_WV	0x00011102
-
-#define INVALID_DEVICE_PATH	-1
-#define ACDB_BLOCK_SIZE		4096
-#define NUM_NETWORKS		6
-#define NUM_AUDPROC_BLOCKS	6
-#define NUM_VOCPROC_BLOCKS	18
-#define NUM_CAL_BLOCKS		24
-#define NUM_AUDPROC_PATHS	2
-#define ACDB_VOCSTRM_OFFSET	NUM_NETWORKS
-#define ACDB_VOCVOL_OFFSET	NUM_NETWORKS + ACDB_VOCSTRM_OFFSET
-#define ACDB_AUDSTRM_OFFSET	NUM_VOCPROC_BLOCKS + NUM_AUDPROC_PATHS
-#define ACDB_AUDVOL_OFFSET	ACDB_AUDSTRM_OFFSET + NUM_AUDPROC_PATHS
-#define AUDPROC_BUFFER_SIZE	ACDB_BLOCK_SIZE * NUM_VOCPROC_BLOCKS
-#define VOCPROC_BUFFER_SIZE	ACDB_BLOCK_SIZE * NUM_AUDPROC_BLOCKS
-#define ACDB_BUFFER_SIZE	ACDB_BLOCK_SIZE * NUM_CAL_BLOCKS
-static uint8_t			*virt_cal_buffer = NULL;
-static int			acdb_handle;
-static int			pmem_handle;
-
-static unsigned int	audproc_ioctl[] = {AUDIO_SET_AUDPROC_RX_CAL,
-						AUDIO_SET_AUDPROC_TX_CAL};
-static unsigned int	audvol_ioctl[] = {AUDIO_SET_AUDPROC_RX_VOL_CAL,
-						AUDIO_SET_AUDPROC_TX_VOL_CAL};
-
-
-static void initialize_ACDB()
-{
-	int			result;
-	struct pmem_region	pmem_region;
-	struct msm_audio_pmem_info pmem_info;
-
-	LOGD("ACDB -> ACDB_CMD_INITIALIZE\n");
-	result = acdb_ioctl(ACDB_CMD_INITIALIZE, NULL, 0, NULL, 0);
-	if (result) {
-		LOGE("Error initializing ACDB returned = %d\n", result);
-		goto done;
-	}
-
-	acdb_handle = ::open("/dev/msm_acdb", O_RDWR);
-	if (acdb_handle < 0) {
-		LOGE("Cannot open /dev/msm_acdb errno: %d\n", errno);
-		goto done;
-	}
-
-	pmem_handle = ::open("/dev/pmem_audio", O_RDWR);
-	if (pmem_handle < 0) {
-		LOGE("Cannot open /dev/pmem_audio errno: %d\n", errno);
-		goto err_acdb;
-	}
-
-	LOGD("ACDB -> PMEM_ALLOCATE\n");
-	virt_cal_buffer = (uint8_t *)mmap(0, ACDB_BUFFER_SIZE,
-			PROT_READ | PROT_WRITE,	MAP_SHARED, pmem_handle, 0);
-	if (virt_cal_buffer == MAP_FAILED) {
-		LOGE("Cannot allocate PMEM\n");
-		goto err_pmem;
-	}
-
-	LOGD("ACDB -> register PMEM to ACDB driver: 0x%x\n",
-		(uint32_t)virt_cal_buffer);
-	pmem_info.fd = pmem_handle;
-	pmem_info.vaddr = virt_cal_buffer;
-
-	result = ioctl(acdb_handle, AUDIO_REGISTER_PMEM, &pmem_info);
-	if (result < 0) {
-		LOGE("Cannot register PMEM to ACDB driver\n");
-		goto err_pmem;
-	}
-
-	/* Partition the PMEM into the following region for voice/audio cal
-	 * [0 * 4096] = VOICE_VOCPROC_CDMA_NB
-	 * [1 * 4096] = VOICE_VOCPROC_GSM_NB
-	 * [2 * 4096] = VOICE_VOCPROC_WCDMA_NB
-	 * [3 * 4096] = VOICE_VOCPROC_CDMA_WB
-	 * [4 * 4096] = VOICE_VOCPROC_GSM_WB
-	 * [5 * 4096] = VOICE_VOCPROC_WCDMA_WB
-	 * [6 * 4096] = VOICE_VOCSTRM_CDMA_NB
-	 * [7 * 4096] = VOICE_VOCSTRM_GSM_NB
-	 * [8 * 4096] = VOICE_VOCSTRM_WCDMA_NB
-	 * [9 * 4096] = VOICE_VOCSTRM_CDMA_WB
-	 * [10 * 4096] = VOICE_VOCSTRM_GSM_WB
-	 * [11 * 4096] = VOICE_VOCSTRM_WCDMA_WB
-	 * [12 * 4096] = VOICE_VOCVOL_CDMA_NB
-	 * [13 * 4096] = VOICE_VOCVOL_GSM_NB
-	 * [14 * 4096] = VOICE_VOCVOL_WCDMA_NB
-	 * [15 * 4096] = VOICE_VOCVOL_CDMA_WB
-	 * [16 * 4096] = VOICE_VOCVOL_GSM_WB
-	 * [17 * 4096] = VOICE_VOCVOL_WCDMA_WB
-	 * [18 * 4096] = AUDPROC_RX_CAL
-	 * [19 * 4096] = AUDPROC_TX_CAL
-	 * [20 * 4096] = AUDPROC_RX_STREAM_CAL
-	 * [21 * 4096] = AUDPROC_TX_STREAM_CAL
-	 * [22 * 4096] = AUDPROC_RX_VOL_CAL
-	 * [23 * 4096] = AUDPROC_TX_VOL_CAL
-	 */
-
-	LOGD("ACDB -> init done!\n");
-	return;
-err_pmem:
-	::close(pmem_handle);
-err_acdb:
-	::close(acdb_handle);
-done:
-	return;
-}
-
-static int get_audcal_path(uint32_t capability)
-{
-	int path;
-
-	if (capability & MSM_SNDDEV_CAP_RX)
-		path = 0;
-	else if (capability & MSM_SNDDEV_CAP_TX)
-		path = 1;
-	else
-		path = INVALID_DEVICE_PATH;
-
-	return path;
-}
-
-static uint32_t get_samplerate(int  acdb_id)
-{
-	uint32_t sample_rate = ACDB_SAMPLERATE_48000Hz;
-
-	if (((uint32_t)acdb_id == DEVICE_BT_SCO_RX_ACDB_ID) ||
-		((uint32_t)acdb_id == DEVICE_BT_SCO_TX_ACDB_ID)) {
-
-		sample_rate = ACDB_SAMPLERATE_8000Hz;
-	}
-
-	return sample_rate;
-}
-
-static void get_audtable(int acdb_id, int path, struct cal_block *block)
-{
-	int32_t				result;
-	AcdbAudProcTableCmdType		audtable;
-	AcdbQueryResponseType		response;
-	/* Point address to designated PMEM block */
-	uint32_t			*addr =
-		(uint32_t *)(virt_cal_buffer + (NUM_VOCPROC_BLOCKS + path)
-		* ACDB_BLOCK_SIZE);
-
-	audtable.nDeviceId = acdb_id;
-	audtable.nDeviceSampleRateId = get_samplerate(acdb_id);
-	audtable.nApplicationType = ACDB_APPTYPE_GENERAL_PLAYBACK;
-	audtable.nBufferLength = ACDB_BLOCK_SIZE;
-	audtable.nBufferPointer = (uint8_t *)addr;
-
-	LOGD("ACDB -> ACDB_CMD_GET_AUDPROC_COMMON_TABLE\n");
-
-	result = acdb_ioctl(ACDB_CMD_GET_AUDPROC_COMMON_TABLE,
-		(const uint8_t *)&audtable, sizeof(audtable),
-		(uint8_t *)&response, sizeof(response));
-	if (result) {
-		LOGE("Error: ACDB audproc returned = %d\n", result);
-		block->cal_size = 0;
-		goto done;
-	}
-
-	block->cal_size = response.nBytesUsedInBuffer;
-	block->cal_offset = (NUM_VOCPROC_BLOCKS + path) * ACDB_BLOCK_SIZE;
-done:
-	return;
-}
-
-static void get_audvoltable(int acdb_id, int path, struct cal_block *block)
-{
-	int32_t					result;
-	AcdbAudProcGainDepVolTblStepCmdType	audvoltable;
-	AcdbQueryResponseType			response;
-	/* Point address to designated PMEM block */
-	uint32_t				*addr =
-		(uint32_t *)(virt_cal_buffer + (ACDB_AUDVOL_OFFSET + path)
-		* ACDB_BLOCK_SIZE);
-
-	audvoltable.nDeviceId = acdb_id;
-	audvoltable.nApplicationType = ACDB_APPTYPE_GENERAL_PLAYBACK;
-	/* 0 is max volume which is default Q6 COPP volume */
-	audvoltable.nVolumeIndex = 0;
-	audvoltable.nBufferLength = ACDB_BLOCK_SIZE;
-	audvoltable.nBufferPointer = (uint8_t *)addr;
-
-	LOGD("ACDB -> ACDB_CMD_GET_AUDPROC_GAIN_DEP_VOLTBL_STEP_COPP\n");
-
-	result = acdb_ioctl(ACDB_CMD_GET_AUDPROC_GAIN_DEP_VOLTBL_STEP_COPP,
-		(const uint8_t *)&audvoltable, sizeof(audvoltable),
-		(uint8_t *)&response, sizeof(response));
-	if (result) {
-		LOGE("Error: ACDB AudProc vol returned = %d\n", result);
-		block->cal_size = 0;
-		goto done;
-	}
-
-	block->cal_size = response.nBytesUsedInBuffer;
-	block->cal_offset = (ACDB_AUDVOL_OFFSET + path) * ACDB_BLOCK_SIZE;
-done:
-	return;
-}
-
-static void send_audtable(int acdb_id, int path)
-{
-	int32_t				result;
-	/* Size buffer to store one cal block (64B) */
-	/* and its size as the first element */
-	uint32_t			audproc_cal[3];
-	LOGD("ACDB -> send_audtable\n");
-
-	get_audtable(acdb_id, path, (struct cal_block *)&audproc_cal[1]);
-
-	/* Set size of cal data sent */
-	audproc_cal[0] = sizeof(struct cal_block);
-
-	LOGD("ACDB -> AUDIO_SET_AUDPROC_CAL\n");
-
-	result = ioctl(acdb_handle, audproc_ioctl[path],
-		(unsigned int)&audproc_cal);
-	if (result)
-		LOGE("Error: Sending ACDB audproc result = %d\n", result);
-done:
-	return;
-}
-
-static void send_audvoltable(int acdb_id, int path)
-{
-	int32_t				result;
-	/* Size buffer to store one cal block (64B) */
-	/* and its size as the first element */
-	uint32_t			audvol_cal[3];
-	LOGD("ACDB -> send_audvoltable\n");
-
-	get_audvoltable(acdb_id, path, (struct cal_block *)&audvol_cal[1]);
-
-	/* Set size of cal data sent */
-	audvol_cal[0] = sizeof(struct cal_block);
-
-	LOGD("ACDB -> AUDIO_SET_AUDPROC_VOL_CAL\n");
-	result = ioctl(acdb_handle, audvol_ioctl[path],
-		(unsigned int)&audvol_cal);
-	if (result)
-		LOGE("Error: Sending ACDB audproc vol result = %d\n", result);
-}
-
-static void send_audio_cal(int acdb_id, int capability)
-{
-	int32_t		path;
-
-	if (virt_cal_buffer == NULL) {
-		LOGE("ACDB -> Not correctly initialized!\n");
-		goto done;
-	}
-
-	path = get_audcal_path((uint32_t)capability);
-	if (path == INVALID_DEVICE_PATH) {
-		LOGE("ACDB -> Device is not RX or TX!"
-			"acdb_id = %d\n", acdb_id);
-		goto done;
-	}
-
-	LOGD("ACDB -> send_audio_cal, acdb_id = %d, path =  %d\n",
-		acdb_id, path);
-
-	send_audtable(acdb_id, path);
-	send_audvoltable(acdb_id, path);
-done:
-	return;
-}
-
-static void get_sidetone(int rxacdb_id, int txacdb_id,
-			struct sidetone_cal *cal_data)
-{
-	int32_t				result;
-	AcdbAfeDataCmdType		sidetone;
-	AcdbQueryResponseType		response;
-
-	sidetone.nTxDeviceId = txacdb_id;
-	sidetone.nRxDeviceId = rxacdb_id;
-	sidetone.nModuleId = ACDB_MID_SIDETONE;
-	sidetone.nParamId = ACDB_PID_SIDETONE;
-	sidetone.nBufferLength = sizeof(cal_data);
-	sidetone.nBufferPointer = (uint8_t *)cal_data;
-
-	LOGD("ACDB -> ACDB_CMD_GET_AFE_DATA\n");
-
-	result = acdb_ioctl(ACDB_CMD_GET_AFE_DATA,
-		(const uint8_t *)&sidetone, sizeof(sidetone),
-		(uint8_t *)&response, sizeof(response));
-	if (result)
-		LOGE("Error: ACDB AFE DATA Returned = %d\n", result);
-}
-
-static void get_voctable(int acdb_network, int acdb_samplerate,
-				int vss_network, int idx, int rxacdb_id,
-				int txacdb_id, struct cal_block *block)
-{
-	int32_t				result;
-	AcdbVocProcTableCmdType		voctable;
-	AcdbQueryResponseType		response;
-	/* Point address to designated PMEM block */
-	uint32_t			*addr =
-		(uint32_t *)(virt_cal_buffer + idx * ACDB_BLOCK_SIZE);
-
-	voctable.nTxDeviceId = txacdb_id;
-	voctable.nRxDeviceId = rxacdb_id;
-	voctable.nTxDeviceSampleRateId = get_samplerate(txacdb_id);
-	voctable.nRxDeviceSampleRateId = get_samplerate(rxacdb_id);
-	voctable.nNetworkId = acdb_network;
-	voctable.nVocProcSampleRateId = acdb_samplerate;
-	voctable.nBufferLength = ACDB_BLOCK_SIZE;
-	voctable.nBufferPointer = (uint8_t *)&addr[2];
-
-	LOGD("ACDB -> ACDB_CMD_GET_VOCPROC_COMMON_TABLE\n");
-
-	result = acdb_ioctl(ACDB_CMD_GET_VOCPROC_COMMON_TABLE,
-		(const uint8_t *)&voctable, sizeof(voctable),
-		(uint8_t *)&response, sizeof(response));
-	if (result) {
-		LOGE("Error: ACDB VocProc 0x%x Returned = %d\n",
-			acdb_network, result);
-		block->cal_size = 0;
-		goto done;
-	}
-
-	addr[0] = vss_network;
-	addr[1] = response.nBytesUsedInBuffer;
-	/* Add inserted network id & cal data size to block size */
-	block->cal_size = response.nBytesUsedInBuffer + 2 * sizeof(uint32_t);
-	block->cal_offset = idx * ACDB_BLOCK_SIZE;
-done:
-	return;
-}
-
-static void get_vocstrmtable(int acdb_network, int acdb_samplerate,
-				int vss_network, int idx,
-				struct cal_block *block)
-{
-	int32_t				result;
-	AcdbVocStrmTableCmdType		vocstrmtable;
-	AcdbQueryResponseType		response;
-	/* Point address to designated PMEM block */
-	uint32_t			*addr =
-		(uint32_t *)(virt_cal_buffer + (ACDB_VOCSTRM_OFFSET + idx)
-		* ACDB_BLOCK_SIZE);
-
-	vocstrmtable.nNetworkId = acdb_network;
-	vocstrmtable.nVocProcSampleRateId = acdb_samplerate;
-	vocstrmtable.nBufferLength = ACDB_BLOCK_SIZE;
-	vocstrmtable.nBufferPointer = (uint8_t *) &addr[2];
-
-	LOGD("ACDB -> ACDB_CMD_GET_VOCPROC_STREAM_TABLE\n");
-
-	result = acdb_ioctl(ACDB_CMD_GET_VOCPROC_STREAM_TABLE,
-		(const uint8_t *)&vocstrmtable,	sizeof(vocstrmtable),
-		(uint8_t *)&response, sizeof(response));
-	if (result) {
-		LOGE("Error: ACDB VocProc 0x%x Stream Returned = %d\n",
-			acdb_network, result);
-		block->cal_size = 0;
-		goto done;
-	}
-
-	addr[0] = vss_network;
-	addr[1] = response.nBytesUsedInBuffer;
-	/* Add inserted network id & cal data size to block size */
-	block->cal_size = response.nBytesUsedInBuffer + 2 * sizeof(uint32_t);
-	block->cal_offset = (ACDB_VOCSTRM_OFFSET + idx) * ACDB_BLOCK_SIZE;
-done:
-	return;
-}
-		
-static void get_vocvoltable(int acdb_network, int acdb_samplerate,
-				int vss_network, int idx, int rxacdb_id,
-				int txacdb_id, struct cal_block *block)
-{
-	AcdbVocProcVolTblCmdType	vocvoltable;
-	int32_t				result;
-	AcdbQueryResponseType		response;
-	/* Point address to designated PMEM block */
-	uint32_t			*addr =
-		(uint32_t *)(virt_cal_buffer + (ACDB_VOCVOL_OFFSET + idx)
-		* ACDB_BLOCK_SIZE);
-
-	vocvoltable.nTxDeviceId = txacdb_id;
-	vocvoltable.nRxDeviceId = rxacdb_id;
-	vocvoltable.nNetworkId = acdb_network;
-	vocvoltable.nVocProcSampleRateId = acdb_samplerate;
-	vocvoltable.nBufferLength = ACDB_BLOCK_SIZE;
-	vocvoltable.nBufferPointer = (uint8_t *) &addr[1];
-
-	LOGD("ACDB -> ACDB_CMD_GET_VOCPROC_GAIN_DEP_VOLTBL\n");
-
-	result = acdb_ioctl(ACDB_CMD_GET_VOCPROC_GAIN_DEP_VOLTBL,
-		(const uint8_t *)&vocvoltable,	sizeof(vocvoltable),
-		(uint8_t *)&response, sizeof(response));
-	if (result) {
-		LOGE("Error: ACDB Vocvolt 0x%x Vol Returned = %d\n",
-			acdb_network, result);
-		block->cal_size = 0;
-		goto done;
-	}
-
-	addr[0] = addr[1];
-	addr[1] = vss_network;
-	/* Add inserted network id to size */ 
-	block->cal_size = response.nBytesUsedInBuffer + sizeof(uint32_t);
-	block->cal_offset = (ACDB_VOCVOL_OFFSET +idx) * ACDB_BLOCK_SIZE;
-done:
-	return;
-}
-
-static void send_sidetone(int rxacdb_id, int txacdb_id)
-{
-	int 		result;
-	/* Size to one sidetone_cal block (32B) */
-	/* and store size as first element */
-	uint32_t	sidetone_cal[2];
-
-	get_sidetone(rxacdb_id, txacdb_id,
-		(struct sidetone_cal *)&sidetone_cal[1]);
-
-	/* Sidetone_cal data size */
-	sidetone_cal[0] = sizeof(struct sidetone_cal);
-
-	LOGD("ACDB -> AUDIO_SET_SIDETONE_CAL\n");
-	result = ioctl(acdb_handle, AUDIO_SET_SIDETONE_CAL,
-			(unsigned int)&sidetone_cal);
-	if (result)
-		LOGE("Error: Sending ACDB sidetone data result = %d\n", result);
-}
-
-static void send_voctable(int rxacdb_id, int txacdb_id)
-{
-	int result;
-	/* Allocate a cal_block (64B) for each network */
-	/* Add + 1 so we can store size as first element */
-	uint32_t vocproc_cal[NUM_NETWORKS * 2 + 1];
-
-	get_voctable(ACDB_NETWORK_ID_CDMA,
-			ACDB_VOCPROC_ID_NARROWBAND_WITHOUT_WIDEVOICE,
-			VSS_NETWORK_ID_CDMA_NB, 0, rxacdb_id, txacdb_id,
-			(struct cal_block *)&vocproc_cal[1]);
-	get_voctable(ACDB_NETWORK_ID_GSM,
-			ACDB_VOCPROC_ID_NARROWBAND_WITHOUT_WIDEVOICE,
-			VSS_NETWORK_ID_GSM_NB, 1, rxacdb_id, txacdb_id,
-			(struct cal_block *)&vocproc_cal[3]);
-	get_voctable(ACDB_NETWORK_ID_WCDMA,
-			ACDB_VOCPROC_ID_NARROWBAND_WITHOUT_WIDEVOICE,
-			VSS_NETWORK_ID_WCDMA_NB, 2, rxacdb_id, txacdb_id,
-			(struct cal_block *)&vocproc_cal[5]);
-	get_voctable(ACDB_NETWORK_ID_CDMA, ACDB_VOCPROC_ID_WIDEBAND,
-			VSS_NETWORK_ID_CDMA_WB, 3,
-			rxacdb_id, txacdb_id,
-			(struct cal_block *)&vocproc_cal[7]);
-	get_voctable(ACDB_NETWORK_ID_GSM, ACDB_VOCPROC_ID_WIDEBAND,
-			VSS_NETWORK_ID_GSM_WB, 4,
-			rxacdb_id, txacdb_id,
-			(struct cal_block *)&vocproc_cal[9]);
-	get_voctable(ACDB_NETWORK_ID_WCDMA, ACDB_VOCPROC_ID_WIDEBAND,
-			VSS_NETWORK_ID_WCDMA_WB, 5,
-			rxacdb_id, txacdb_id,
-			(struct cal_block *)&vocproc_cal[11]);
-
-	vocproc_cal[0] = NUM_NETWORKS * sizeof(struct cal_block);
-
-	LOGD("ACDB -> AUDIO_SET_VOCPROC_CAL\n");
-	result = ioctl(acdb_handle, AUDIO_SET_VOCPROC_CAL, (unsigned int)&vocproc_cal);
-	if (result)
-		LOGE("Error: Sending ACDB VocProc data result = %d\n", result);
-}
-
-static void send_vocstrmtable(void) {
-	int result;
-	/* Allocate a cal_block (64B) for each network */
-	/* Add + 1 so we can store size as first element */
-	uint32_t vocstrm_cal[NUM_NETWORKS * 2 + 1];
-
-	get_vocstrmtable(ACDB_NETWORK_ID_CDMA,
-			ACDB_VOCPROC_ID_NARROWBAND_WITHOUT_WIDEVOICE,
-			VSS_NETWORK_ID_CDMA_NB, 0,
-			(struct cal_block *)&vocstrm_cal[1]);
-	get_vocstrmtable(ACDB_NETWORK_ID_GSM,
-			ACDB_VOCPROC_ID_NARROWBAND_WITHOUT_WIDEVOICE,
-			VSS_NETWORK_ID_GSM_NB, 1,
-			(struct cal_block *)&vocstrm_cal[3]);
-	get_vocstrmtable(ACDB_NETWORK_ID_WCDMA,
-			ACDB_VOCPROC_ID_NARROWBAND_WITHOUT_WIDEVOICE,
-			VSS_NETWORK_ID_WCDMA_NB, 2,
-			(struct cal_block *)&vocstrm_cal[5]);
-	get_vocstrmtable(ACDB_NETWORK_ID_CDMA, ACDB_VOCPROC_ID_WIDEBAND,
-			VSS_NETWORK_ID_CDMA_WB, 3,
-			(struct cal_block *)&vocstrm_cal[7]);
-	get_vocstrmtable(ACDB_NETWORK_ID_GSM, ACDB_VOCPROC_ID_WIDEBAND,
-			VSS_NETWORK_ID_GSM_WB, 4,
-			(struct cal_block *)&vocstrm_cal[9]);
-	get_vocstrmtable(ACDB_NETWORK_ID_WCDMA, ACDB_VOCPROC_ID_WIDEBAND,
-			VSS_NETWORK_ID_WCDMA_WB, 5,
-			(struct cal_block *)&vocstrm_cal[11]);
-
-	vocstrm_cal[0] = NUM_NETWORKS * sizeof(struct cal_block);
-
-	LOGD("ACDB -> AUDIO_SET_VOCPROC_STREAM_CAL\n");
-	result = ioctl(acdb_handle, AUDIO_SET_VOCPROC_STREAM_CAL,
-		(unsigned int)&vocstrm_cal);
-	if (result < 0) 
-		LOGE("Error: Sending ACDB VOCPROC STREAM fail result %d\n",
-			result);
-}
-
-
-static void send_vocvoltable(int rxacdb_id, int txacdb_id)
-{
-	int result;
-	/* Allocate a cal_block (64B) for each network */
-	/* Add + 1 so we can store size as first element */
-	uint32_t vocvol_cal[NUM_NETWORKS * 2 + 1];
-
-	get_vocvoltable(ACDB_NETWORK_ID_CDMA,
-			ACDB_VOCPROC_ID_NARROWBAND_WITHOUT_WIDEVOICE,
-			VSS_NETWORK_ID_CDMA_NB, 0,
-			rxacdb_id, txacdb_id,
-			(struct cal_block *)&vocvol_cal[1]);
-	get_vocvoltable(ACDB_NETWORK_ID_GSM,
-			ACDB_VOCPROC_ID_NARROWBAND_WITHOUT_WIDEVOICE,
-			VSS_NETWORK_ID_GSM_NB, 1,
-			rxacdb_id, txacdb_id,
-			(struct cal_block *)&vocvol_cal[3]);
-	get_vocvoltable(ACDB_NETWORK_ID_WCDMA,
-			ACDB_VOCPROC_ID_NARROWBAND_WITHOUT_WIDEVOICE,
-			VSS_NETWORK_ID_WCDMA_NB, 2,
-			rxacdb_id, txacdb_id,
-			(struct cal_block *)&vocvol_cal[5]);
-	get_vocvoltable(ACDB_NETWORK_ID_CDMA, ACDB_VOCPROC_ID_WIDEBAND,
-			VSS_NETWORK_ID_CDMA_WB, 3,
-			rxacdb_id, txacdb_id,
-			(struct cal_block *)&vocvol_cal[7]);
-	get_vocvoltable(ACDB_NETWORK_ID_GSM, ACDB_VOCPROC_ID_WIDEBAND,
-			VSS_NETWORK_ID_GSM_WB, 4,
-			rxacdb_id, txacdb_id,
-			(struct cal_block *)&vocvol_cal[9]);
-	get_vocvoltable(ACDB_NETWORK_ID_WCDMA, ACDB_VOCPROC_ID_WIDEBAND,
-			VSS_NETWORK_ID_WCDMA_WB, 5,
-			rxacdb_id, txacdb_id,
-			(struct cal_block *)&vocvol_cal[11]);
-
-	vocvol_cal[0] = NUM_NETWORKS * sizeof(struct cal_block);
-
-	LOGD("ACDB -> AUDIO_SET_VOCPROC_VOL_CAL\n");
-	result = ioctl(acdb_handle, AUDIO_SET_VOCPROC_VOL_CAL,
-			(unsigned int)&vocvol_cal);
-	if (result)
-		LOGE("Error: Sending ACDB VocProc data result = %d\n", result);
-}
-
-static void send_voice_cal(int rxacdb_id, int txacdb_id)
-{
-	LOGD("ACDB -> send_voice_cal, acdb_rx = %d, acdb_tx = %d\n",
-		rxacdb_id, txacdb_id);
-
-	if (virt_cal_buffer == NULL) {
-		LOGE("ACDB -> Not correctly initialized!\n");
-		goto done;
-	}
-
-	send_sidetone(rxacdb_id, txacdb_id);
-	send_voctable(rxacdb_id, txacdb_id);
-	send_vocstrmtable();
-	send_vocvoltable(rxacdb_id, txacdb_id);
-
-	LOGD("ACDB -> Sent VocProc Cal!\n");
-done:
-	return;
-}
-
-static void deallocate_ACDB()
-{
-	LOGD("ACDB -> deallocate_ACDB\n");
-	::close(acdb_handle);
-	::close(pmem_handle);
-	LOGD("ACDB -> deallocate_ACDB done!\n");
-}
-
 
 int enableDevice(int device,short enable) {
 
@@ -991,7 +377,7 @@ static status_t updateDeviceInfo(int rx_device,int tx_device) {
                 }
                 if(isRxDeviceEnabled == false) {
                     enableDevice(rx_device,1);
-                    send_audio_cal(ACDB_ID(rx_device), CAPABILITY(rx_device));
+                    acdb_loader_send_audio_cal(ACDB_ID(rx_device), CAPABILITY(rx_device));
                     isRxDeviceEnabled = true;
                 }
                 if(msm_route_stream(PCM_PLAY,temp_ptr->dec_id,DEV_ID(rx_device),1)) {
@@ -1017,7 +403,7 @@ static status_t updateDeviceInfo(int rx_device,int tx_device) {
                 if(isTxDeviceEnabled == false) {
                     enableDevice(temp_ptr->dev_id,0);
                     enableDevice(tx_device,1);
-                    send_audio_cal(ACDB_ID(tx_device), CAPABILITY(tx_device));
+                    acdb_loader_send_audio_cal(ACDB_ID(tx_device), CAPABILITY(tx_device));
                     isTxDeviceEnabled = true;
                 }
                 if(msm_route_stream(PCM_REC,temp_ptr->dec_id,DEV_ID(temp_ptr->dev_id),0)) {
@@ -1035,7 +421,7 @@ static status_t updateDeviceInfo(int rx_device,int tx_device) {
                 if(rx_device == INVALID_DEVICE || tx_device == INVALID_DEVICE)
                     return -1;
                 LOGD("case VOICE_CALL");
-                send_voice_cal(ACDB_ID(rx_device),ACDB_ID(tx_device));
+                acdb_loader_send_voice_cal(ACDB_ID(rx_device),ACDB_ID(tx_device));
                 msm_route_voice(DEV_ID(rx_device),DEV_ID(tx_device),1);
 
                 // Temporary work around for Speaker mode. The driver is not
@@ -1147,44 +533,34 @@ AudioHardware::AudioHardware() :
         for(i = 0; i < dev_cnt;i++) {
             if(strcmp((char* )name[i],"handset_rx") == 0) {
                 index = DEVICE_HANDSET_RX;
-                acdb_id = DEVICE_HANDSET_RX_ACDB_ID;
             }
             else if(strcmp((char* )name[i],"handset_tx") == 0) {
                 index = DEVICE_HANDSET_TX;
-                acdb_id = DEVICE_HANDSET_TX_ACDB_ID;
             }
             else if(strcmp((char* )name[i],"speaker_stereo_rx") == 0) {
                 index = DEVICE_SPEAKER_RX;
-                acdb_id = DEVICE_SPEAKER_RX_ACDB_ID;
             }
             else if(strcmp((char* )name[i],"speaker_mono_tx") == 0) {
                 index = DEVICE_SPEAKER_TX;
-                acdb_id = DEVICE_SPEAKER_TX_ACDB_ID;
             }
             else if(strcmp((char* )name[i],"headset_stereo_rx") == 0) {
                 index = DEVICE_HEADSET_RX;
-                acdb_id = DEVICE_HEADSET_RX_ACDB_ID;
             }
             else if(strcmp((char* )name[i],"headset_mono_tx") == 0) {
                 index = DEVICE_HEADSET_TX;
-                acdb_id = DEVICE_HEADSET_TX_ACDB_ID;
             }
             else if(strcmp((char* )name[i],"fmradio_handset_rx") == 0) {
                 index = DEVICE_FMRADIO_HANDSET_RX;
-                acdb_id = DEVICE_FMRADIO_HANDSET_RX_ACDB_ID;
             }
             else if(strcmp((char* )name[i],"fmradio_headset_rx") == 0) {
                 index = DEVICE_FMRADIO_HEADSET_RX;
-                acdb_id = DEVICE_FMRADIO_HEADSET_RX_ACDB_ID;
             }
             else if(strcmp((char* )name[i],"fmradio_speaker_rx") == 0) {
                 index = DEVICE_FMRADIO_SPEAKER_RX;
-                acdb_id = DEVICE_FMRADIO_SPEAKER_RX_ACDB_ID;
             }
             else if(strcmp((char* )name[i],"handset_dual_mic_endfire_tx") == 0) {
                 if (fluence_mode == FLUENCE_MODE_ENDFIRE) {
                      index = DEVICE_DUALMIC_HANDSET_TX;
-                     acdb_id = DEVICE_DUALMIC_HANDSET_TX_ENDFIRE_ACDB_ID;
                 } else {
                      LOGV("Endfire handset found but user request for %d\n", fluence_mode);
                      continue;
@@ -1193,7 +569,6 @@ AudioHardware::AudioHardware() :
             else if(strcmp((char* )name[i],"speaker_dual_mic_endfire_tx") == 0) {
                 if (fluence_mode == FLUENCE_MODE_ENDFIRE) {
                      index = DEVICE_DUALMIC_SPEAKER_TX;
-                     acdb_id = DEVICE_DUALMIC_SPEAKER_TX_ENDFIRE_ACDB_ID;
                 } else {
                      LOGV("Endfire speaker found but user request for %d\n", fluence_mode);
                      continue;
@@ -1202,7 +577,6 @@ AudioHardware::AudioHardware() :
             else if(strcmp((char* )name[i],"handset_dual_mic_broadside_tx") == 0) {
                 if (fluence_mode == FLUENCE_MODE_BROADSIDE) {
                      index = DEVICE_DUALMIC_HANDSET_TX;
-                     acdb_id = DEVICE_DUALMIC_HANDSET_TX_BROADSIDE_ACDB_ID;
                 } else {
                      LOGV("Broadside handset found but user request for %d\n", fluence_mode);
                      continue;
@@ -1211,7 +585,6 @@ AudioHardware::AudioHardware() :
             else if(strcmp((char* )name[i],"speaker_dual_mic_broadside_tx") == 0) {
                 if (fluence_mode == FLUENCE_MODE_BROADSIDE) {
                      index = DEVICE_DUALMIC_SPEAKER_TX;
-                     acdb_id = DEVICE_DUALMIC_SPEAKER_TX_BROADSIDE_ACDB_ID;
                 } else {
                      LOGV("Broadside speaker found but user request for %d\n", fluence_mode);
                      continue;
@@ -1219,31 +592,24 @@ AudioHardware::AudioHardware() :
             }
             else if(strcmp((char* )name[i],"tty_headset_mono_rx") == 0) {
                 index = DEVICE_TTY_HEADSET_MONO_RX;
-                acdb_id = DEVICE_TTY_HEADSET_MONO_RX_ACDB_ID;
             }
             else if(strcmp((char* )name[i],"tty_headset_mono_tx") == 0) {
                 index = DEVICE_TTY_HEADSET_MONO_TX;
-                acdb_id = DEVICE_TTY_HEADSET_MONO_TX_ACDB_ID;
             }
             else if(strcmp((char* )name[i],"bt_sco_rx") == 0) {
                 index = DEVICE_BT_SCO_RX;
-                acdb_id = DEVICE_BT_SCO_RX_ACDB_ID;
             }
             else if(strcmp((char* )name[i],"bt_sco_tx") == 0) {
                 index = DEVICE_BT_SCO_TX;
-                acdb_id = DEVICE_BT_SCO_TX_ACDB_ID;
             }
             else if(strcmp((char*)name[i],"headset_stereo_speaker_stereo_rx") == 0) {
                 index = DEVICE_SPEAKER_HEADSET_RX;
-                acdb_id = DEVICE_SPEAKER_HEADSET_RX_ACDB_ID;
             }
             else if(strcmp((char*)name[i],"fmradio_stereo_tx") == 0) {
                 index = DEVICE_FMRADIO_STEREO_TX;
-                acdb_id = DEVICE_FMRADIO_STEREO_TX_ACDB_ID;
             }
             else if(strcmp((char*)name[i],"hdmi_stereo_rx") == 0) {
                 index = DEVICE_HDMI_STERO_RX;
-                acdb_id = DEVICE_HDMI_STEREO_RX_ACDB_ID;
             }
             else
                 continue;
@@ -1253,14 +619,14 @@ AudioHardware::AudioHardware() :
             if(device_list[index].dev_id >= 0) {
                     LOGV("Found device: %s:index = %d,dev_id: %d",( char* )name[i], index,device_list[index].dev_id);
             }
-            device_list[index].acdb_id = acdb_id;
+            acdb_mapper_get_acdb_id_from_dev_name((char* )name[i], &device_list[index].acdb_id);
             device_list[index].class_id = msm_get_device_class(device_list[index].dev_id);
             device_list[index].capability = msm_get_device_capability(device_list[index].dev_id);
             LOGV("acdb ID = %d,class ID = %d,capablity = %d for device %d",device_list[index].acdb_id,
 		device_list[index].class_id,device_list[index].capability,device_list[index].dev_id);
         }
 
-	initialize_ACDB();
+	acdb_loader_init_ACDB();
         mInit = true;
 }
 
@@ -1276,7 +642,7 @@ AudioHardware::~AudioHardware()
         acoustic = 0;
     }
     msm_mixer_close();
-    deallocate_ACDB();
+    acdb_loader_deallocate_ACDB();
     freeMemory();
 
     mInit = false;
@@ -1734,7 +1100,7 @@ static status_t do_route_audio_rpc(uint32_t device,
             // Routing Voice
             if ( (new_rx_device != INVALID_DEVICE) && (new_tx_device != INVALID_DEVICE))
             {
-                send_voice_cal(ACDB_ID(new_rx_device),ACDB_ID(new_tx_device));
+                acdb_loader_send_voice_cal(ACDB_ID(new_rx_device),ACDB_ID(new_tx_device));
                 LOGD("Starting voice on Rx %d and Tx %d device", DEV_ID(new_rx_device), DEV_ID(new_tx_device));
                 msm_route_voice(DEV_ID(new_rx_device),DEV_ID(new_tx_device), 1);
             }
@@ -1958,7 +1324,7 @@ status_t AudioHardware::enableFM(int sndDevice)
            LOGE("msm_en_device failed for device %d", DEVICE_FMRADIO_STEREO_TX);
            goto Error;
     }
-    send_audio_cal(ACDB_ID(DEVICE_FMRADIO_STEREO_TX),
+    acdb_loader_send_audio_cal(ACDB_ID(DEVICE_FMRADIO_STEREO_TX),
     CAPABILITY(DEVICE_FMRADIO_STEREO_TX));
     if(msm_route_stream(PCM_PLAY, session_id, DEV_ID(DEVICE_FMRADIO_STEREO_TX), 1)) {
            LOGE("msm_route_stream failed");
@@ -1967,7 +1333,7 @@ status_t AudioHardware::enableFM(int sndDevice)
     addToTable(session_id,cur_rx,INVALID_DEVICE,FM_RADIO,true);
     if(sndDevice == mCurSndDevice) {
         enableDevice(cur_rx, 1);
-        send_audio_cal(ACDB_ID(cur_rx), CAPABILITY(cur_rx));
+        acdb_loader_send_audio_cal(ACDB_ID(cur_rx), CAPABILITY(cur_rx));
         msm_route_stream(PCM_PLAY,session_id,DEV_ID(cur_rx),1);
     }
     status = ioctl(mFmFd, AUDIO_START, 0);
@@ -2101,7 +1467,7 @@ status_t AudioHardware::AudioSessionOutMSM7xxx::set(
         }
 
         LOGV("msm_route_stream(PCM_PLAY,%d,%d,0)",sessionId,DEV_ID(cur_rx));
-        send_audio_cal(ACDB_ID(cur_rx), CAPABILITY(cur_rx));
+        acdb_loader_send_audio_cal(ACDB_ID(cur_rx), CAPABILITY(cur_rx));
         if(msm_route_stream(PCM_PLAY,sessionId,DEV_ID(cur_rx),1)) {
             LOGE("msm_route_stream(PCM_PLAY,%d,%d,1) failed",sessionId,DEV_ID(cur_rx));
         }
@@ -2343,7 +1709,7 @@ ssize_t AudioHardware::AudioStreamOutMSM72xx::write(const void* buffer, size_t b
                 LOGE("msm_en_device failed for device cur_rx %d", cur_rx);
                 return 0;
             }
-            send_audio_cal(ACDB_ID(cur_rx), CAPABILITY(cur_rx));
+            acdb_loader_send_audio_cal(ACDB_ID(cur_rx), CAPABILITY(cur_rx));
             if(msm_route_stream(PCM_PLAY, dec_id, DEV_ID(cur_rx), 1)) {
                 LOGE("msm_route_stream failed");
                 return 0;
@@ -2997,7 +2363,7 @@ ssize_t AudioHardware::AudioStreamInMSM72xx::read( void* buffer, ssize_t bytes)
                 hw->mLock.unlock();
                 return -1;
              }
-            send_audio_cal(ACDB_ID(DEVICE_FMRADIO_STEREO_TX),
+            acdb_loader_send_audio_cal(ACDB_ID(DEVICE_FMRADIO_STEREO_TX),
             CAPABILITY(DEVICE_FMRADIO_STEREO_TX));
             LOGV("route FM");
             if(msm_route_stream(PCM_REC, dec_id, DEV_ID(DEVICE_FMRADIO_STEREO_TX), 1)) {
@@ -3032,7 +2398,7 @@ ssize_t AudioHardware::AudioStreamInMSM72xx::read( void* buffer, ssize_t bytes)
                 LOGE("msm_en_device failed for device cur_rx %d",cur_rx);
                 return -1;
             }
-            send_audio_cal(ACDB_ID(cur_tx), CAPABILITY(cur_tx));
+            acdb_loader_send_audio_cal(ACDB_ID(cur_tx), CAPABILITY(cur_tx));
             if(msm_route_stream(PCM_REC, dec_id, DEV_ID(cur_tx), 1)) {
                 LOGE("msm_route_stream failed");
                 return -1;
