@@ -1878,6 +1878,25 @@ status_t AudioHardware::AudioStreamInMSM72xx::set(
         mDevices = devices;
         mFormat = AUDIO_HW_IN_FORMAT;
         mChannels = *pChannels;
+        if (mDevices == AudioSystem::DEVICE_IN_VOICE_CALL)
+         {
+            if ((mChannels & AudioSystem::CHANNEL_IN_VOICE_DNLINK) &&
+                (mChannels & AudioSystem::CHANNEL_IN_VOICE_UPLINK)) {
+                 LOGI("Recording Source: Voice Call Both Uplink and Downlink");
+                 voc_rec_cfg.rec_mode = VOC_REC_BOTH;
+            } else if (mChannels & AudioSystem::CHANNEL_IN_VOICE_DNLINK) {
+                 LOGI("Recording Source: Voice Call DownLink");
+                 voc_rec_cfg.rec_mode = VOC_REC_DOWNLINK;
+            } else if (mChannels & AudioSystem::CHANNEL_IN_VOICE_UPLINK) {
+                 LOGI("Recording Source: Voice Call UpLink");
+                 voc_rec_cfg.rec_mode = VOC_REC_UPLINK;
+            }
+            if (ioctl(mFd, AUDIO_SET_INCALL, &voc_rec_cfg))
+            {
+                LOGE("Error: AUDIO_SET_INCALL failed\n");
+                goto  Error;
+            }
+        }
         mSampleRate = config.sample_rate;
         mBufferSize = config.buffer_size;
     }
