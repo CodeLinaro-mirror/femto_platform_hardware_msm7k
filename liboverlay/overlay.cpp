@@ -54,6 +54,8 @@ struct overlay_data_context_t {
 	int setCrop;
 	unsigned int format3D;
 	struct ov_crop_rect_t cropRect;
+	int srcFD; //store the FD as it will needed for fb1
+	int size;  //size of the overlay created
 	void *sharedMemBase;
 };
 
@@ -109,6 +111,14 @@ static int handle_get_size(const overlay_handle_t overlay) {
 	return static_cast<const struct handle_t *>(overlay)->size;
 }
 
+static int handle_get_width(const overlay_handle_t overlay) {
+	return static_cast<const struct handle_t *>(overlay)->w;
+}
+
+static int handle_get_height(const overlay_handle_t overlay) {
+	return static_cast<const struct handle_t *>(overlay)->h;
+}
+
 static int handle_get_shared_fd(const overlay_handle_t overlay) {
 	return static_cast<const struct handle_t *>(overlay)->sharedMemoryFd;
 }
@@ -134,6 +144,8 @@ class overlay_object : public overlay_t {
 public:
 	overlay_object(int w, int h, int format, int fd, unsigned int format3D = 0) {
 		this->overlay_t::getHandleRef = getHandleRef;
+		this->overlay_t::w = w;
+		this->overlay_t::h = h;
 		mHandle.version = sizeof(native_handle);
 		mHandle.sharedMemoryFd = fd;
 		mHandle.numFds = 1;
@@ -397,70 +409,7 @@ public:
 			delete overlay;
 			return NULL;
 		}
-
-		char value[PROPERTY_VALUE_MAX];
-		property_get("hw.hdmiON", value, "0");
-		if (!atoi(value)) {
-                        return overlay;
-		}
-
-		if (!overlay->startControlChannel(1, true)) {
-			LOGE("Failed to start control channel for framebuffer 1");
-			overlay->closeControlChannel(1);
-			if(ctx && (ctx->sharedMemBase != MAP_FAILED)) {
-				munmap(ctx->sharedMemBase, size);
-				ctx->sharedMemBase = MAP_FAILED;
-			}
-			if(fd > 0)
-				close(fd);
-
-			delete overlay;
-			return NULL;
-		}
-		else {
-			int width = w, height = h, x, y;
-			int fbWidthHDMI = overlay->getFBWidth(1);
-			int fbHeightHDMI = overlay->getFBHeight(1);
-			// width and height for YUV TILE format
-			int tempWidth = w, tempHeight = h;
-			/* Caculate the width and height if it is YUV TILE format*/
-			if(format == HAL_PIXEL_FORMAT_YCbCr_420_SP_TILED) {
-				tempWidth = w - ( (((w-1)/64 +1)*64) - w);
-				tempHeight = h - ((((h-1)/32 +1)*32) - h);
-			}
-
-			if (width * fbHeightHDMI >
-					fbWidthHDMI * height) {
-				height = fbWidthHDMI * height / width;
-				EVEN_OUT(height);
-				width = fbWidthHDMI;
-			} else if (width * fbHeightHDMI <
-					fbWidthHDMI * height) {
-				width = fbHeightHDMI * width / height;
-				EVEN_OUT(width);
-				height = fbHeightHDMI;
-			} else {
-				width = fbWidthHDMI;
-				height = fbHeightHDMI;
-			}
-			/* Scaling of upto a max of 8 times supported */
-			if(width >(tempWidth * HW_OVERLAY_MAGNIFICATION_LIMIT)){
-				width = HW_OVERLAY_MAGNIFICATION_LIMIT * tempWidth;
-			}
-			if(height >(tempHeight*HW_OVERLAY_MAGNIFICATION_LIMIT)) {
-				height = HW_OVERLAY_MAGNIFICATION_LIMIT * tempHeight;
-			}
-			if (width > fbWidthHDMI) width = fbWidthHDMI;
-			if (height > fbHeightHDMI) height = fbHeightHDMI;
-			x = (fbWidthHDMI - width) / 2;
-			y = (fbHeightHDMI - height) / 2;
-
-			if (!overlay->setPosition(x, y, width, height, 1))
-			    LOGE("Failed to upscale for framebuffer 1");
-		}
-
 		return overlay;
-
 	}
 
 	static void overlay_destroyOverlay(struct overlay_control_device_t *dev,
@@ -534,9 +483,8 @@ public:
 		Mutex::Autolock objLock(m->pobjMutex);
 		if (obj && (obj->getSharedMemoryFD() > 0) &&
 			(ctx->sharedMemBase != MAP_FAILED)) {
-			overlay_shared_data data;
-			data.readyToQueue = 1;
-			memcpy(ctx->sharedMemBase, (void*)&data, sizeof(overlay_shared_data));
+			overlay_shared_data* data = static_cast<overlay_shared_data*>(ctx->sharedMemBase);
+			data->readyToQueue = 1;
 		}
 return 0;
 	}
@@ -556,6 +504,68 @@ return 0;
 		return 0;
 	}
 
+	static int overlay_enableHDMI(struct overlay_control_device_t *dev,
+								overlay_t* overlay, int enable) {
+		overlay_control_context_t *ctx = (overlay_control_context_t *)dev;
+		overlay_object *obj = static_cast<overlay_object *>(overlay);
+		private_module_t* m = reinterpret_cast<private_module_t*>(
+		                        dev->common.module);
+
+		if(enable) {
+			if (!obj->startControlChannel(1, true)) {
+				LOGE("Failed to start control channel for framebuffer 1");
+				obj->closeControlChannel(1);
+				return -1;
+			} else {
+				//Store the ovid and rot id in the shared ID for Datachannel to use.
+				int width = obj->w, height = obj->h, x, y;
+				int fbWidthHDMI = obj->getFBWidth(1);
+				int fbHeightHDMI = obj->getFBHeight(1);
+				// width and height for YUV TILE format
+				int tempWidth = obj->w, tempHeight = obj->h;
+				/* Caculate the width and height if it is YUV TILE format*/
+				if(obj->format == HAL_PIXEL_FORMAT_YCbCr_420_SP_TILED) {
+					tempWidth = (obj->w) - ( ((((obj->w)-1)/64 +1)*64) - (obj->w));
+					tempHeight = (obj->h) - (((((obj->h)-1)/32 +1)*32) - (obj->h));
+				}
+				if (width * fbHeightHDMI >
+					fbWidthHDMI * height) {
+					height = fbWidthHDMI * height / width;
+					EVEN_OUT(height);
+					width = fbWidthHDMI;
+				} else if (width * fbHeightHDMI <
+							fbWidthHDMI * height) {
+					width = fbHeightHDMI * width / height;
+					EVEN_OUT(width);
+					height = fbHeightHDMI;
+				} else {
+					width = fbWidthHDMI;
+					height = fbHeightHDMI;
+				}
+				/* Scaling of upto a max of 8 times supported */
+				if(width >(tempWidth * HW_OVERLAY_MAGNIFICATION_LIMIT)){
+						width = HW_OVERLAY_MAGNIFICATION_LIMIT * tempWidth;
+				}
+				if(height >(tempHeight*HW_OVERLAY_MAGNIFICATION_LIMIT)) {
+						height = HW_OVERLAY_MAGNIFICATION_LIMIT * tempHeight;
+				}
+				if (width > fbWidthHDMI) width = fbWidthHDMI;
+				if (height > fbHeightHDMI) height = fbHeightHDMI;
+				x = (fbWidthHDMI - width) / 2;
+				y = (fbHeightHDMI - height) / 2;
+
+				if (!obj->setPosition(x, y, width, height, 1)) {
+					LOGE("Failed to upscale for framebuffer 1");
+					return -1;
+				}
+			}
+		} else {
+			//Close the channel for HDMI
+			obj->closeControlChannel(1);
+		}
+		return 0;
+	}
+
 	static int overlay_setParameter(struct overlay_control_device_t *dev,
 									overlay_t* overlay, int param, int value) {
 
@@ -568,23 +578,39 @@ return 0;
 
 		if (obj && (obj->getSharedMemoryFD() > 0) &&
 			(ctx->sharedMemBase != MAP_FAILED)) {
-			overlay_shared_data data;
-			data.readyToQueue = 0;
-			memcpy(ctx->sharedMemBase, (void*)&data, sizeof(data));
+			overlay_shared_data* data = static_cast<overlay_shared_data*>(ctx->sharedMemBase);
+			if(param != OVERLAY_HDMI_ENABLE)
+				data->readyToQueue = 0;
+			/* SF will inform Overlay HAL if HDMI mirroring needs to be started
+			   or stopped based on the HDMI cable connection.
+			   This avoids polling on the system property hw.hdmiON */
+			if((!ctx->format3D) && param == OVERLAY_HDMI_ENABLE && data->isHDMIenabled != value) {
+				LOGD("In overlay_setParameter: OVERLAY_HDMI_ENABLE value = %d", value);
+				int ret = overlay_enableHDMI(dev, overlay, value);
+				if(ret)
+					LOGE("In overlay_setParameter: Setting %d on HDMI failed", value);
+				else {
+					data->isHDMIenabled = value;
+					data->ovid  = obj->getHwOvId(1);
+					data->rotid = obj->getRotSessionId(1);
+				}
+			}
 		}
-		bool ret;
-		if (ctx->format3D) {
-			ret = obj->setParameter(param, value, 0);
-			if (!ret)
-				return -1;
-			ret = obj->setParameter(param, value, 1);
-			if (!ret)
-				return -1;
-		}
-		else {
-			ret = obj->setParameter(param, value, 0);
-			if (!ret)
-				return -1;
+		if(param != OVERLAY_HDMI_ENABLE) {
+			bool ret;
+			if (ctx->format3D) {
+				ret = obj->setParameter(param, value, 0);
+				if (!ret)
+					return -1;
+				ret = obj->setParameter(param, value, 1);
+				if (!ret)
+					return -1;
+			}
+			else {
+				ret = obj->setParameter(param, value, 0);
+				if (!ret)
+					return -1;
+			}
 		}
 		return 0;
 	}
@@ -630,8 +656,16 @@ return 0;
 		                        dev->common.module);
 		Mutex::Autolock objLock(m->pobjMutex);
 
+		//default: set crop info to src size.
+		ctx->cropRect.x = 0;
+		ctx->cropRect.y = 0;
+		ctx->cropRect.w = handle_get_width(handle);
+		ctx->cropRect.h = handle_get_height(handle);
+
 		ctx->sharedMemBase = MAP_FAILED;
 		ctx->format3D = format3D;
+		//Store the size, needed for HDMI mirroring
+		ctx->size = size;
 
 		if(sharedFd > 0) {
 			void *base = mmap(0, sizeof(overlay_shared_data), PROT_READ,
@@ -681,29 +715,6 @@ return 0;
 		    ctx->pobjDataChannel[0] = 0;
 		    return -1;
 		}
-
-		char value[PROPERTY_VALUE_MAX];
-		property_get("hw.hdmiON", value, "0");
-		if (!atoi(value)) {
-                    ctx->pobjDataChannel[1] = 0;
-                    return 0;
-		}
-
-		ovid = handle_get_ovId(handle, 1);
-		rotid = handle_get_rotId(handle, 1);
-		ctx->pobjDataChannel[1] = new OverlayDataChannel();
-		if (!ctx->pobjDataChannel[1]->startDataChannel(ovid, rotid,
-		                      size, 1, true)) {
-                    LOGE("Couldnt start data channel for framebuffer 1");
-                    delete ctx->pobjDataChannel[1];
-                    ctx->pobjDataChannel[1] = 0;
-		}
-		fp = fopen(FORMAT_3D_FILE, "wb");
-		if (fp) {
-			fprintf(fp, "0"); //Sending hdmi info packet(2D)
-			fclose(fp);
-			fp = NULL;
-		}
 		return 0;
 	}
 
@@ -730,13 +741,13 @@ return 0;
 		Mutex::Autolock objLock(m->pobjMutex);
 
 		// Check if readyToQueue is enabled.
-		overlay_shared_data data;
+		overlay_shared_data* data = NULL;
 		if(ctx->sharedMemBase != MAP_FAILED)
-			memcpy(&data, ctx->sharedMemBase, sizeof(data));
+			data = static_cast<overlay_shared_data*>(ctx->sharedMemBase);
 		else
 			return false;
 
-		if(!data.readyToQueue) {
+		if(data != NULL && !data->readyToQueue) {
 			LOGE("Overlay is not ready to queue buffers");
 			return -1;
 		}
@@ -779,22 +790,55 @@ return 0;
 		                               queueBuffer((uint32_t) buffer));
 		if (!result)
 		    LOGE("Queuebuffer failed for framebuffer 0");
-		else {
-		    char value[PROPERTY_VALUE_MAX];
-		    property_get("hw.hdmiON", value, "0");
-		    if (!atoi(value)) {
-                        return 0;
-		    }
-		    result = (ctx->pobjDataChannel[1] &&
-		                               ctx->pobjDataChannel[1]->
-		                               queueBuffer((uint32_t) buffer));
-		    if (!result) {
-			LOGE("QueueBuffer failed for framebuffer 1");
-		        return -1;
-		    }
-		}
 
-		return -1;
+		if(data->isHDMIenabled == 1) {
+			if(!ctx->pobjDataChannel[1]) {
+				int ovid = data->ovid;
+				int rotid = data->rotid;
+				int size = ctx->size;
+
+				LOGD("In overlay_queueBuffer: data->isHDMIenabled = 1, startDataChannel 1");
+
+				ctx->pobjDataChannel[1] = new OverlayDataChannel();
+				if (!ctx->pobjDataChannel[1]->startDataChannel(ovid, rotid,
+										size, 1, true)) {
+				        LOGE("Couldnt start data channel for framebuffer 1");
+				        delete ctx->pobjDataChannel[1];
+					ctx->pobjDataChannel[1] = 0;
+					return -1;
+				} else {
+					result = (ctx->pobjDataChannel[1] &&
+									ctx->pobjDataChannel[1]->
+									setCrop(ctx->cropRect.x,ctx->cropRect.y,ctx->cropRect.w,ctx->cropRect.h));
+					if(!result) {
+						LOGE("In overlay_queueBuffer: setCrop for framebuffer 1 failed");
+						return -1;
+					}
+					result = (ctx->pobjDataChannel[1] &&
+								ctx->pobjDataChannel[1]->setFd(ctx->srcFD));
+					if(!result) {
+						LOGE("In overliay_queueBuffer: setFd for framebuffer 1 failed");
+						return -1;
+					}
+				}
+			} else {
+				result = (ctx->pobjDataChannel[1] &&
+			        				ctx->pobjDataChannel[1]->
+				        				queueBuffer((uint32_t) buffer));
+				if (!result) {
+					LOGE("QueueBuffer failed for framebuffer 1");
+					return -1;
+				}
+			}
+		} else {
+			if(ctx->pobjDataChannel[1]) {
+				LOGE("In overlay_queueBuffer: data->isHDMIenabled = 0, closeDataChannel 1");
+				ctx->pobjDataChannel[1]->closeDataChannel();
+				delete ctx->pobjDataChannel[1];
+				ctx->pobjDataChannel[1] = 0;
+			}
+		}
+		return 0;
 	}
 
 	int overlay_setFd(struct overlay_data_device_t *dev, int fd)
@@ -825,19 +869,15 @@ return 0;
 		    LOGE("set fd failed for framebuffer 0");
 		    return -1;
 		}
-
-		char value[PROPERTY_VALUE_MAX];
-		property_get("hw.hdmiON", value, "0");
-		if (!atoi(value)) {
-                        return 0;
+		if(!ctx->pobjDataChannel[1]) {
+			ctx->srcFD = fd;
+		} else {
+			ret = (ctx->pobjDataChannel[1] &&
+				ctx->pobjDataChannel[1]->setFd(fd));
+			if (!ret) {
+				LOGE("set fd failed for framebuffer 1");
+			}
 		}
-
-		ret = (ctx->pobjDataChannel[1] &&
-		               ctx->pobjDataChannel[1]->setFd(fd));
-		if (!ret) {
-		    LOGE("set fd failed for framebuffer 1");
-		}
-
 		return 0;
 	}
 
@@ -895,15 +935,9 @@ return 0;
 		ctx->cropRect.w = w;
 		ctx->cropRect.h = h;
 
-		char value[PROPERTY_VALUE_MAX];
-		property_get("hw.hdmiON", value, "0");
-		if (!atoi(value)) {
-                        return 0;
-		}
-
-		ret = (ctx->pobjDataChannel[1] &&
-				   ctx->pobjDataChannel[1]->
-			       setCrop(x, y, w, h));
+		if(ctx->pobjDataChannel[1])
+			ret = ctx->pobjDataChannel[1]->
+					setCrop(x, y, w, h);
 		if (!ret) {
 		    LOGE("set crop failed for framebuffer 1");
 		    return -1;
