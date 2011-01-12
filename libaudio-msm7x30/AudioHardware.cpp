@@ -453,7 +453,8 @@ free(device_list);
 
 AudioHardware::AudioHardware() :
     mInit(false), mMicMute(true), mBluetoothNrec(true), mBluetoothId(0),
-    mOutput(0), mSndEndpoints(NULL), mCurSndDevice(-1),
+    mOutput(0),
+    mCurSndDevice(-1),
     mTtyMode(TTY_OFF), mDualMicEnabled(false), mFmFd(-1)
 {
 
@@ -548,7 +549,6 @@ AudioHardware::~AudioHardware()
     }
     mInputs.clear();
     closeOutputStream((AudioStreamOut*)mOutput);
-    delete [] mSndEndpoints;
     if (acoustic) {
         ::dlclose(acoustic);
         acoustic = 0;
@@ -741,20 +741,8 @@ status_t AudioHardware::setParameters(const String8& keyValuePairs)
     }
     key = String8(BT_NAME_KEY);
     if (param.get(key, value) == NO_ERROR) {
-        mBluetoothId = 0;
-        for (int i = 0; i < mNumSndEndpoints; i++) {
-            if (!strcasecmp(value.string(), mSndEndpoints[i].name)) {
-                mBluetoothId = mSndEndpoints[i].id;
-                LOGI("Using custom acoustic parameters for %s", value.string());
-                break;
-            }
-        }
-        if (mBluetoothId == 0) {
-            LOGI("Using default acoustic parameters "
-                 "(%s not in acoustic database)", value.string());
-            doRouting(NULL);
-        }
-    }
+       doRouting(NULL);
+   }
     key = String8(DUALMIC_KEY);
     if (param.get(key, value) == NO_ERROR) {
         if (value == "true") {

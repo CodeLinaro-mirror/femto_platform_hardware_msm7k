@@ -453,8 +453,6 @@ private:
             AudioStreamOutMSM72xx*  mOutput;
             SortedVector <AudioStreamInMSM72xx*>   mInputs;
 
-            msm_snd_endpoint *mSndEndpoints;
-            int mNumSndEndpoints;
             int mCurSndDevice;
             int m7xsnddriverfd;
             int     mTtyMode;
