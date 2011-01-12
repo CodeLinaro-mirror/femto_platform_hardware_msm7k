@@ -175,17 +175,16 @@ static uint32_t fmDevice = INVALID_DEVICE;
 void addToTable(int decoder_id,int device_id,int device_id_tx,int stream_type,bool active) {
     Routing_table* temp_ptr;
     Mutex::Autolock lock(mRoutingTableLock);
-    temp_ptr = head;
-    while(temp_ptr->next!=NULL)
-        temp_ptr=temp_ptr->next;
-    temp_ptr->next = (Routing_table* ) malloc(sizeof(Routing_table));
-    temp_ptr = temp_ptr->next;
+    temp_ptr = (Routing_table* ) malloc(sizeof(Routing_table));
     temp_ptr->next = NULL;
     temp_ptr->dec_id = decoder_id;
     temp_ptr->dev_id = device_id;
     temp_ptr->dev_id_tx = device_id_tx;
     temp_ptr->stream_type = stream_type;
     temp_ptr->active = active;
+    //add new Node to head 
+    temp_ptr->next =head->next;
+    head->next = temp_ptr;
 }
 bool isStreamOn(int Stream_type) {
     Routing_table* temp_ptr;
