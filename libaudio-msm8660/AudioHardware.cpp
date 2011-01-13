@@ -488,7 +488,7 @@ AudioHardware::AudioHardware() :
     mInit(false), mMicMute(true), mBluetoothNrec(true), mBluetoothId(0),
     mOutput(0), 
     mCurSndDevice(-1),
-    mTtyMode(TTY_OFF), mFmFd(-1)
+    mTtyMode(TTY_OFF), mFmFd(-1), mNumPcmRec(0)
 {
 
     int control;
@@ -1963,12 +1963,19 @@ status_t AudioHardware::AudioStreamInMSM72xx::set(
     }
     else if(*pFormat == AUDIO_HW_IN_FORMAT)
     {
+        if(mHardware->mNumPcmRec > 0) {
+            /* Only one PCM recording is allowed at a time */
+            LOGE("Multiple PCM recordings is not allowed");
+            status = -1;
+            goto Error;
+        }
         // open audio input device
         status = ::open("/dev/msm_pcm_in", O_RDWR);
         if (status < 0) {
             LOGE("Cannot open /dev/msm_pcm_in errno: %d", errno);
             goto Error;
         }
+        mHardware->mNumPcmRec ++;
         mFd = status;
 
         // configuration
@@ -2576,6 +2583,9 @@ status_t AudioHardware::AudioStreamInMSM72xx::standby()
             mFd = -1;
             LOGV("driver closed");
             isDriverClosed = true;
+            if(mHardware->mNumPcmRec && mFormat == AUDIO_HW_IN_FORMAT) {
+                mHardware->mNumPcmRec --;
+            }
         }
         //mHardware->checkMicMute();
         mState = AUDIO_INPUT_CLOSED;

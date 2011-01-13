@@ -455,7 +455,8 @@ private:
 
             int mCurSndDevice;
             int m7xsnddriverfd;
-            int     mTtyMode;
+            int mTtyMode;
+            int mNumPcmRec;
 
      friend class AudioStreamInMSM72xx;
             Mutex       mLock;
