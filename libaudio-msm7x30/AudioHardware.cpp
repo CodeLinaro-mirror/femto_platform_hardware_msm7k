@@ -1088,10 +1088,17 @@ status_t AudioHardware::doRouting(AudioStreamInMSM72xx *input)
         // call
         // Recording will happen through currently active tx device
         if((inputDevice == AudioSystem::DEVICE_IN_VOICE_CALL)
-           || (inputDevice == AudioSystem::DEVICE_IN_FM_RX)
-           || (inputDevice == AudioSystem::DEVICE_IN_FM_RX_A2DP)
-          )
+            || (inputDevice == AudioSystem::DEVICE_IN_FM_RX)
+            || (inputDevice == AudioSystem::DEVICE_IN_FM_RX_A2DP)) {
+            if(inputDevice == AudioSystem::DEVICE_IN_FM_RX_A2DP) {
+                if(getNodeByStreamType(FM_RADIO)) {
+                    if(cur_rx != INVALID_DEVICE && enableDevice(cur_rx, 0)) {
+                        LOGE("Disabling device failed for cur_rx %d", cur_rx);
+                    }
+                }
+            }
             return NO_ERROR;
+        }
         if (inputDevice != 0) {
             if (inputDevice & AudioSystem::DEVICE_IN_BLUETOOTH_SCO_HEADSET) {
                 LOGI("Routing audio to Bluetooth PCM\n");
@@ -2434,13 +2441,24 @@ status_t AudioHardware::AudioStreamInMSM72xx::standby()
         temp = getNodeByStreamType(FM_A2DP);
         if(temp == NULL)
             return NO_ERROR;
-        if(msm_route_stream(PCM_PLAY, temp->dec_id, DEV_ID(DEVICE_FMRADIO_STEREO_TX), 0)) {
-           LOGE("msm_route_stream failed");
-           return 0;
-        }
         deleteFromTable(FM_A2DP);
-        if(enableDevice(DEVICE_FMRADIO_STEREO_TX, 0)) {
-            LOGE("Disabling device failed for device %d", DEVICE_FMRADIO_STEREO_TX);
+        temp = getNodeByStreamType(FM_RADIO);
+        if(temp != NULL) {
+           if(enableDevice(temp->dev_id, 1)) {
+              LOGE("Enabling device failed for device %d", temp->dev_id);
+           }
+           if(msm_route_stream(PCM_PLAY,temp->dec_id,DEV_ID(temp->dev_id),1)) {
+              LOGE("msm_route_stream(PCM_PLAY,%d,%d,1) failed",temp->dec_id,DEV_ID(temp->dev_id));
+           }
+        }
+        else {
+             if(msm_route_stream(PCM_PLAY, temp->dec_id, DEV_ID(DEVICE_FMRADIO_STEREO_TX), 0)) {
+                 LOGE("msm_route_stream failed");
+                 return 0;
+             }
+             if(enableDevice(DEVICE_FMRADIO_STEREO_TX, 0)) {
+                 LOGE("Disabling device failed for device %d", DEVICE_FMRADIO_STEREO_TX);
+             }
         }
     }
     if (mFmRec == FM_FILE_REC) {
