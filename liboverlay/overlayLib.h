@@ -174,6 +174,9 @@ public:
 
 struct overlay_shared_data {
     int readyToQueue;
+    int isHDMIenabled;
+    int rotid;
+    int ovid;
 };
 
 };
