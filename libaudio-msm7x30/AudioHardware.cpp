@@ -1784,7 +1784,7 @@ status_t AudioHardware::AudioStreamInMSM72xx::set(
         }
 
         LOGV("set config");
-        config.channel_count = AudioSystem::popCount(*pChannels);
+        config.channel_count = AudioSystem::popCount((*pChannels) & (AudioSystem::CHANNEL_IN_STEREO | AudioSystem::CHANNEL_IN_MONO));
         config.sample_rate = *pRate;
         config.buffer_size = bufferSize();
         config.buffer_count = 2;
@@ -1840,7 +1840,7 @@ status_t AudioHardware::AudioStreamInMSM72xx::set(
         }
 
         LOGV("set config");
-        config.channel_count = AudioSystem::popCount(*pChannels);
+        config.channel_count = AudioSystem::popCount((*pChannels) & (AudioSystem::CHANNEL_IN_STEREO | AudioSystem::CHANNEL_IN_MONO));
         config.sample_rate = *pRate;
         config.buffer_size = bufferSize();
         config.buffer_count = 2;
