@@ -82,7 +82,7 @@
 #define FM_FILE_REC 2
 
 #define AMRNB_FRAME_SIZE 32
-#define EVRC_FRAME_SIZE 23
+#define EVRC_FRAME_SIZE  23
 #define QCELP_FRAME_SIZE 35
 
 namespace android {
@@ -93,47 +93,47 @@ static void * acoustic;
 const uint32_t AudioHardware::inputSamplingRates[] = {
         8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000
 };
-static uint32_t INVALID_DEVICE = 65535;
-static uint32_t SND_DEVICE_CURRENT=-1;
-static uint32_t SND_DEVICE_HANDSET= 0;
-static uint32_t SND_DEVICE_SPEAKER= 1;
-static uint32_t SND_DEVICE_HEADSET= 2;
-static uint32_t SND_DEVICE_FM_HANDSET = 3;
-static uint32_t SND_DEVICE_FM_SPEAKER= 4;
-static uint32_t SND_DEVICE_FM_HEADSET= 5;
-static uint32_t SND_DEVICE_BT= 6;
-static uint32_t SND_DEVICE_BT_EC_OFF=-1;
-static uint32_t SND_DEVICE_HEADSET_AND_SPEAKER=7;
-static uint32_t SND_DEVICE_IN_S_SADC_OUT_HANDSET=9;
-static uint32_t SND_DEVICE_IN_S_SADC_OUT_SPEAKER_PHONE=10;
-static uint32_t SND_DEVICE_TTY_HEADSET=11;
-static uint32_t SND_DEVICE_TTY_HCO=12;
-static uint32_t SND_DEVICE_TTY_VCO=13;
-static uint32_t SND_DEVICE_TTY_FULL=14;
-static uint32_t SND_DEVICE_CARKIT=-1;
-static uint32_t SND_DEVICE_NO_MIC_HEADSET=-1;
-static uint32_t SND_DEVICE_HDMI=15;
+static uint32_t INVALID_DEVICE                        = 65535;
+static uint32_t SND_DEVICE_CURRENT                    = -1;
+static uint32_t SND_DEVICE_HANDSET                    = 0;
+static uint32_t SND_DEVICE_SPEAKER                    = 1;
+static uint32_t SND_DEVICE_HEADSET                    = 2;
+static uint32_t SND_DEVICE_FM_HANDSET                 = 3;
+static uint32_t SND_DEVICE_FM_SPEAKER                 = 4;
+static uint32_t SND_DEVICE_FM_HEADSET                 = 5;
+static uint32_t SND_DEVICE_BT                         = 6;
+static uint32_t SND_DEVICE_BT_EC_OFF                  = -1;
+static uint32_t SND_DEVICE_HEADSET_AND_SPEAKER        = 7;
+static uint32_t SND_DEVICE_NO_MIC_HEADSET             = 8;
+static uint32_t SND_DEVICE_IN_S_SADC_OUT_HANDSET      = 9;
+static uint32_t SND_DEVICE_IN_S_SADC_OUT_SPEAKER_PHONE= 10;
+static uint32_t SND_DEVICE_TTY_HEADSET                = 11;
+static uint32_t SND_DEVICE_TTY_HCO                    = 12;
+static uint32_t SND_DEVICE_TTY_VCO                    = 13;
+static uint32_t SND_DEVICE_TTY_FULL                   = 14;
+static uint32_t SND_DEVICE_HDMI                       = 15;
+static uint32_t SND_DEVICE_CARKIT                     = -1;
 
-static uint32_t DEVICE_HANDSET_RX = 0; // handset_rx
-static uint32_t DEVICE_HANDSET_TX = 1;//handset_tx
-static uint32_t DEVICE_SPEAKER_RX = 2; //speaker_stereo_rx
-static uint32_t DEVICE_SPEAKER_TX = 3;//speaker_mono_tx
-static uint32_t DEVICE_HEADSET_RX = 4; //headset_stereo_rx
-static uint32_t DEVICE_HEADSET_TX = 5; //headset_mono_tx
-static uint32_t DEVICE_FMRADIO_HANDSET_RX= 6; //fmradio_handset_rx
-static uint32_t DEVICE_FMRADIO_HEADSET_RX= 7; //fmradio_headset_rx
-static uint32_t DEVICE_FMRADIO_SPEAKER_RX= 8; //fmradio_speaker_rx
-static uint32_t DEVICE_DUALMIC_HANDSET_TX = 9; //handset_dual_mic_endfire_tx
-static uint32_t DEVICE_DUALMIC_SPEAKER_TX = 10; //speaker_dual_mic_endfire_tx
+static uint32_t DEVICE_HANDSET_RX          = 0; // handset_rx
+static uint32_t DEVICE_HANDSET_TX          = 1;//handset_tx
+static uint32_t DEVICE_SPEAKER_RX          = 2; //speaker_stereo_rx
+static uint32_t DEVICE_SPEAKER_TX          = 3;//speaker_mono_tx
+static uint32_t DEVICE_HEADSET_RX          = 4; //headset_stereo_rx
+static uint32_t DEVICE_HEADSET_TX          = 5; //headset_mono_tx
+static uint32_t DEVICE_FMRADIO_HANDSET_RX  = 6; //fmradio_handset_rx
+static uint32_t DEVICE_FMRADIO_HEADSET_RX  = 7; //fmradio_headset_rx
+static uint32_t DEVICE_FMRADIO_SPEAKER_RX  = 8; //fmradio_speaker_rx
+static uint32_t DEVICE_DUALMIC_HANDSET_TX  = 9; //handset_dual_mic_endfire_tx
+static uint32_t DEVICE_DUALMIC_SPEAKER_TX  = 10; //speaker_dual_mic_endfire_tx
 static uint32_t DEVICE_TTY_HEADSET_MONO_RX = 11; //tty_headset_mono_rx
 static uint32_t DEVICE_TTY_HEADSET_MONO_TX = 12; //tty_headset_mono_tx
-static uint32_t DEVICE_BT_SCO_RX = 17; //bt_sco_rx
-static uint32_t DEVICE_BT_SCO_TX = 18; //bt_sco_tx
-static uint32_t DEVICE_SPEAKER_HEADSET_RX = 13; //headset_stereo_speaker_stereo_rx
-static uint32_t DEVICE_FMRADIO_STEREO_TX = 14;
-static uint32_t DEVICE_HDMI_STERO_RX = 15; //hdmi_stereo_rx
+static uint32_t DEVICE_SPEAKER_HEADSET_RX  = 13; //headset_stereo_speaker_stereo_rx
+static uint32_t DEVICE_FMRADIO_STEREO_TX   = 14;
+static uint32_t DEVICE_HDMI_STERO_RX       = 15; //hdmi_stereo_rx
+static uint32_t DEVICE_BT_SCO_RX           = 17; //bt_sco_rx
+static uint32_t DEVICE_BT_SCO_TX           = 18; //bt_sco_tx
 
-static uint32_t FLUENCE_MODE_ENDFIRE = 0;
+static uint32_t FLUENCE_MODE_ENDFIRE   = 0;
 static uint32_t FLUENCE_MODE_BROADSIDE = 1;
 static int vr_enable = 0;
 
@@ -169,13 +169,13 @@ Device_table* device_list;
 static void amr_transcode(unsigned char *src, unsigned char *dst);
 
 enum STREAM_TYPES {
-PCM_PLAY=1,
-PCM_REC,
-LPA_DECODE,
-VOICE_CALL,
-FM_RADIO,
-FM_REC,
-FM_A2DP
+    PCM_PLAY=1,
+    PCM_REC,
+    LPA_DECODE,
+    VOICE_CALL,
+    FM_RADIO,
+    FM_REC,
+    FM_A2DP
 };
 
 enum FM_STATE {
@@ -206,6 +206,7 @@ void addToTable(int decoder_id,int device_id,int device_id_tx,int stream_type,bo
     temp_ptr->next =head->next;
     head->next = temp_ptr;
 }
+
 bool isStreamOn(int Stream_type) {
     Routing_table* temp_ptr;
     Mutex::Autolock lock(mRoutingTableLock);
@@ -217,6 +218,7 @@ bool isStreamOn(int Stream_type) {
     }
     return false;
 }
+
 bool isStreamOnAndActive(int Stream_type) {
     Routing_table* temp_ptr;
     Mutex::Autolock lock(mRoutingTableLock);
@@ -234,6 +236,7 @@ bool isStreamOnAndActive(int Stream_type) {
     }
     return false;
 }
+
 bool isStreamOnAndInactive(int Stream_type) {
     Routing_table* temp_ptr;
     Mutex::Autolock lock(mRoutingTableLock);
@@ -251,6 +254,7 @@ bool isStreamOnAndInactive(int Stream_type) {
     }
     return false;
 }
+
 Routing_table*  getNodeByStreamType(int Stream_type) {
     Routing_table* temp_ptr;
     Mutex::Autolock lock(mRoutingTableLock);
@@ -263,6 +267,7 @@ Routing_table*  getNodeByStreamType(int Stream_type) {
     }
     return NULL;
 }
+
 void modifyActiveStateOfStream(int Stream_type, bool Active) {
     Routing_table* temp_ptr;
     Mutex::Autolock lock(mRoutingTableLock);
@@ -275,6 +280,7 @@ void modifyActiveStateOfStream(int Stream_type, bool Active) {
         temp_ptr=temp_ptr->next;
     }
 }
+
 void modifyActiveDeviceOfStream(int Stream_type,int Device_id,int Device_id_tx) {
     Routing_table* temp_ptr;
     temp_ptr = head->next;
@@ -287,6 +293,7 @@ void modifyActiveDeviceOfStream(int Stream_type,int Device_id,int Device_id_tx) 
         temp_ptr=temp_ptr->next;
     }
 }
+
 void printTable()
 {
     Routing_table * temp_ptr;
@@ -297,6 +304,7 @@ void printTable()
         temp_ptr = temp_ptr->next;
     }
 }
+
 void deleteFromTable(int Stream_type) {
     Routing_table *temp_ptr,*temp1;
     Mutex::Autolock lock(mRoutingTableLock);
@@ -319,7 +327,6 @@ bool isDeviceListEmpty() {
     else
         return false;
 }
-
 
 int enableDevice(int device,short enable) {
 
@@ -484,11 +491,11 @@ AudioHardware::AudioHardware() :
     mTtyMode(TTY_OFF), mFmFd(-1)
 {
 
-        int control;
-        int i = 0,index = 0;
-	int acdb_id = INVALID_ACDB_ID;
-	int fluence_mode = FLUENCE_MODE_ENDFIRE;
-	char value[128];
+    int control;
+    int i = 0,index = 0;
+    int acdb_id = INVALID_ACDB_ID;
+    int fluence_mode = FLUENCE_MODE_ENDFIRE;
+    char value[128];
 
         head = (Routing_table* ) malloc(sizeof(Routing_table));
         head->next = NULL;
@@ -1025,6 +1032,11 @@ static status_t do_route_audio_rpc(uint32_t device,
         new_tx_device = DEVICE_HEADSET_TX;
         LOGV("In HEADSET");
     }
+    else if(device == SND_DEVICE_NO_MIC_HEADSET) {
+        new_rx_device = DEVICE_HEADSET_RX;
+        new_tx_device = DEVICE_HANDSET_TX;
+        LOGV("In NO MIC HEADSET");
+    }
     else if (device == SND_DEVICE_FM_HANDSET) {
         fm_device = DEVICE_FMRADIO_HANDSET_RX;
         LOGV("In FM HANDSET");
@@ -1264,6 +1276,7 @@ status_t AudioHardware::doRouting(AudioStreamInMSM72xx *input)
             } else {
                 LOGI("Routing audio to No microphone Wired Headset (%d,%x)\n", mMode, outputDevices);
                 sndDevice = SND_DEVICE_NO_MIC_HEADSET;
+                audProcess = (ADRC_ENABLE | EQ_ENABLE | RX_IIR_ENABLE | MBADRC_ENABLE);
             }
         } else if (outputDevices & AudioSystem::DEVICE_OUT_WIRED_HEADSET) {
             LOGI("Routing audio to Wired Headset\n");
