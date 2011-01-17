@@ -117,8 +117,11 @@ private:
 struct private_module_t;
 struct private_handle_t;
 
-// numbers of buffers for page flipping
-#define NUM_BUFFERS 2
+/* numbers of max buffers for page flipping */
+#define NUM_MAX_FRAME_BUFFERS 3
+
+/* number of default bufers for page flipping */
+#define NUM_DEF_FRAME_BUFFERS 2
 
 #define NO_SURFACEFLINGER_SWAPINTERVAL
 
@@ -127,11 +130,18 @@ struct qbuf_t {
     int  idx;
 };
 
+enum buf_state {
+    SUB,
+    REF,
+    AVL
+};
+
 struct avail_t {
     pthread_mutex_t lock;
     pthread_cond_t cond;
 #ifdef __cplusplus
     bool is_avail;
+    buf_state state;
 #endif
 };
 
@@ -159,7 +169,7 @@ struct private_module_t {
     bool mddi_panel;
 #endif
     int currentIdx;
-    struct avail_t avail[NUM_BUFFERS];
+    struct avail_t avail[NUM_MAX_FRAME_BUFFERS];
     pthread_mutex_t qlock;
     pthread_cond_t qpost;
 

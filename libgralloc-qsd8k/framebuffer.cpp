@@ -32,6 +32,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include <pthread.h>
+#include <utils/Timers.h>
 
 #include <cutils/log.h>
 #include <cutils/atomic.h>
@@ -54,6 +55,7 @@
 #define NON_WS_AS_RATIO_W (5.0/100) //Action safe Horizontal limit for 4:3
 #define HEIGHT_480P 480
 #define EVEN_OUT(x) if (x & 0x0001) {x--;}
+#define FB_DEBUG 0
 using overlay::Overlay;
 /** min of int a, b */
 static inline int min(int a, int b) {
@@ -64,6 +66,12 @@ static inline int max(int a, int b) {
     return (a>b) ? a : b;
 }
 #endif
+
+#if NUM_MAX_FRAME_BUFFERS < NUM_FRAMEBUFFERS
+#error NUM_FRAMEBUFFERS cannot be more than NUM_MAX_FRAME_BUFFERS
+#endif
+
+char framebufferStateName[] = {'S', 'R', 'A'};
 
 /*****************************************************************************/
 
@@ -159,15 +167,33 @@ static void *disp_loop(void *ptr)
 
         if (m->mddi_panel || (cur_buf == -1)) {
             // MDDI: mark buf as avail since it has been copied
+            int nxtAvail = ((nxtBuf.idx + 1) % m->numBuffers);
             pthread_mutex_lock(&(m->avail[nxtBuf.idx].lock));
             m->avail[nxtBuf.idx].is_avail = true;
-            pthread_cond_signal(&(m->avail[nxtBuf.idx].cond));
+            m->avail[nxtBuf.idx].state = REF;
+            pthread_cond_broadcast(&(m->avail[nxtBuf.idx].cond));
             pthread_mutex_unlock(&(m->avail[nxtBuf.idx].lock));
         } else {
             // LCDC: can't release this buffer till another post happens
+            pthread_mutex_lock(&(m->avail[nxtBuf.idx].lock));
+            if (m->avail[nxtBuf.idx].state != SUB) {
+                LOGE("[%d] state %c, expected %c", nxtBuf.idx,
+                    framebufferStateName[m->avail[nxtBuf.idx].state],
+                    framebufferStateName[SUB]);
+            }
+            m->avail[nxtBuf.idx].state = REF;
+            pthread_mutex_unlock(&(m->avail[nxtBuf.idx].lock));
+
+
             pthread_mutex_lock(&(m->avail[cur_buf].lock));
             m->avail[cur_buf].is_avail = true;
-            pthread_cond_signal(&(m->avail[cur_buf].cond));
+            if (m->avail[cur_buf].state != REF) {
+                LOGE("[%d] state %c, expected %c", cur_buf,
+                    framebufferStateName[m->avail[cur_buf].state],
+                    framebufferStateName[REF]);
+            }
+            m->avail[cur_buf].state = AVL;
+            pthread_cond_broadcast(&(m->avail[cur_buf].cond));
             pthread_mutex_unlock(&(m->avail[cur_buf].lock));
 
         }
@@ -358,7 +384,7 @@ static int fb_post(struct framebuffer_device_t* dev, buffer_handle_t buffer)
     if (private_handle_t::validate(buffer) < 0)
         return -EINVAL;
 
-    int nxtIdx;
+    int nxtIdx, futureIdx = -1;
     bool reuse;
     struct qbuf_t qb;
     fb_context_t* ctx = (fb_context_t*)dev;
@@ -370,7 +396,8 @@ static int fb_post(struct framebuffer_device_t* dev, buffer_handle_t buffer)
     if (hnd->flags & private_handle_t::PRIV_FLAGS_FRAMEBUFFER) {
 
         reuse = false;
-        nxtIdx = (m->currentIdx + 1) % NUM_BUFFERS;
+        nxtIdx = (m->currentIdx + 1) % m->numBuffers;
+        futureIdx = (nxtIdx + 1) % m->numBuffers;
 
         if (m->swapInterval == 0) {
             // if SwapInterval = 0 and no buffers available then reuse
@@ -406,7 +433,19 @@ static int fb_post(struct framebuffer_device_t* dev, buffer_handle_t buffer)
 
             // post/queue the new buffer
             pthread_mutex_lock(&(m->avail[nxtIdx].lock));
+            if (m->avail[nxtIdx].is_avail != true) {
+                LOGE("Found %d buf to be not avail", nxtIdx);
+            }
+
             m->avail[nxtIdx].is_avail = false;
+
+            if (m->avail[nxtIdx].state != AVL) {
+                LOGD("[%d] state %c, expected %c", nxtIdx,
+                    framebufferStateName[m->avail[nxtIdx].state],
+                    framebufferStateName[AVL]);
+            }
+
+            m->avail[nxtIdx].state = SUB;
             pthread_mutex_unlock(&(m->avail[nxtIdx].lock));
 
             qb.idx = nxtIdx;
@@ -420,18 +459,22 @@ static int fb_post(struct framebuffer_device_t* dev, buffer_handle_t buffer)
             // (current) buffer
             if (!m->mddi_panel && m->currentBuffer) {
                 if (m->swapInterval != 0) {
-                    pthread_mutex_lock(&(m->avail[m->currentIdx].lock));
-                    if (! m->avail[m->currentIdx].is_avail) {
-                        pthread_cond_wait(&(m->avail[m->currentIdx].cond),
-                                         &(m->avail[m->currentIdx].lock));
-                        m->avail[m->currentIdx].is_avail = true;
+                    pthread_mutex_lock(&(m->avail[futureIdx].lock));
+                    //while (! m->avail[futureIdx].is_avail) {
+                    while (m->avail[futureIdx].state != AVL) {
+                        pthread_cond_wait(&(m->avail[futureIdx].cond),
+                                         &(m->avail[futureIdx].lock));
+                        //m->avail[futureIdx].is_avail = true;
                     }
-                    pthread_mutex_unlock(&(m->avail[m->currentIdx].lock));
+                    pthread_mutex_unlock(&(m->avail[futureIdx].lock));
                 }
                 m->base.unlock(&m->base, m->currentBuffer);
             }
             m->currentBuffer = buffer;
             m->currentIdx = nxtIdx;
+            if (m->avail[futureIdx].state != AVL) {
+                LOGE("[%d] != AVL!", futureIdx);
+            }
         } else {
             if (m->currentBuffer)
                 m->base.unlock(&m->base, m->currentBuffer);
@@ -467,6 +510,11 @@ static int fb_post(struct framebuffer_device_t* dev, buffer_handle_t buffer)
         m->base.unlock(&m->base, m->framebuffer); 
     }
 
+    LOGV_IF(FB_DEBUG, "Framebuffer state: %lld [0] = %c [1] = %c [2] = %c",
+        ns2ms(systemTime()),
+        framebufferStateName[m->avail[0].state],
+        framebufferStateName[m->avail[1].state],
+        framebufferStateName[m->avail[2].state]);
     return 0;
 }
 
@@ -578,8 +626,15 @@ int mapFrameBufferLocked(struct private_module_t* module)
     /*
      * Request NUM_BUFFERS screens (at lest 2 for page flipping)
      */
-    info.yres_virtual = info.yres * NUM_BUFFERS;
+    int numberOfBuffers = NUM_DEF_FRAME_BUFFERS;
+    int numberOfSupportedBuffers = (int)(finfo.smem_len/(info.yres * info.xres * (info.bits_per_pixel/8)));
+    LOGV("numberOfSupportedBuffers = %d smem_len = %d", numberOfSupportedBuffers, finfo.smem_len);
+    if(numberOfSupportedBuffers >= NUM_FRAMEBUFFERS) {
+        numberOfBuffers = NUM_FRAMEBUFFERS;
+        LOGV("We support 3 buffers");
+    }
 
+    info.yres_virtual = info.yres * numberOfBuffers;
 
     uint32_t flags = PAGE_FLIP;
     if (ioctl(fd, FBIOPUT_VSCREENINFO, &info) == -1) {
@@ -687,10 +742,11 @@ int mapFrameBufferLocked(struct private_module_t* module)
     module->currentIdx = -1;
     pthread_cond_init(&(module->qpost), NULL);
     pthread_mutex_init(&(module->qlock), NULL);
-    for (i = 0; i < NUM_BUFFERS; i++) {
+    for (i = 0; i < NUM_MAX_FRAME_BUFFERS; i++) {
         pthread_mutex_init(&(module->avail[i].lock), NULL);
         pthread_cond_init(&(module->avail[i].cond), NULL);
         module->avail[i].is_avail = true;
+        module->avail[i].state = AVL;
     }
     module->mddi_panel = is_MDDI_panel(module->finfo);
 
