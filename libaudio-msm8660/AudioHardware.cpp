@@ -1,6 +1,6 @@
 /*
 ** Copyright 2008, The Android Open-Source Project
-** Copyright (C) 2010, Code Aurora Forum. All rights reserved.
+** Copyright (c) 2010, Code Aurora Forum. All rights reserved.
 **
 ** Licensed under the Apache License, Version 2.0 (the "License");
 ** you may not use this file except in compliance with the License.
@@ -71,6 +71,7 @@
 #define LOG_SND_RPC 0  // Set to 1 to log sound RPC's
 
 #define DUALMIC_KEY "dualmic_enabled"
+#define ANC_KEY "anc_enabled"
 #define TTY_MODE_KEY "tty_mode"
 
 #define AMRNB_DEVICE_IN "/dev/msm_amrnb_in"
@@ -113,30 +114,34 @@ static uint32_t SND_DEVICE_TTY_VCO                    = 13;
 static uint32_t SND_DEVICE_TTY_FULL                   = 14;
 static uint32_t SND_DEVICE_HDMI                       = 15;
 static uint32_t SND_DEVICE_CARKIT                     = -1;
+static uint32_t SND_DEVICE_ANC_HEADSET                = 16;
+static uint32_t SND_DEVICE_NO_MIC_ANC_HEADSET         = 16;
+static uint32_t SND_DEVICE_ANC_HEADSET_AND_SPEAKER    = 17;
 
-static uint32_t DEVICE_HANDSET_RX          = 0; // handset_rx
-static uint32_t DEVICE_HANDSET_TX          = 1;//handset_tx
-static uint32_t DEVICE_SPEAKER_RX          = 2; //speaker_stereo_rx
-static uint32_t DEVICE_SPEAKER_TX          = 3;//speaker_mono_tx
-static uint32_t DEVICE_HEADSET_RX          = 4; //headset_stereo_rx
-static uint32_t DEVICE_HEADSET_TX          = 5; //headset_mono_tx
-static uint32_t DEVICE_FMRADIO_HANDSET_RX  = 6; //fmradio_handset_rx
-static uint32_t DEVICE_FMRADIO_HEADSET_RX  = 7; //fmradio_headset_rx
-static uint32_t DEVICE_FMRADIO_SPEAKER_RX  = 8; //fmradio_speaker_rx
-static uint32_t DEVICE_DUALMIC_HANDSET_TX  = 9; //handset_dual_mic_endfire_tx
-static uint32_t DEVICE_DUALMIC_SPEAKER_TX  = 10; //speaker_dual_mic_endfire_tx
-static uint32_t DEVICE_TTY_HEADSET_MONO_RX = 11; //tty_headset_mono_rx
-static uint32_t DEVICE_TTY_HEADSET_MONO_TX = 12; //tty_headset_mono_tx
-static uint32_t DEVICE_SPEAKER_HEADSET_RX  = 13; //headset_stereo_speaker_stereo_rx
-static uint32_t DEVICE_FMRADIO_STEREO_TX   = 14;
-static uint32_t DEVICE_HDMI_STERO_RX       = 15; //hdmi_stereo_rx
-static uint32_t DEVICE_BT_SCO_RX           = 17; //bt_sco_rx
-static uint32_t DEVICE_BT_SCO_TX           = 18; //bt_sco_tx
+static uint32_t DEVICE_HANDSET_RX            = 0; // handset_rx
+static uint32_t DEVICE_HANDSET_TX            = 1;//handset_tx
+static uint32_t DEVICE_SPEAKER_RX            = 2; //speaker_stereo_rx
+static uint32_t DEVICE_SPEAKER_TX            = 3;//speaker_mono_tx
+static uint32_t DEVICE_HEADSET_RX            = 4; //headset_stereo_rx
+static uint32_t DEVICE_HEADSET_TX            = 5; //headset_mono_tx
+static uint32_t DEVICE_FMRADIO_HANDSET_RX    = 6; //fmradio_handset_rx
+static uint32_t DEVICE_FMRADIO_HEADSET_RX    = 7; //fmradio_headset_rx
+static uint32_t DEVICE_FMRADIO_SPEAKER_RX    = 8; //fmradio_speaker_rx
+static uint32_t DEVICE_DUALMIC_HANDSET_TX    = 9; //handset_dual_mic_endfire_tx
+static uint32_t DEVICE_DUALMIC_SPEAKER_TX    = 10; //speaker_dual_mic_endfire_tx
+static uint32_t DEVICE_TTY_HEADSET_MONO_RX   = 11; //tty_headset_mono_rx
+static uint32_t DEVICE_TTY_HEADSET_MONO_TX   = 12; //tty_headset_mono_tx
+static uint32_t DEVICE_SPEAKER_HEADSET_RX    = 13; //headset_stereo_speaker_stereo_rx
+static uint32_t DEVICE_FMRADIO_STEREO_TX     = 14;
+static uint32_t DEVICE_HDMI_STERO_RX         = 15; //hdmi_stereo_rx
+static uint32_t DEVICE_BT_SCO_RX             = 17; //bt_sco_rx
+static uint32_t DEVICE_BT_SCO_TX             = 18; //bt_sco_tx
+static uint32_t DEVICE_ANC_HEADSET_STEREO_RX = 16; //ANC RX
+static uint32_t DEVICE_ANC_HEADSET_TX        = 19; //ANC TX
 
 static uint32_t FLUENCE_MODE_ENDFIRE   = 0;
 static uint32_t FLUENCE_MODE_BROADSIDE = 1;
 static int vr_enable = 0;
-
 
 int dev_cnt = 0;
 const char ** name = NULL;
@@ -144,6 +149,10 @@ int mixer_cnt = 0;
 static uint32_t cur_tx = INVALID_DEVICE;
 static uint32_t cur_rx = INVALID_DEVICE;
 static bool dualmic_enabled = false;
+static bool anc_running = false;
+static bool anc_setting = false;
+// This flag is used for avoiding multiple init/deinit of ANC driver.
+static bool anc_enabled = false;
 
 typedef struct routing_table
 {
@@ -326,6 +335,42 @@ bool isDeviceListEmpty() {
         return true;
     else
         return false;
+}
+
+//NEEDS to be called with device already enabled
+#define ANC_ACDB_STEREO_FF_ID 26
+int enableANC(int enable, uint32_t device)
+{
+    int rc;
+    device = 16;
+    LOGV("%s: enable=%d, device=%d", __func__, enable, device);
+
+    // If anc is already enabled/disabled, then don't initalize the driver again.
+    if (0)// enable == anc_enabled )
+    {
+        LOGV("ANC driver is already in state %d. Not calling anc driver", enable);
+        return -EPERM;
+    }
+
+    if (enable) {
+        rc = acdb_loader_send_anc_cal(ANC_ACDB_STEREO_FF_ID);
+        if (rc) {
+            LOGE("Error processing ANC ACDB data\n");
+            return rc;
+        }
+    }
+    rc = msm_enable_anc(DEV_ID(device),enable);
+
+    if ( rc == 0 )
+    {
+        LOGV("msm_enable_anc was successful");
+        anc_enabled = enable;
+    } else
+    {
+        LOGV("msm_enable_anc failed");
+    }
+
+    return rc;
 }
 
 int enableDevice(int device,short enable) {
@@ -618,6 +663,13 @@ AudioHardware::AudioHardware() :
             else if(strcmp((char*)name[i],"hdmi_stereo_rx") == 0) {
                 index = DEVICE_HDMI_STERO_RX;
             }
+            //to check for correct name and ACDB number for ANC
+            else if(strcmp((char*)name[i],"anc_headset_stereo_rx") == 0) {
+                index = DEVICE_ANC_HEADSET_STEREO_RX;
+            }
+            else if(strcmp((char*)name[i],"ancheadset_tx") == 0) {
+                index = DEVICE_ANC_HEADSET_TX;
+            }
             else
                 continue;
             LOGV("index = %d",index);
@@ -630,10 +682,10 @@ AudioHardware::AudioHardware() :
             device_list[index].class_id = msm_get_device_class(device_list[index].dev_id);
             device_list[index].capability = msm_get_device_capability(device_list[index].dev_id);
             LOGV("acdb ID = %d,class ID = %d,capablity = %d for device %d",device_list[index].acdb_id,
-		device_list[index].class_id,device_list[index].capability,device_list[index].dev_id);
+            device_list[index].class_id,device_list[index].capability,device_list[index].dev_id);
         }
 
-	acdb_loader_init_ACDB();
+        acdb_loader_init_ACDB();
         mInit = true;
 }
 
@@ -809,6 +861,7 @@ status_t AudioHardware::getMicMute(bool* state)
 status_t AudioHardware::setParameters(const String8& keyValuePairs)
 {
     AudioParameter param = AudioParameter(keyValuePairs);
+    int rc = 0;
     String8 value;
     String8 key;
     const char BT_NREC_KEY[] = "bt_headset_nrec";
@@ -850,6 +903,21 @@ status_t AudioHardware::setParameters(const String8& keyValuePairs)
             LOGI("DualMic feature Disabled");
         }
         doRouting(NULL);
+    }
+
+    key = String8(ANC_KEY);
+    if (param.get(key, value) == NO_ERROR) {
+        if (value == "true") {
+          LOGE("Enabling ANC setting in the setparameter\n");
+          anc_setting= true;
+        } else {
+           LOGE("Disabling ANC setting in the setparameter\n");
+           anc_setting= false;
+           //disabling ANC feature.
+           enableANC(0,cur_rx);
+           anc_running = false;
+        }
+     doRouting(NULL);
     }
 
     key = String8(TTY_MODE_KEY);
@@ -1101,7 +1169,20 @@ static status_t do_route_audio_rpc(uint32_t device,
         new_tx_device = cur_tx;
         LOGV("In DEVICE_HDMI_STERO_RX and cur_tx");
     }
-
+    else if(device == SND_DEVICE_ANC_HEADSET) {
+        new_rx_device = DEVICE_ANC_HEADSET_STEREO_RX;
+        new_tx_device = DEVICE_ANC_HEADSET_TX;
+        LOGI("In ANC HEADSET");
+    }
+    else if(device == SND_DEVICE_ANC_HEADSET_AND_SPEAKER) {
+        new_rx_device = DEVICE_ANC_HEADSET_STEREO_RX;
+        new_tx_device = DEVICE_HEADSET_TX;  //need to check for correct device here
+        LOGV("In DEVICE_ANC_HEADSET_STEREO_RX and DEVICE_HEADSET_TX");
+        if(DEV_ID(new_rx_device) == INVALID_DEVICE) {
+             new_rx_device = DEVICE_HEADSET_RX;
+             LOGV("Falling back to HEADSET_RX AND HEADSET_TX as no combo device support found");
+        }
+    }
     if(new_rx_device != INVALID_DEVICE)
         LOGD("new_rx = %d", DEV_ID(new_rx_device));
     if(new_tx_device != INVALID_DEVICE)
@@ -1226,6 +1307,16 @@ status_t AudioHardware::doRouting(AudioStreamInMSM72xx *input)
                     LOGI("Routing audio to Wired Headset\n");
                     sndDevice = SND_DEVICE_HEADSET;
                 }
+            } else if (inputDevice & AudioSystem::DEVICE_IN_ANC_HEADSET) {
+                if ((outputDevices & AudioSystem::DEVICE_OUT_ANC_HEADSET)&&
+                    (outputDevices & AudioSystem::DEVICE_OUT_SPEAKER)) {
+                    LOGI("Routing audio to ANC Headset and Speaker\n");
+                    sndDevice = SND_DEVICE_ANC_HEADSET_AND_SPEAKER;
+                    audProcess = (ADRC_ENABLE | EQ_ENABLE | RX_IIR_ENABLE | MBADRC_ENABLE);
+                } else {
+                    LOGI("Routing audio to ANC Headset\n");
+                    sndDevice = SND_DEVICE_ANC_HEADSET;
+                }
             } else {
                     LOGI("Routing audio to Handset\n");
                     sndDevice = SND_DEVICE_HANDSET;
@@ -1242,7 +1333,7 @@ status_t AudioHardware::doRouting(AudioStreamInMSM72xx *input)
             }
         }
         if ((mTtyMode != TTY_OFF) && (mMode == AudioSystem::MODE_IN_CALL) &&
-                (outputDevices & AudioSystem::DEVICE_OUT_WIRED_HEADSET)) {
+                ((outputDevices & AudioSystem::DEVICE_OUT_WIRED_HEADSET)||(outputDevices & AudioSystem::DEVICE_OUT_ANC_HEADSET))) {
             if (mTtyMode == TTY_FULL) {
                 LOGI("Routing audio to TTY FULL Mode\n");
                 sndDevice = SND_DEVICE_TTY_FULL;
@@ -1268,6 +1359,11 @@ status_t AudioHardware::doRouting(AudioStreamInMSM72xx *input)
             LOGI("Routing audio to Wired Headset and Speaker\n");
             sndDevice = SND_DEVICE_HEADSET_AND_SPEAKER;
             audProcess = (ADRC_ENABLE | EQ_ENABLE | RX_IIR_ENABLE | MBADRC_ENABLE);
+        }  else if ((outputDevices & AudioSystem::DEVICE_OUT_ANC_HEADSET)&&
+                   (outputDevices & AudioSystem::DEVICE_OUT_SPEAKER)) {
+            LOGV("Routing audio to ANC Headset and Speaker\n");
+            sndDevice = SND_DEVICE_ANC_HEADSET_AND_SPEAKER;
+            audProcess = (ADRC_ENABLE | EQ_ENABLE | RX_IIR_ENABLE | MBADRC_ENABLE);
         } else if (outputDevices & AudioSystem::DEVICE_OUT_WIRED_HEADPHONE) {
             if (outputDevices & AudioSystem::DEVICE_OUT_SPEAKER) {
                 LOGI("Routing audio to No microphone Wired Headset and Speaker (%d,%x)\n", mMode, outputDevices);
@@ -1278,11 +1374,25 @@ status_t AudioHardware::doRouting(AudioStreamInMSM72xx *input)
                 sndDevice = SND_DEVICE_NO_MIC_HEADSET;
                 audProcess = (ADRC_ENABLE | EQ_ENABLE | RX_IIR_ENABLE | MBADRC_ENABLE);
             }
+        } else if (outputDevices & AudioSystem::DEVICE_OUT_ANC_HEADPHONE) {
+            if (outputDevices & AudioSystem::DEVICE_OUT_SPEAKER) {
+                LOGI("Routing audio to No microphone ANC Headset and Speaker (%d,%x)\n", mMode, outputDevices);
+                sndDevice = SND_DEVICE_ANC_HEADSET_AND_SPEAKER;
+                audProcess = (ADRC_ENABLE | EQ_ENABLE | RX_IIR_ENABLE | MBADRC_ENABLE);
+            } else {
+                LOGI("Routing audio to No microphone ANC Headset (%d,%x)\n", mMode, outputDevices);
+                sndDevice = SND_DEVICE_NO_MIC_ANC_HEADSET;
+                audProcess = (ADRC_ENABLE | EQ_ENABLE | RX_IIR_ENABLE | MBADRC_ENABLE);
+            }
         } else if (outputDevices & AudioSystem::DEVICE_OUT_WIRED_HEADSET) {
-            LOGI("Routing audio to Wired Headset\n");
-            sndDevice = SND_DEVICE_HEADSET;
+             LOGI("Routing audio to Wired Headset\n");
+             sndDevice = SND_DEVICE_HEADSET;
+             audProcess = (ADRC_ENABLE | EQ_ENABLE | RX_IIR_ENABLE | MBADRC_ENABLE);
+        } else if (outputDevices & AudioSystem::DEVICE_OUT_ANC_HEADSET) {
+            LOGI("Routing audio to ANC Headset\n");
+            sndDevice = SND_DEVICE_ANC_HEADSET;
             audProcess = (ADRC_ENABLE | EQ_ENABLE | RX_IIR_ENABLE | MBADRC_ENABLE);
-        } else if (outputDevices & AudioSystem::DEVICE_OUT_SPEAKER) {
+        }  else if (outputDevices & AudioSystem::DEVICE_OUT_SPEAKER) {
             LOGI("Routing audio to Speakerphone\n");
             sndDevice = SND_DEVICE_SPEAKER;
             audProcess = (ADRC_ENABLE | EQ_ENABLE | RX_IIR_ENABLE | MBADRC_ENABLE);
@@ -1313,6 +1423,17 @@ status_t AudioHardware::doRouting(AudioStreamInMSM72xx *input)
         ret = doAudioRouteOrMute(sndDevice);
         mCurSndDevice = sndDevice;
     }
+
+    //check if ANC setting is ON
+    if (anc_setting == true
+                && (sndDevice == SND_DEVICE_ANC_HEADSET
+                || sndDevice ==SND_DEVICE_NO_MIC_ANC_HEADSET
+                || sndDevice ==SND_DEVICE_ANC_HEADSET_AND_SPEAKER)) {
+        enableANC(1,sndDevice);
+        anc_running = true;
+    } else
+    //disconnection case
+       anc_running = false;
 
     return ret;
 }
@@ -1512,10 +1633,12 @@ status_t AudioHardware::AudioSessionOutMSM7xxx::standby()
     }
     deleteFromTable(LPA_DECODE);
     if(!getNodeByStreamType(VOICE_CALL) && !getNodeByStreamType(PCM_PLAY) && !getNodeByStreamType(FM_RADIO)) {
-        if(enableDevice(cur_rx, 0)) {
-            LOGE("Disabling device failed for cur_rx %d", cur_rx);
-            return 0;
-        }
+       if (anc_running== true){
+         if(enableDevice(cur_rx, 0)) {
+             LOGE("Disabling device failed for cur_rx %d", cur_rx);
+             return 0;
+         }
+       }
     }
 
     mStandby = true;
@@ -1763,10 +1886,13 @@ status_t AudioHardware::AudioStreamOutMSM72xx::standby()
     }
     deleteFromTable(PCM_PLAY);
     if(!getNodeByStreamType(VOICE_CALL) && !getNodeByStreamType(LPA_DECODE) && !getNodeByStreamType(FM_RADIO)) {
+    //in case if ANC don't disable cur device.
+      if (anc_running == false){
         if(enableDevice(cur_rx, 0)) {
             LOGE("Disabling device failed for cur_rx %d", cur_rx);
             return 0;
         }
+      }
     }
 
     if (!mStandby && mFd >= 0) {
