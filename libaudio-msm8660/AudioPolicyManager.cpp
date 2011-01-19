@@ -600,7 +600,7 @@ void AudioPolicyManager::releaseSession(audio_io_handle_t output)
     mLPAMuted = false;
 }
 
-status_t AudioPolicyManager::startOutput(audio_io_handle_t output, AudioSystem::stream_type stream)
+status_t AudioPolicyManager::startOutput(audio_io_handle_t output, AudioSystem::stream_type stream, int session)
 {
     LOGV("startOutput() output %d, stream %d", output, stream);
     ssize_t index = mOutputs.indexOfKey(output);
@@ -641,7 +641,7 @@ status_t AudioPolicyManager::startOutput(audio_io_handle_t output, AudioSystem::
     return NO_ERROR;
 }
 
-status_t AudioPolicyManager::stopOutput(audio_io_handle_t output, AudioSystem::stream_type stream)
+status_t AudioPolicyManager::stopOutput(audio_io_handle_t output, AudioSystem::stream_type stream, int session)
 {
     LOGV("stopOutput() output %d, stream %d", output, stream);
     ssize_t index = mOutputs.indexOfKey(output);
