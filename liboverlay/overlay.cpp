@@ -742,12 +742,15 @@ return 0;
 
 		// Check if readyToQueue is enabled.
 		overlay_shared_data* data = NULL;
-		if(ctx->sharedMemBase != MAP_FAILED)
+		if(ctx->sharedMemBase != MAP_FAILED) {
 			data = static_cast<overlay_shared_data*>(ctx->sharedMemBase);
+			if(data == NULL)
+				return false;
+		}
 		else
 			return false;
 
-		if(data != NULL && !data->readyToQueue) {
+		if(!data->readyToQueue) {
 			LOGE("Overlay is not ready to queue buffers");
 			return -1;
 		}
@@ -791,7 +794,7 @@ return 0;
 		if (!result)
 		    LOGE("Queuebuffer failed for framebuffer 0");
 
-		if(data->isHDMIenabled == 1) {
+		if(data != NULL && data->isHDMIenabled == 1) {
 			if(!ctx->pobjDataChannel[1]) {
 				int ovid = data->ovid;
 				int rotid = data->rotid;
