@@ -185,6 +185,13 @@ uint32_t AudioPolicyManager::getDeviceForStrategy(routing_strategy strategy, boo
         if (mAvailableOutputDevices & AudioSystem::DEVICE_OUT_FM) {
             device |= AudioSystem::DEVICE_OUT_FM;
         }
+
+        if (mAvailableOutputDevices & AudioSystem::DEVICE_OUT_ANC_HEADSET) {
+            device |= AudioSystem::DEVICE_OUT_ANC_HEADSET;
+        }
+        if (mAvailableOutputDevices & AudioSystem::DEVICE_OUT_ANC_HEADPHONE) {
+            device |= AudioSystem::DEVICE_OUT_ANC_HEADPHONE;
+        }
         // Do not play media stream if in call and the requested device would change the hardware
         // output routing
         if (mPhoneState == AudioSystem::MODE_IN_CALL &&
@@ -325,7 +332,12 @@ status_t AudioPolicyManager::setDeviceConnectionState(AudioSystem::audio_devices
                 newDevice = getDeviceForStrategy(STRATEGY_MEDIA, false);
             }
         }
-
+        if(device == AudioSystem::DEVICE_OUT_ANC_HEADPHONE ||
+            device == AudioSystem::DEVICE_OUT_ANC_HEADSET) {
+            if(newDevice == 0){
+                newDevice = getDeviceForStrategy(STRATEGY_MEDIA, false);
+            }
+        }
 #ifdef WITH_A2DP
         AudioPolicyManagerBase::checkOutputForAllStrategies();
         // A2DP outputs must be closed after checkOutputForAllStrategies() is executed

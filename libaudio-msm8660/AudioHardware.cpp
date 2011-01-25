@@ -356,7 +356,7 @@ int enableANC(int enable, uint32_t device)
     LOGV("%s: enable=%d, device=%d", __func__, enable, device);
 
     // If anc is already enabled/disabled, then don't initalize the driver again.
-    if (0)// enable == anc_enabled )
+    if (enable == anc_enabled)
     {
         LOGV("ANC driver is already in state %d. Not calling anc driver", enable);
         return -EPERM;
@@ -416,6 +416,10 @@ static status_t updateDeviceInfo(int rx_device,int tx_device) {
             enableDevice(cur_tx,0);
         cur_rx = rx_device;
         cur_tx = tx_device;
+        if(cur_rx == DEVICE_ANC_HEADSET_STEREO_RX) {
+            enableDevice(cur_rx,1);
+            enableDevice(cur_tx,1);
+        }
         return NO_ERROR;
     }
 
@@ -1184,15 +1188,6 @@ static status_t do_route_audio_rpc(uint32_t device,
         new_tx_device = DEVICE_ANC_HEADSET_TX;
         LOGI("In ANC HEADSET");
     }
-    else if(device == SND_DEVICE_ANC_HEADSET_AND_SPEAKER) {
-        new_rx_device = DEVICE_ANC_HEADSET_STEREO_RX;
-        new_tx_device = DEVICE_HEADSET_TX;  //need to check for correct device here
-        LOGV("In DEVICE_ANC_HEADSET_STEREO_RX and DEVICE_HEADSET_TX");
-        if(DEV_ID(new_rx_device) == INVALID_DEVICE) {
-             new_rx_device = DEVICE_HEADSET_RX;
-             LOGV("Falling back to HEADSET_RX AND HEADSET_TX as no combo device support found");
-        }
-    }
     if(new_rx_device != INVALID_DEVICE)
         LOGD("new_rx = %d", DEV_ID(new_rx_device));
     if(new_tx_device != INVALID_DEVICE)
@@ -1385,15 +1380,9 @@ status_t AudioHardware::doRouting(AudioStreamInMSM72xx *input)
                 audProcess = (ADRC_ENABLE | EQ_ENABLE | RX_IIR_ENABLE | MBADRC_ENABLE);
             }
         } else if (outputDevices & AudioSystem::DEVICE_OUT_ANC_HEADPHONE) {
-            if (outputDevices & AudioSystem::DEVICE_OUT_SPEAKER) {
-                LOGI("Routing audio to No microphone ANC Headset and Speaker (%d,%x)\n", mMode, outputDevices);
-                sndDevice = SND_DEVICE_ANC_HEADSET_AND_SPEAKER;
-                audProcess = (ADRC_ENABLE | EQ_ENABLE | RX_IIR_ENABLE | MBADRC_ENABLE);
-            } else {
                 LOGI("Routing audio to No microphone ANC Headset (%d,%x)\n", mMode, outputDevices);
                 sndDevice = SND_DEVICE_NO_MIC_ANC_HEADSET;
                 audProcess = (ADRC_ENABLE | EQ_ENABLE | RX_IIR_ENABLE | MBADRC_ENABLE);
-            }
         } else if (outputDevices & AudioSystem::DEVICE_OUT_WIRED_HEADSET) {
              LOGI("Routing audio to Wired Headset\n");
              sndDevice = SND_DEVICE_HEADSET;
@@ -1437,8 +1426,7 @@ status_t AudioHardware::doRouting(AudioStreamInMSM72xx *input)
     //check if ANC setting is ON
     if (anc_setting == true
                 && (sndDevice == SND_DEVICE_ANC_HEADSET
-                || sndDevice ==SND_DEVICE_NO_MIC_ANC_HEADSET
-                || sndDevice ==SND_DEVICE_ANC_HEADSET_AND_SPEAKER)) {
+                || sndDevice ==SND_DEVICE_NO_MIC_ANC_HEADSET)) {
         enableANC(1,sndDevice);
         anc_running = true;
     } else
