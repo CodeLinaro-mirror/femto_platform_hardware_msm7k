@@ -945,6 +945,9 @@ status_t AudioHardware::setParameters(const String8& keyValuePairs)
         } else {
             mTtyMode = TTY_OFF;
         }
+        if(mMode != AudioSystem::MODE_IN_CALL){
+           return NO_ERROR;
+        }
         LOGI("Changed TTY Mode=%s", value.string());
         doRouting(NULL);
     }
