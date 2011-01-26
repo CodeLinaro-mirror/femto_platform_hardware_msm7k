@@ -211,6 +211,13 @@ public:
 	                     x, y, w, h);
 	}
 
+	bool getAspectRatioPosition(overlay_rect *rect, int channel) {
+	    if (!mHandle.pobjControlChannel[channel])
+	        return false;
+	    return mHandle.pobjControlChannel[channel]->getAspectRatioPosition(mHandle.w,
+	                     mHandle.h, mHandle.format, rect);
+	}
+
 	bool setParameter(int param, int value, int channel) {
 	    if (!mHandle.pobjControlChannel[channel])
 	        return false;
@@ -535,46 +542,12 @@ return 0;
 				obj->closeControlChannel(1);
 				return -1;
 			} else {
-				//Store the ovid and rot id in the shared ID for Datachannel to use.
-				int width = obj->w, height = obj->h, x, y;
-				int fbWidthHDMI = obj->getFBWidth(1);
-				int fbHeightHDMI = obj->getFBHeight(1);
-				// width and height for YUV TILE format
-				int tempWidth = obj->w, tempHeight = obj->h;
-				/* Caculate the width and height if it is YUV TILE format*/
-				if(obj->format == HAL_PIXEL_FORMAT_YCbCr_420_SP_TILED) {
-					tempWidth = (obj->w) - ( ((((obj->w)-1)/64 +1)*64) - (obj->w));
-					tempHeight = (obj->h) - (((((obj->h)-1)/32 +1)*32) - (obj->h));
-				}
-				if (width * fbHeightHDMI >
-					fbWidthHDMI * height) {
-					height = fbWidthHDMI * height / width;
-					EVEN_OUT(height);
-					width = fbWidthHDMI;
-				} else if (width * fbHeightHDMI <
-							fbWidthHDMI * height) {
-					width = fbHeightHDMI * width / height;
-					EVEN_OUT(width);
-					height = fbHeightHDMI;
-				} else {
-					width = fbWidthHDMI;
-					height = fbHeightHDMI;
-				}
-				/* Scaling of upto a max of 8 times supported */
-				if(width >(tempWidth * HW_OVERLAY_MAGNIFICATION_LIMIT)){
-						width = HW_OVERLAY_MAGNIFICATION_LIMIT * tempWidth;
-				}
-				if(height >(tempHeight*HW_OVERLAY_MAGNIFICATION_LIMIT)) {
-						height = HW_OVERLAY_MAGNIFICATION_LIMIT * tempHeight;
-				}
-				if (width > fbWidthHDMI) width = fbWidthHDMI;
-				if (height > fbHeightHDMI) height = fbHeightHDMI;
-				x = (fbWidthHDMI - width) / 2;
-				y = (fbHeightHDMI - height) / 2;
-
-				if (!obj->setPosition(x, y, width, height, 1)) {
-					LOGE("Failed to upscale for framebuffer 1");
-					return -1;
+				overlay_rect rect;
+				if(obj->getAspectRatioPosition(&rect, 1)) {
+					if (!obj->setPosition(rect.x, rect.y, rect.width, rect.height, 1)) {
+						LOGE("Failed to upscale for framebuffer 1");
+						return -1;
+					}
 				}
 			}
 		} else {
