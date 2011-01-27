@@ -353,7 +353,7 @@ int enableANC(int enable, uint32_t device)
 {
     int rc;
     device = 16;
-    LOGV("%s: enable=%d, device=%d", __func__, enable, device);
+    LOGD("%s: enable=%d, device=%d", __func__, enable, device);
 
     // If anc is already enabled/disabled, then don't initalize the driver again.
     if (0)// enable == anc_enabled )
@@ -1627,7 +1627,7 @@ AudioHardware::AudioSessionOutMSM7xxx::~AudioSessionOutMSM7xxx()
 status_t AudioHardware::AudioSessionOutMSM7xxx::standby()
 {
     Routing_table* temp = NULL;
-    LOGV("AudioSessionOutMSM7xxx::standby()");
+    LOGD("AudioSessionOutMSM7xxx::standby()");
     status_t status = NO_ERROR;
 
     temp = getNodeByStreamType(LPA_DECODE);
@@ -1635,20 +1635,20 @@ status_t AudioHardware::AudioSessionOutMSM7xxx::standby()
     if(temp == NULL)
         return NO_ERROR;
 
-    LOGV("Deroute lpa playback stream");
+    LOGD("Deroute lpa playback stream");
     if(msm_route_stream(PCM_PLAY, temp->dec_id,DEV_ID(temp->dev_id), 0)) {
         LOGE("could not set stream routing\n");
         deleteFromTable(LPA_DECODE);
         return -1;
     }
     deleteFromTable(LPA_DECODE);
-    if(!getNodeByStreamType(VOICE_CALL) && !getNodeByStreamType(PCM_PLAY) && !getNodeByStreamType(FM_RADIO)) {
-       if (anc_running== true){
-         if(enableDevice(cur_rx, 0)) {
-             LOGE("Disabling device failed for cur_rx %d", cur_rx);
-             return 0;
-         }
-       }
+    if (!getNodeByStreamType(VOICE_CALL) && !getNodeByStreamType(PCM_PLAY) && !getNodeByStreamType(FM_RADIO)) {
+        if (anc_running == false) {
+            if (enableDevice(cur_rx, 0)) {
+                LOGE("Disabling device failed for cur_rx %d", cur_rx);
+                return 0;
+            }
+        }
     }
 
     mStandby = true;
@@ -1880,7 +1880,7 @@ Error:
 status_t AudioHardware::AudioStreamOutMSM72xx::standby()
 {
     Routing_table* temp = NULL;
-    LOGV("Out::standby()");
+    LOGD("AudioStreamOutMSM72xx::standby()");
     status_t status = NO_ERROR;
 
     temp = getNodeByStreamType(PCM_PLAY);
@@ -1888,7 +1888,7 @@ status_t AudioHardware::AudioStreamOutMSM72xx::standby()
     if(temp == NULL)
         return NO_ERROR;
 
-    LOGV("Deroute pcm stream");
+    LOGD("Deroute pcm stream");
     if(msm_route_stream(PCM_PLAY, temp->dec_id,DEV_ID(temp->dev_id), 0)) {
         LOGE("could not set stream routing\n");
         deleteFromTable(PCM_PLAY);
@@ -2763,7 +2763,7 @@ status_t AudioHardware::AudioStreamInMSM72xx::standby()
         }
         LOGV("Disable device");
         deleteFromTable(PCM_REC);
-        if(!getNodeByStreamType(VOICE_CALL) && !getNodeByStreamType(LPA_DECODE)) {
+        if(!getNodeByStreamType(VOICE_CALL)) {
             if(enableDevice(cur_tx, 0)) {
                 LOGE("Disabling device failed for cur_tx %d", cur_tx);
                 return 0;
