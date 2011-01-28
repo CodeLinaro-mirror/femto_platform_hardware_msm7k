@@ -830,9 +830,18 @@ size_t AudioHardware::getInputBufferSize(uint32_t sampleRate, int format, int ch
     else if (format == AudioSystem::AAC)
        return 2048;
     else
-       return 2048*channelCount;
+    {
+     /*
+       Return pcm record buffer size based on the sampling rate:
+       If sampling rate >= 44.1 Khz, use 512 samples/channel pcm recording and
+       If sampling rate < 44.1 Khz, use 256 samples/channel pcm recording
+     */
+       if(sampleRate>=44100)
+           return 1024*channelCount;
+       else
+           return 512*channelCount;
+    }
 }
-
 static status_t set_volume_rpc(uint32_t device,
                                uint32_t method,
                                uint32_t volume)
@@ -1860,6 +1869,15 @@ status_t AudioHardware::AudioStreamInMSM72xx::set(
         config.buffer_size = bufferSize();
         config.buffer_count = 2;
         config.codec_type = CODEC_TYPE_PCM;
+       /*
+         Configure pcm record buffer size based on the sampling rate:
+         If sampling rate >= 44.1 Khz, use 512 samples/channel pcm recording and
+         If sampling rate < 44.1 Khz, use 256 samples/channel pcm recording
+       */
+        if(*pRate>=44100)
+            config.buffer_size = 1024 * AudioSystem::popCount(*pChannels);
+        else
+            config.buffer_size = 512 * AudioSystem::popCount(*pChannels);
         status = ioctl(mFd, AUDIO_SET_CONFIG, &config);
         if (status < 0) {
             LOGE("Cannot set config");
