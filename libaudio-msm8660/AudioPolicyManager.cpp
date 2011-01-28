@@ -450,7 +450,7 @@ void AudioPolicyManager::setPhoneState(int state)
         // force routing command to audio hardware when starting a call
         // even if no device change is needed
         force = true;
-    } else if ((oldState == AudioSystem::MODE_IN_CALL) && (state != AudioSystem::MODE_IN_CALL)) {
+    } else if ((oldState == AudioSystem::MODE_IN_CALL) && (state == AudioSystem::MODE_NORMAL)) {
         LOGV("  Exiting call in setPhoneState()");
         // force routing command to audio hardware when exiting a call
         // even if no device change is needed
@@ -485,7 +485,9 @@ void AudioPolicyManager::setPhoneState(int state)
         if (newDevice == 0) {
             newDevice = hwOutputDesc->device();
         }
-        force = true;
+        if(state == AudioSystem::MODE_NORMAL) {
+            force = true;
+        }
     }
 
     // when changing from ring tone to in call mode, mute the ringing tone
