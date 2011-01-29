@@ -92,6 +92,7 @@ static uint32_t SND_DEVICE_FM_HEADSET= 5;
 static uint32_t SND_DEVICE_BT= 6;
 static uint32_t SND_DEVICE_BT_EC_OFF=-1;
 static uint32_t SND_DEVICE_HEADSET_AND_SPEAKER=7;
+static uint32_t SND_DEVICE_NO_MIC_HEADSET= 8;
 static uint32_t SND_DEVICE_IN_S_SADC_OUT_HANDSET=9;
 static uint32_t SND_DEVICE_IN_S_SADC_OUT_SPEAKER_PHONE=10;
 static uint32_t SND_DEVICE_TTY_HEADSET=11;
@@ -99,7 +100,6 @@ static uint32_t SND_DEVICE_TTY_HCO=12;
 static uint32_t SND_DEVICE_TTY_VCO=13;
 static uint32_t SND_DEVICE_TTY_FULL=14;
 static uint32_t SND_DEVICE_CARKIT=-1;
-static uint32_t SND_DEVICE_NO_MIC_HEADSET=-1;
 static uint32_t SND_DEVICE_HDMI=15;
 
 static uint32_t DEVICE_HANDSET_RX = 0; // handset_rx
@@ -975,6 +975,11 @@ static status_t do_route_audio_rpc(uint32_t device,
         new_rx_device = DEVICE_HEADSET_RX;
         new_tx_device = DEVICE_HEADSET_TX;
         LOGV("In HEADSET");
+    }
+    else if(device == SND_DEVICE_NO_MIC_HEADSET) {
+        new_rx_device = DEVICE_HEADSET_RX;
+        new_tx_device = DEVICE_HANDSET_TX;
+        LOGV("In NO MIC HEADSET");
     }
     else if (device == SND_DEVICE_FM_HANDSET) {
         fm_device = DEVICE_FMRADIO_HANDSET_RX;
