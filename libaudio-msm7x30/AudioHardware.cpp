@@ -16,7 +16,7 @@
 
 #include <math.h>
 
-#define LOG_NDEBUG 0
+//#define LOG_NDEBUG 0
 #define LOG_NDDEBUG 0
 
 #define LOG_TAG "AudioHardwareMSM7X30"
@@ -434,7 +434,7 @@ static status_t updateDeviceInfo(int rx_device,int tx_device) {
         temp_head = temp_head->next;
     }
 
-    LOGD("updateDeviceInfo: X cur_rx %d cur_tx", cur_rx, cur_tx);
+    LOGD("updateDeviceInfo: X cur_rx %d cur_tx %d", cur_rx, cur_tx);
     return NO_ERROR;
 }
 
@@ -1244,7 +1244,7 @@ status_t AudioHardware::enableFM(int sndDevice)
            goto Error;
     }
     addToTable(session_id,cur_rx,INVALID_DEVICE,FM_RADIO,true);
-    if(sndDevice == mCurSndDevice) {
+    if(sndDevice == mCurSndDevice || mCurSndDevice == -1) {
         enableDevice(cur_rx, 1);
         msm_route_stream(PCM_PLAY,session_id,DEV_ID(cur_rx),1);
     }
@@ -1395,7 +1395,7 @@ status_t AudioHardware::AudioSessionOutMSM7xxx::standby()
     if(temp == NULL)
         return NO_ERROR;
 
-    LOGV("Deroute lpa playback stream");
+    LOGD("Deroute lpa playback stream");
     if(msm_route_stream(PCM_PLAY, temp->dec_id,DEV_ID(temp->dev_id), 0)) {
         LOGE("could not set stream routing\n");
         deleteFromTable(LPA_DECODE);
@@ -1636,7 +1636,7 @@ status_t AudioHardware::AudioStreamOutMSM72xx::standby()
     if(temp == NULL)
         return NO_ERROR;
 
-    LOGV("Deroute pcm stream");
+    LOGD("Deroute pcm out stream");
     if(msm_route_stream(PCM_PLAY, temp->dec_id,DEV_ID(temp->dev_id), 0)) {
         LOGE("could not set stream routing\n");
         deleteFromTable(PCM_PLAY);
@@ -2492,7 +2492,7 @@ status_t AudioHardware::AudioStreamInMSM72xx::standby()
         return NO_ERROR;
 
     if(isDriverClosed){
-        LOGV("Deroute pcm stream");
+        LOGD("Deroute pcm in stream");
         if(msm_route_stream(PCM_REC, temp->dec_id,DEV_ID(temp->dev_id), 0)) {
             LOGE("could not set stream routing\n");
             deleteFromTable(PCM_REC);

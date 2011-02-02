@@ -1474,7 +1474,7 @@ status_t AudioHardware::enableFM(int sndDevice)
            goto Error;
     }
     addToTable(session_id,cur_rx,INVALID_DEVICE,FM_RADIO,true);
-    if(sndDevice == mCurSndDevice) {
+    if(sndDevice == mCurSndDevice || mCurSndDevice == -1) {
         enableDevice(cur_rx, 1);
         acdb_loader_send_audio_cal(ACDB_ID(cur_rx), CAPABILITY(cur_rx));
         msm_route_stream(PCM_PLAY,session_id,DEV_ID(cur_rx),1);
