@@ -115,8 +115,8 @@ static uint32_t SND_DEVICE_TTY_FULL                   = 14;
 static uint32_t SND_DEVICE_HDMI                       = 15;
 static uint32_t SND_DEVICE_CARKIT                     = -1;
 static uint32_t SND_DEVICE_ANC_HEADSET                = 16;
-static uint32_t SND_DEVICE_NO_MIC_ANC_HEADSET         = 16;
-static uint32_t SND_DEVICE_ANC_HEADSET_AND_SPEAKER    = 17;
+static uint32_t SND_DEVICE_NO_MIC_ANC_HEADSET         = 17;
+static uint32_t SND_DEVICE_ANC_HEADSET_AND_SPEAKER    = 18;
 
 static uint32_t DEVICE_HANDSET_RX            = 0; // handset_rx
 static uint32_t DEVICE_HANDSET_TX            = 1;//handset_tx
@@ -1190,6 +1190,11 @@ static status_t do_route_audio_rpc(uint32_t device,
         new_rx_device = DEVICE_ANC_HEADSET_STEREO_RX;
         new_tx_device = DEVICE_ANC_HEADSET_TX;
         LOGI("In ANC HEADSET");
+    }
+    else if(device == SND_DEVICE_NO_MIC_ANC_HEADSET) {
+        new_rx_device = DEVICE_ANC_HEADSET_STEREO_RX;
+        new_tx_device = DEVICE_HANDSET_TX;
+        LOGI("In ANC HEADPhone");
     }
     if(new_rx_device != INVALID_DEVICE)
         LOGD("new_rx = %d", DEV_ID(new_rx_device));
