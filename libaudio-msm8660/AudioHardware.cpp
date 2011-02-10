@@ -134,10 +134,10 @@ static uint32_t DEVICE_TTY_HEADSET_MONO_TX   = 12; //tty_headset_mono_tx
 static uint32_t DEVICE_SPEAKER_HEADSET_RX    = 13; //headset_stereo_speaker_stereo_rx
 static uint32_t DEVICE_FMRADIO_STEREO_TX     = 14;
 static uint32_t DEVICE_HDMI_STERO_RX         = 15; //hdmi_stereo_rx
+static uint32_t DEVICE_ANC_HEADSET_STEREO_RX = 16; //ANC RX
 static uint32_t DEVICE_BT_SCO_RX             = 17; //bt_sco_rx
 static uint32_t DEVICE_BT_SCO_TX             = 18; //bt_sco_tx
-static uint32_t DEVICE_ANC_HEADSET_STEREO_RX = 16; //ANC RX
-static uint32_t DEVICE_ANC_HEADSET_TX        = 19; //ANC TX
+
 
 static uint32_t FLUENCE_MODE_ENDFIRE   = 0;
 static uint32_t FLUENCE_MODE_BROADSIDE = 1;
@@ -677,9 +677,6 @@ AudioHardware::AudioHardware() :
             else if(strcmp((char*)name[i],"anc_headset_stereo_rx") == 0) {
                 index = DEVICE_ANC_HEADSET_STEREO_RX;
             }
-            else if(strcmp((char*)name[i],"ancheadset_tx") == 0) {
-                index = DEVICE_ANC_HEADSET_TX;
-            }
             else
                 continue;
             LOGV("index = %d",index);
@@ -1184,7 +1181,7 @@ static status_t do_route_audio_rpc(uint32_t device,
     }
     else if(device == SND_DEVICE_ANC_HEADSET) {
         new_rx_device = DEVICE_ANC_HEADSET_STEREO_RX;
-        new_tx_device = DEVICE_ANC_HEADSET_TX;
+        new_tx_device = DEVICE_HEADSET_TX;
         LOGI("In ANC HEADSET");
     }
     else if(device == SND_DEVICE_ANC_HEADSET_AND_SPEAKER) {
@@ -1321,15 +1318,8 @@ status_t AudioHardware::doRouting(AudioStreamInMSM72xx *input)
                     sndDevice = SND_DEVICE_HEADSET;
                 }
             } else if (inputDevice & AudioSystem::DEVICE_IN_ANC_HEADSET) {
-                if ((outputDevices & AudioSystem::DEVICE_OUT_ANC_HEADSET)&&
-                    (outputDevices & AudioSystem::DEVICE_OUT_SPEAKER)) {
-                    LOGI("Routing audio to ANC Headset and Speaker\n");
-                    sndDevice = SND_DEVICE_ANC_HEADSET_AND_SPEAKER;
-                    audProcess = (ADRC_ENABLE | EQ_ENABLE | RX_IIR_ENABLE | MBADRC_ENABLE);
-                } else {
                     LOGI("Routing audio to ANC Headset\n");
                     sndDevice = SND_DEVICE_ANC_HEADSET;
-                }
             } else {
                     LOGI("Routing audio to Handset\n");
                     sndDevice = SND_DEVICE_HANDSET;
@@ -1372,12 +1362,7 @@ status_t AudioHardware::doRouting(AudioStreamInMSM72xx *input)
             LOGI("Routing audio to Wired Headset and Speaker\n");
             sndDevice = SND_DEVICE_HEADSET_AND_SPEAKER;
             audProcess = (ADRC_ENABLE | EQ_ENABLE | RX_IIR_ENABLE | MBADRC_ENABLE);
-        }  else if ((outputDevices & AudioSystem::DEVICE_OUT_ANC_HEADSET)&&
-                   (outputDevices & AudioSystem::DEVICE_OUT_SPEAKER)) {
-            LOGV("Routing audio to ANC Headset and Speaker\n");
-            sndDevice = SND_DEVICE_ANC_HEADSET_AND_SPEAKER;
-            audProcess = (ADRC_ENABLE | EQ_ENABLE | RX_IIR_ENABLE | MBADRC_ENABLE);
-        } else if (outputDevices & AudioSystem::DEVICE_OUT_WIRED_HEADPHONE) {
+        }   else if (outputDevices & AudioSystem::DEVICE_OUT_WIRED_HEADPHONE) {
             if (outputDevices & AudioSystem::DEVICE_OUT_SPEAKER) {
                 LOGI("Routing audio to No microphone Wired Headset and Speaker (%d,%x)\n", mMode, outputDevices);
                 sndDevice = SND_DEVICE_HEADSET_AND_SPEAKER;
