@@ -328,6 +328,7 @@ private:
     bool        checkOutputStandby();
     status_t    doRouting(AudioStreamInMSM72xx *input);
     status_t    enableFM(int sndDevice);
+    status_t enableComboDevice(uint32_t sndDevice, bool enableOrDisable);
     status_t    disableFM();
     AudioStreamInMSM72xx*   getActiveInput_l();
 
