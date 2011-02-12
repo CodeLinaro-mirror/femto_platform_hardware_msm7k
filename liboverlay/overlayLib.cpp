@@ -134,6 +134,31 @@ bool overlay::is3DTV() {
     return (is3DTV == '0') ? false : true;
 }
 
+bool overlay::isPanel3D() {
+    int fd = open("/dev/graphics/fb0", O_RDWR, 0);
+    if (fd < 0) {
+        reportError("Can't open framebuffer 0");
+        return false;
+    }
+    fb_fix_screeninfo finfo;
+    if (ioctl(fd, FBIOGET_FSCREENINFO, &finfo) == -1) {
+        reportError("FBIOGET_FSCREENINFO on fb0 failed");
+        close(fd);
+        fd = -1;
+        return false;
+    }
+    return (FB_TYPE_3D_PANEL == finfo.type) ? true : false;
+}
+
+bool overlay::usePanel3D() {
+    if(!isPanel3D())
+        return false;
+    char value[PROPERTY_VALUE_MAX];
+    property_get("persist.user.panel3D", value, "0");
+    int usePanel3D = atoi(value);
+    return usePanel3D ? true : false;
+}
+
 bool overlay::send3DInfoPacket (unsigned int format3D) {
     FILE *fp = fopen(FORMAT_3D_FILE, "wb");
     if (fp) {
@@ -146,14 +171,28 @@ bool overlay::send3DInfoPacket (unsigned int format3D) {
     return false;
 }
 
-unsigned int overlay::getOverlayConfig (unsigned int format3D) {
-    bool isTV3D = false, isHDMI = false;
+bool overlay::enableBarrier (unsigned int orientation) {
+    FILE *fp = fopen(BARRIER_FILE, "wb");
+    if (fp) {
+        fprintf(fp, "%d", orientation);
+        fclose(fp);
+        fp = NULL;
+        return true;
+    }
+    LOGE("%s:no sysfs entry for enabling barriers on 3D panel!", __func__);
+    return false;
+}
+
+unsigned int overlay::getOverlayConfig (unsigned int format3D, bool poll,
+                                                               bool isHDMI) {
+    bool isTV3D = false;
     unsigned int curState = 0;
-    isHDMI = overlay::isHDMIConnected();
+    if (poll)
+        isHDMI = overlay::isHDMIConnected();
     if (isHDMI) {
         LOGD("%s: HDMI connected... checking the TV type", __func__);
-        isTV3D = overlay::is3DTV();
         if (format3D) {
+            isTV3D = is3DTV();
             if (isTV3D)
                 curState = OV_3D_VIDEO_3D_TV;
             else
@@ -162,8 +201,12 @@ unsigned int overlay::getOverlayConfig (unsigned int format3D) {
             curState = OV_2D_VIDEO_ON_TV;
     } else {
         LOGD("%s: HDMI not connected...", __func__);
+        bool use3DPanel = usePanel3D();
         if(format3D)
-            curState = OV_3D_VIDEO_2D_PANEL;
+            if (use3DPanel)
+                curState = OV_3D_VIDEO_3D_PANEL;
+            else
+                curState = OV_3D_VIDEO_2D_PANEL;
         else
             curState = OV_2D_VIDEO_ON_PANEL;
     }
@@ -171,7 +214,7 @@ unsigned int overlay::getOverlayConfig (unsigned int format3D) {
 }
 
 Overlay::Overlay() : mChannelUP(false), mHDMIConnected(false), mS3DFormat(0),
-                mSrcWidth(0), mSrcHeight(0) {
+                mState(-1), mSrcWidth(0), mSrcHeight(0) {
 }
 
 Overlay::~Overlay() {
@@ -195,44 +238,19 @@ bool Overlay::startChannel(int w, int h, int format, int fbnum,
     mSrcHeight = h;
     if (format3D)
         zorder = channel;
-    mChannelUP = objOvCtrlChannel[channel].startControlChannel(w, h, format, fbnum,
-                                                   norot, uichannel, format3D, zorder, ignoreFB);
+    if (mState == -1)
+        mState = OV_UI_MIRROR_TV;
+    mChannelUP = objOvCtrlChannel[channel].startControlChannel(w, h, format,
+                           fbnum, norot, uichannel, format3D, zorder, ignoreFB);
     if (!mChannelUP) {
         LOGE("startChannel for fb%d failed", fbnum);
         return mChannelUP;
     }
-    return objOvDataChannel[channel].startDataChannel(objOvCtrlChannel[channel], fbnum,
-                                            norot, uichannel, num_buffers);
-}
-
-bool Overlay::startChannelHDMI(int w, int h, int format, bool norot) {
-
-    bool ret = startChannel(w, h, format, FRAMEBUFFER_0, norot);
-    if(ret) {
-        ret = startChannel(w, h, format, FRAMEBUFFER_1, true, 0, 0, VG1_PIPE);
-    }
-    return ret;
-}
-
-bool Overlay::startChannelS3D(int w, int h, int format, bool norot) {
-    bool ret = false;
-    // Start  both the channels for the S3D content
-    if (mS3DFormat & HAL_3D_OUT_MONOSCOPIC_MASK)
-        ret = startChannel(w, h, format, FRAMEBUFFER_0, norot, 0, mS3DFormat, VG0_PIPE);
-    else
-        ret = startChannel(w, h, format, FRAMEBUFFER_1, norot, 0, mS3DFormat, VG0_PIPE);
-    if (ret) {
-        ret = startChannel(w, h, format, FRAMEBUFFER_1, norot, 0, mS3DFormat, VG1_PIPE);
-    }
-    if (!ret) {
-        closeChannel();
-    } else if (!(mS3DFormat & HAL_3D_OUT_MONOSCOPIC_MASK))
-        ret = overlay::send3DInfoPacket(mS3DFormat & OUTPUT_MASK_3D);
-    return ret;
+    return objOvDataChannel[channel].startDataChannel(objOvCtrlChannel[channel],
+                                         fbnum, norot, uichannel, num_buffers);
 }
 
 bool Overlay::closeChannel() {
-
     if (!mChannelUP)
         return true;
 
@@ -246,10 +264,13 @@ bool Overlay::closeChannel() {
     mChannelUP = false;
     mHDMIConnected = false;
     mS3DFormat = 0;
+    mState = 0;
     return true;
 }
 
 bool Overlay::getPosition(int& x, int& y, uint32_t& w, uint32_t& h, int channel) {
+    if (mS3DFormat)
+        return false;
     return objOvCtrlChannel[channel].getPosition(x, y, w, h);
 }
 
@@ -258,38 +279,55 @@ bool Overlay::getOrientation(int& orientation, int channel) const {
 }
 
 bool Overlay::setPosition(int x, int y, uint32_t w, uint32_t h) {
-    if(mHDMIConnected) {
-        if(mS3DFormat) {
-            return setPositionS3D(x, y, w, h);
-        } else {
-            overlay_rect rect;
-            objOvCtrlChannel[VG1_PIPE].getAspectRatioPosition(mSrcWidth,
-                            mSrcHeight, &rect);
-            setChannelPosition(rect.x, rect.y, rect.w, rect.h, VG1_PIPE);
+    bool ret = false;
+    overlay_rect rect;
+    switch (mState) {
+    case OV_UI_MIRROR_TV:
+    case OV_2D_VIDEO_ON_PANEL:
+    case OV_3D_VIDEO_2D_PANEL:
+        return setChannelPosition(x, y, w, h, VG0_PIPE);
+        break;
+    case OV_2D_VIDEO_ON_TV:
+        objOvCtrlChannel[VG1_PIPE].getAspectRatioPosition(mSrcWidth, mSrcHeight,
+                                                            &rect);
+        setChannelPosition(rect.x, rect.y, rect.w, rect.h, VG1_PIPE);
+        return setChannelPosition(x, y, w, h, VG0_PIPE);
+        break;
+    case OV_3D_VIDEO_3D_PANEL:
+        for (int i = 0; i < NUM_CHANNELS; i++) {
+            if (!objOvCtrlChannel[i].useVirtualFB()) {
+                LOGE("%s: failed virtual fb for channel %d", __func__, i);
+                return false;
+            }
+            objOvCtrlChannel[i].getPositionS3D(i, 0x1, &rect);
+            if(!setChannelPosition(rect.x, rect.y, rect.w, rect.h, i)) {
+                LOGE("%s: failed for channel %d", __func__, i);
+                return false;
+            }
         }
+        break;
+    case OV_3D_VIDEO_2D_TV:
+    case OV_3D_VIDEO_3D_TV:
+        for (int i = 0; i < NUM_CHANNELS; i++) {
+            ret = objOvCtrlChannel[i].getPositionS3D(i, mS3DFormat, &rect);
+            if (!ret)
+                ret = setChannelPosition(x, y, w, h, i);
+            else
+                ret = setChannelPosition(rect.x, rect.y, rect.w, rect.h, i);
+            if (!ret) {
+                LOGE("%s: failed for channel %d", __func__, i);
+                return ret;
+            }
+        }
+        break;
+    default:
+        break;
     }
-    return setChannelPosition(x, y, w, h, VG0_PIPE);
+    return true;
 }
 
 bool Overlay::setChannelPosition(int x, int y, uint32_t w, uint32_t h, int channel) {
     return objOvCtrlChannel[channel].setPosition(x, y, w, h);
-}
-
-bool Overlay::setPositionS3D(int x, int y, uint32_t w, uint32_t h) {
-    bool ret = false;
-    for (int i = 0; i < NUM_CHANNELS; i++) {
-        overlay_rect rect;
-        ret = objOvCtrlChannel[i].getPositionS3D(i, mS3DFormat, &rect);
-        if (!ret)
-            ret = setChannelPosition(x, y, w, h, i);
-        else
-            ret = setChannelPosition(rect.x, rect.y, rect.w, rect.h, i);
-        if (!ret) {
-            LOGE("%s: failed for channel %d", __func__, i);
-            return ret;
-        }
-    }
-    return ret;
 }
 
 bool Overlay::setSource(uint32_t w, uint32_t h, int format, int orientation,
@@ -297,10 +335,12 @@ bool Overlay::setSource(uint32_t w, uint32_t h, int format, int orientation,
     // Separate the color format from the 3D format.
     // If there is 3D content; the effective format passed by the client is:
     // effectiveFormat = 3D_IN | 3D_OUT | ColorFormat
+    bool stateChange = false, ret = true;
     unsigned int format3D = FORMAT_3D(format);
     int colorFormat = COLOR_FORMAT(format);
     int fIn3D = FORMAT_3D_INPUT(format3D); // MSB 2 bytes are input format
     int fOut3D = FORMAT_3D_OUTPUT(format3D); // LSB 2 bytes are output format
+    int newState = mState;
     format3D = fIn3D | fOut3D;
     // Use the same in/out format if not mentioned
     if (!fIn3D) {
@@ -309,79 +349,113 @@ bool Overlay::setSource(uint32_t w, uint32_t h, int format, int orientation,
     if (!fOut3D) {
         format3D |= fIn3D >> SHIFT_3D; //Set the output format
     }
-    if (format3D) {
-        bool isTV3D = false;
-        if (hdmiConnected)
-            isTV3D = overlay::is3DTV();
-        if (!isTV3D) {
-            LOGD("Set the output format as monoscopic");
-            format3D = FORMAT_3D_INPUT(format3D) | HAL_3D_OUT_MONOSCOPIC_MASK;
-        }
+
+    if (mHDMIConnected != hdmiConnected || mState == -1) {
+        newState = getOverlayConfig (format3D, false, hdmiConnected);
+        stateChange = (mState == newState) ? false : true;
     }
-    int stateChanged = 0;
-    int hw_format = get_mdp_format(colorFormat);
-    int s3dChanged =0, hdmiChanged = 0;
-
-    if (format3D != mS3DFormat)
-       s3dChanged = 0x10;
-    if (hdmiConnected != mHDMIConnected)
-       hdmiChanged = 0x1;
-
-    stateChanged = s3dChanged|hdmiChanged;
-    if (stateChanged || !objOvCtrlChannel[0].setSource(w, h, colorFormat, orientation, ignoreFB)) {
+    if (!mS3DFormat || (mS3DFormat & HAL_3D_OUT_MONOSCOPIC_MASK)) {
+        if (mChannelUP)
+            ret = objOvCtrlChannel[0].setSource(w, h, colorFormat, orientation, ignoreFB);
+        else
+            ret = false;
+    }
+    if (stateChange || !(ret)) {
         closeChannel();
         mHDMIConnected = hdmiConnected;
+        mState = newState;
         mS3DFormat = format3D;
-
-        if (mHDMIConnected) {
-            if (mS3DFormat) {
-                // Start both the VG pipes
-                return startChannelS3D(w, h, colorFormat, !orientation);
-            } else {
-                return startChannelHDMI(w, h, colorFormat, !orientation);
+        if (mState == OV_3D_VIDEO_2D_PANEL || mState == OV_3D_VIDEO_2D_TV) {
+            LOGI("3D content on 2D display: set the output format as monoscopic");
+            mS3DFormat = FORMAT_3D_INPUT(format3D) | HAL_3D_OUT_MONOSCOPIC_MASK;
+        }
+        bool noRot = !orientation;
+        switch(mState) {
+        case OV_2D_VIDEO_ON_PANEL:
+        case OV_3D_VIDEO_2D_PANEL:
+            return startChannel(w, h, colorFormat, FRAMEBUFFER_0, noRot, false,
+                               mS3DFormat, VG0_PIPE, ignoreFB, num_buffers);
+            break;
+        case OV_3D_VIDEO_3D_PANEL:
+            for (int i=0; i<NUM_CHANNELS; i++) {
+                if(!startChannel(w, h, colorFormat, FRAMEBUFFER_0, false, false,
+                                 mS3DFormat, i, ignoreFB, num_buffers)) {
+                    LOGE("%s:failed to open channel %d", __func__, i);
+                    return false;
+                }
             }
-        } else {
-            return startChannel(w, h, colorFormat, 0, !orientation,
-                                false, 0, VG0_PIPE, ignoreFB, num_buffers);
+            break;
+        case OV_2D_VIDEO_ON_TV:
+        case OV_3D_VIDEO_2D_TV:
+            for (int i=0; i<NUM_CHANNELS; i++) {
+                if (FRAMEBUFFER_1 == i)
+                    noRot = true;
+                if(!startChannel(w, h, colorFormat, i, noRot, false, mS3DFormat,
+                                 i, ignoreFB, num_buffers)) {
+                    LOGE("%s:failed to open channel %d", __func__, i);
+                    return false;
+                }
+            }
+            overlay_rect rect;
+            objOvCtrlChannel[VG1_PIPE].getAspectRatioPosition(w, h, &rect);
+            return setChannelPosition(rect.x, rect.y, rect.w, rect.h, VG1_PIPE);
+            break;
+        case OV_3D_VIDEO_3D_TV:
+            for (int i=0; i<NUM_CHANNELS; i++) {
+                if(!startChannel(w, h, colorFormat, FRAMEBUFFER_1, true, false,
+                                 mS3DFormat, i, ignoreFB, num_buffers)) {
+                    LOGE("%s:failed to open channel %d", __func__, i);
+                    return false;
+                }
+                send3DInfoPacket(mS3DFormat & OUTPUT_MASK_3D);
+            }
+            break;
+        default:
+            break;
         }
     }
-    else
-        return true;
+    return true;
 }
 
 bool Overlay::setCrop(uint32_t x, uint32_t y, uint32_t w, uint32_t h) {
     if (!mChannelUP)
         return false;
-    bool ret;
     overlay_rect rect, inRect;
     inRect.x = x; inRect.y = y; inRect.w = w; inRect.h = h;
     mSrcWidth = w;
     mSrcHeight = h;
-
-    if (mHDMIConnected) {
-        if (mS3DFormat) {
-            // Set the crop for both VG pipes
-            for (int i = 0; i < NUM_CHANNELS; i++) {
-                objOvDataChannel[i].getCropS3D(&inRect, i, mS3DFormat, &rect);
-                ret = setChannelCrop(rect.x, rect.y, rect.w, rect.h, i);
-                if (!ret) {
-                    LOGE("%s: Failure for channel %d", __func__, i);
-                    return ret;
-                }
-            }
-            return ret;
-        } else {
-            ret = setChannelCrop(x, y, w, h, VG1_PIPE);
-            if (!ret) {
-                LOGE("%s: Failure for channel 1", __func__);
-                return ret;
-            }
-        }
-    } else if (mS3DFormat & HAL_3D_OUT_MONOSCOPIC_MASK) {
+    switch (mState) {
+    case OV_UI_MIRROR_TV:
+    case OV_2D_VIDEO_ON_PANEL:
+        return setChannelCrop(x, y, w, h, VG0_PIPE);
+        break;
+    case OV_3D_VIDEO_2D_PANEL:
         objOvDataChannel[VG0_PIPE].getCropS3D(&inRect, VG0_PIPE, mS3DFormat, &rect);
         return setChannelCrop(rect.x, rect.y, rect.w, rect.h, VG0_PIPE);
+        break;
+    case OV_2D_VIDEO_ON_TV:
+        for (int i=0; i<NUM_CHANNELS; i++) {
+            if(!setChannelCrop(x, y, w, h, i)) {
+                LOGE("%s: failed for pipe %d", __func__, i);
+                return false;
+            }
+        }
+        break;
+    case OV_3D_VIDEO_3D_PANEL:
+    case OV_3D_VIDEO_2D_TV:
+    case OV_3D_VIDEO_3D_TV:
+        for (int i=0; i<NUM_CHANNELS; i++) {
+            objOvDataChannel[i].getCropS3D(&inRect, i, mS3DFormat, &rect);
+            if(!setChannelCrop(rect.x, rect.y, rect.w, rect.h, i)) {
+                LOGE("%s: failed for pipe %d", __func__, i);
+                return false;
+            }
+        }
+        break;
+    default:
+        break;
     }
-    return setChannelCrop(x, y, w, h, VG0_PIPE);
+    return true;
 }
 
 bool Overlay::setChannelCrop(uint32_t x, uint32_t y, uint32_t w, uint32_t h, int channel) {
@@ -389,23 +463,27 @@ bool Overlay::setChannelCrop(uint32_t x, uint32_t y, uint32_t w, uint32_t h, int
 }
 
 bool Overlay::setParameter(int param, int value) {
-    if (mS3DFormat && mHDMIConnected)
-        return setParameterS3D(param, value);
-    else {
+    switch (mState) {
+    case OV_UI_MIRROR_TV:
+    case OV_2D_VIDEO_ON_PANEL:
+    case OV_3D_VIDEO_2D_PANEL:
         return objOvCtrlChannel[VG0_PIPE].setParameter(param, value);
+        break;
+    case OV_2D_VIDEO_ON_TV:
+    case OV_3D_VIDEO_3D_PANEL:
+    case OV_3D_VIDEO_2D_TV:
+    case OV_3D_VIDEO_3D_TV:
+        for (int i=0; i<NUM_CHANNELS; i++) {
+            if(!objOvCtrlChannel[i].setParameter(param, value)) {
+                LOGE("%s:failed for channel %d", __func__, i);
+                return false;
+            }
+        }
+        break;
+    default:
+        break;
     }
-}
-
-bool Overlay::setParameterS3D(int param, int value) {
-    bool ret = false;
-    if (mHDMIConnected) {
-        // Set the S3D parameter for both VG pipes
-        ret = objOvCtrlChannel[VG0_PIPE].setParameter(param, value);
-        if (ret)
-            ret = objOvCtrlChannel[VG1_PIPE].setParameter(param, value);
-    }
-
-    return ret;
+    return true;
 }
 
 bool Overlay::setOrientation(int value, int channel) {
@@ -425,16 +503,30 @@ bool Overlay::queueBuffer(buffer_handle_t buffer) {
                                    <private_handle_t const*>(buffer);
     const size_t offset = hnd->offset;
     const int fd = hnd->fd;
-    bool ret = true;
-
-    if (mHDMIConnected) {
-        // Queue the buffer on VG1 pipe
-        ret = queueBuffer(fd, offset, VG1_PIPE);
+    switch (mState) {
+    case OV_UI_MIRROR_TV:
+    case OV_2D_VIDEO_ON_PANEL:
+    case OV_3D_VIDEO_2D_PANEL:
+        if(!queueBuffer(fd, offset, VG0_PIPE)) {
+            LOGE("%s:failed for channel 0", __func__);
+            return false;
+        }
+        break;
+    case OV_2D_VIDEO_ON_TV:
+    case OV_3D_VIDEO_3D_PANEL:
+    case OV_3D_VIDEO_2D_TV:
+    case OV_3D_VIDEO_3D_TV:
+        for (int i=0; i<NUM_CHANNELS; i++) {
+            if(!queueBuffer(fd, offset, i)) {
+                LOGE("%s:failed for channel %d", __func__, i);
+                return false;
+            }
+        }
+        break;
+    default:
+        break;
     }
-    if (ret && setFd(fd)) {
-        return queueBuffer(offset);
-    }
-    return false;
+    return true;
 }
 
 bool Overlay::queueBuffer(int fd, uint32_t offset, int channel) {
@@ -454,6 +546,7 @@ bool Overlay::queueBuffer(int fd, uint32_t offset, int channel) {
 
 OverlayControlChannel::OverlayControlChannel() : mNoRot(false), mFD(-1), mRotFD(-1), mFormat3D(0) {
     memset(&mOVInfo, 0, sizeof(mOVInfo));
+    memset(&m3DOVInfo, 0, sizeof(m3DOVInfo));
     memset(&mRotInfo, 0, sizeof(mRotInfo));
 }
 
@@ -465,7 +558,7 @@ OverlayControlChannel::~OverlayControlChannel() {
 bool OverlayControlChannel::getAspectRatioPosition(int w, int h, overlay_rect *rect)
 {
     int width = w, height = h, x, y;
-    int fbWidth	 = getFBWidth();
+    int fbWidth  = getFBWidth();
     int fbHeight = getFBHeight();
     // width and height for YUV TILE format
     int tempWidth = w, tempHeight = h;
@@ -618,8 +711,8 @@ bool OverlayControlChannel::setOverlayInformation(int w, int h,
     mOVInfo.src_rect.y = 0;
     mOVInfo.dst_rect.x = 0;
     mOVInfo.dst_rect.y = 0;
-    mOVInfo.dst_rect.w = w;
-    mOVInfo.dst_rect.h = h;
+    mOVInfo.dst_rect.w = mFBWidth;
+    mOVInfo.dst_rect.h = mFBHeight;
     if(format == MDP_Y_CRCB_H2V2_TILE) {
         if (mNoRot) {
            mOVInfo.src_rect.w = w - ( (((w-1)/64 +1)*64) - w);
@@ -657,7 +750,6 @@ bool OverlayControlChannel::setOverlayInformation(int w, int h,
 bool OverlayControlChannel::startOVRotatorSessions(int w, int h,
                                           int format) {
     bool ret = true;
-
     if (!mNoRot) {
         mRotInfo.src.format = format;
         mRotInfo.src.width = w;
@@ -754,10 +846,16 @@ bool OverlayControlChannel::closeControlChannel() {
     }
 
     int ovid = mOVInfo.id;
-    int ret = ioctl(mFD, MSMFB_OVERLAY_UNSET, &ovid);
+    ioctl(mFD, MSMFB_OVERLAY_UNSET, &ovid);
+    if (m3DOVInfo.is_3d) {
+        m3DOVInfo.is_3d = 0;
+        ioctl(mFD, MSMFB_OVERLAY_3D, &m3DOVInfo);
+    }
+
     close(mFD);
     memset(&mOVInfo, 0, sizeof(mOVInfo));
     memset(&mRotInfo, 0, sizeof(mRotInfo));
+    memset(&m3DOVInfo, 0, sizeof(m3DOVInfo));
     mFD = -1;
 
     return true;
@@ -857,6 +955,18 @@ void OverlayControlChannel::swapOVRotWidthHeight() {
     tmp = mRotInfo.dst.width;
     mRotInfo.dst.width = mRotInfo.dst.height;
     mRotInfo.dst.height = tmp;
+}
+
+bool OverlayControlChannel::useVirtualFB() {
+    if(!m3DOVInfo.is_3d) {
+        m3DOVInfo.is_3d = 1;
+        mFBWidth *= 2;
+        mFBHeight /= 2;
+        m3DOVInfo.width = mFBWidth;
+        m3DOVInfo.height = mFBHeight;
+        return ioctl(mFD, MSMFB_OVERLAY_3D, &m3DOVInfo) ? false : true;
+    }
+    return true;
 }
 
 bool OverlayControlChannel::setParameter(int param, int value, bool fetch) {
