@@ -103,6 +103,8 @@ static uint32_t SND_DEVICE_TTY_VCO=13;
 static uint32_t SND_DEVICE_TTY_FULL=14;
 static uint32_t SND_DEVICE_CARKIT=-1;
 static uint32_t SND_DEVICE_HDMI=15;
+static uint32_t SND_DEVICE_FM_TX=16;
+static uint32_t SND_DEVICE_FM_TX_AND_SPEAKER=17;
 
 static uint32_t DEVICE_HANDSET_RX = 0; // handset_rx
 static uint32_t DEVICE_HANDSET_TX = 1;//handset_tx
@@ -122,6 +124,7 @@ static uint32_t DEVICE_BT_SCO_TX = 18; //bt_sco_tx
 static uint32_t DEVICE_SPEAKER_HEADSET_RX = 13; //headset_stereo_speaker_stereo_rx
 static uint32_t DEVICE_FMRADIO_STEREO_TX = 14;
 static uint32_t DEVICE_HDMI_STERO_RX = 15; //hdmi_stereo_rx
+static uint32_t DEVICE_FMRADIO_STEREO_RX = 16;
 static uint32_t DEVICE_COUNT = DEVICE_BT_SCO_TX +1;
 
 
@@ -159,8 +162,17 @@ LPA_DECODE,
 VOICE_CALL,
 FM_RADIO,
 FM_REC,
-FM_A2DP
+FM_A2DP,
+INVALID_STREAM
 };
+
+typedef struct ComboDeviceType
+{
+    uint32_t DeviceId;
+    STREAM_TYPES StreamType;
+}CurrentComboDeviceStruct;
+CurrentComboDeviceStruct CurrentComboDeviceData;
+Mutex   mComboDeviceLock;
 
 enum FM_STATE {
     FM_INVALID=1,
@@ -301,7 +313,7 @@ bool isDeviceListEmpty() {
 }
 
 int enableDevice(int device,short enable) {
-    LOGD("value of device and enable is %d %d",device,enable);
+    LOGD("value of device and enable is %d %d ALSA dev id:%d",device,enable,DEV_ID(device));
     if( msm_en_device(DEV_ID(device), enable)) {
         LOGE("msm_en_device(%d, %d) failed errno = %d",DEV_ID(device), enable, errno);
         return -1;
@@ -527,6 +539,8 @@ AudioHardware::AudioHardware() :
                 index = DEVICE_FMRADIO_STEREO_TX;
             else if(strcmp((char*)name[i],"hdmi_stereo_rx") == 0)
                 index = DEVICE_HDMI_STERO_RX;
+            else if(strcmp((char*)name[i],"fmradio_stereo_rx") == 0)
+                index = DEVICE_FMRADIO_STEREO_RX;
             else
                 continue;
             LOGV("index = %d",index);
@@ -540,6 +554,9 @@ AudioHardware::AudioHardware() :
             LOGV("class ID = %d,capablity = %d for device %d",device_list[index].class_id,device_list[index].capability,device_list[index].dev_id);
         }
         mInit = true;
+
+        CurrentComboDeviceData.DeviceId = INVALID_DEVICE;
+        CurrentComboDeviceData.StreamType = INVALID_STREAM;
 }
 
 AudioHardware::~AudioHardware()
@@ -1004,6 +1021,9 @@ static status_t do_route_audio_rpc(uint32_t device,
         new_rx_device = DEVICE_HDMI_STERO_RX;
         new_tx_device = cur_tx;
         LOGV("In DEVICE_HDMI_STERO_RX and cur_tx");
+    }else if(device == SND_DEVICE_FM_TX){
+        new_rx_device = DEVICE_FMRADIO_STEREO_RX;
+        LOGV("In DEVICE_FMRADIO_STEREO_RX and cur_tx");
     }
 
     if(new_rx_device != INVALID_DEVICE)
@@ -1178,6 +1198,12 @@ status_t AudioHardware::doRouting(AudioStreamInMSM72xx *input)
             LOGI("Routing audio to Wired Headset and Speaker\n");
             sndDevice = SND_DEVICE_HEADSET_AND_SPEAKER;
             audProcess = (ADRC_ENABLE | EQ_ENABLE | RX_IIR_ENABLE | MBADRC_ENABLE);
+        } else if ((outputDevices & AudioSystem::DEVICE_OUT_FM_TX) &&
+                   (outputDevices & AudioSystem::DEVICE_OUT_SPEAKER)) {
+            LOGI("Routing audio to FM Tx and Speaker\n");
+            sndDevice = SND_DEVICE_FM_TX_AND_SPEAKER;
+            enableComboDevice(sndDevice,1);
+            audProcess = (ADRC_ENABLE | EQ_ENABLE | RX_IIR_ENABLE | MBADRC_ENABLE);
         } else if (outputDevices & AudioSystem::DEVICE_OUT_WIRED_HEADPHONE) {
             if (outputDevices & AudioSystem::DEVICE_OUT_SPEAKER) {
                 LOGI("Routing audio to No microphone Wired Headset and Speaker (%d,%x)\n", mMode, outputDevices);
@@ -1199,6 +1225,10 @@ status_t AudioHardware::doRouting(AudioStreamInMSM72xx *input)
             LOGI("Routing audio to Handset\n");
             sndDevice = SND_DEVICE_HANDSET;
             audProcess = (ADRC_ENABLE | EQ_ENABLE | RX_IIR_ENABLE | MBADRC_ENABLE);
+        }else if(outputDevices & AudioSystem::DEVICE_OUT_FM_TX){
+            LOGI("Routing audio to FM Tx Device\n");
+            sndDevice = SND_DEVICE_FM_TX;
+            audProcess = (ADRC_ENABLE | EQ_ENABLE | RX_IIR_ENABLE | MBADRC_ENABLE);
         }
     }
 
@@ -1217,12 +1247,117 @@ status_t AudioHardware::doRouting(AudioStreamInMSM72xx *input)
     if ((mFmFd != -1) && !(outputDevices & AudioSystem::DEVICE_OUT_FM)){
         disableFM();
     }
+
+    if ((CurrentComboDeviceData.DeviceId == INVALID_DEVICE) &&
+        (sndDevice == SND_DEVICE_FM_TX_AND_SPEAKER )){
+        /* speaker rx is already enabled change snd device to the fm tx
+         * device and let the flow take the regular route to
+         * updatedeviceinfo().
+         */
+        Mutex::Autolock lock_1(mComboDeviceLock);
+
+        CurrentComboDeviceData.DeviceId = SND_DEVICE_FM_TX_AND_SPEAKER;
+        sndDevice = DEVICE_FMRADIO_STEREO_RX;
+    }
+    else if(CurrentComboDeviceData.DeviceId != INVALID_DEVICE){
+        /* time to disable the combo device */
+        enableComboDevice(CurrentComboDeviceData.DeviceId,0);
+        Mutex::Autolock lock_2(mComboDeviceLock);
+        CurrentComboDeviceData.DeviceId = INVALID_DEVICE;
+        CurrentComboDeviceData.StreamType = INVALID_STREAM;
+    }
+
     if (sndDevice != -1 && sndDevice != mCurSndDevice) {
         ret = doAudioRouteOrMute(sndDevice);
         mCurSndDevice = sndDevice;
     }
 
     return ret;
+}
+
+status_t AudioHardware::enableComboDevice(uint32_t sndDevice, bool enableOrDisable)
+{
+    LOGD("enableComboDevice %u",enableOrDisable);
+    status_t status = NO_ERROR;
+    Routing_table *LpaNode = getNodeByStreamType(LPA_DECODE);
+    Routing_table *PcmNode = getNodeByStreamType(PCM_PLAY);
+
+
+    if(SND_DEVICE_FM_TX_AND_SPEAKER == sndDevice){
+
+        if(getNodeByStreamType(VOICE_CALL) || getNodeByStreamType(FM_RADIO) ||
+           getNodeByStreamType(FM_A2DP)){
+            LOGE("voicecall/FM radio active bailing out");
+            return NO_ERROR;
+        }
+
+        if(!LpaNode && !PcmNode) {
+            LOGE("No active playback session active bailing out ");
+            return NO_ERROR;
+        }
+
+        /* enable the speaker device */
+        if(enableDevice(DEVICE_SPEAKER_RX, enableOrDisable)) {
+            LOGE("enableDevice failed for device %d", DEVICE_SPEAKER_RX);
+            return -1;
+        }
+
+
+        Mutex::Autolock lock_1(mComboDeviceLock);
+
+        Routing_table* temp = NULL;
+
+        if (enableOrDisable == 1) {
+            if(LpaNode){
+                temp = LpaNode;
+                CurrentComboDeviceData.StreamType = LPA_DECODE;
+                LOGD("LPA_DECODE session Active ");
+            } else if (PcmNode){
+                temp = PcmNode;
+                CurrentComboDeviceData.StreamType = PCM_PLAY;
+                LOGD("PCM_PLAY session Active ");
+            } else {
+                LOGE("no PLAYback session Active ");
+                return -1;
+            }
+
+            LOGD("combo:msm_route_stream(%d,%d,1)",temp->dec_id,
+                DEV_ID(DEVICE_SPEAKER_RX));
+            if(msm_route_stream(PCM_PLAY, temp->dec_id, DEV_ID(DEVICE_SPEAKER_RX),
+                1)) {
+                LOGE("msm_route_stream failed");
+                return -1;
+            }
+        }else if(enableOrDisable == 0) {
+            if(LpaNode && PcmNode) {
+                temp = getNodeByStreamType(CurrentComboDeviceData.StreamType);
+
+                LOGD("combo:de-route:msm_route_stream(%d,%d,0)",
+                    temp->dec_id,DEV_ID(DEVICE_FMRADIO_STEREO_RX));
+                /* deroute the system tone stream setup to FM Tx Device */
+                if(msm_route_stream(PCM_PLAY, temp->dec_id,
+                    DEV_ID(DEVICE_FMRADIO_STEREO_RX), 0)) {
+                    LOGE("msm_route_stream failed");
+                    return -1;
+                }
+
+                temp = ((temp == LpaNode)? PcmNode : LpaNode );
+                /*re route the Music stream to FM TX Device*/
+                LOGD("combo:re-route:msm_route_stream(%d,%d,1)",
+                    temp->dec_id,DEV_ID(DEVICE_FMRADIO_STEREO_RX));
+                if(msm_route_stream(PCM_PLAY, temp->dec_id,
+                    DEV_ID(DEVICE_FMRADIO_STEREO_RX), 1)) {
+                    LOGE("msm_route_stream failed");
+                    return -1;
+                }
+            }else {
+                /* do nothing */
+            }
+
+        }
+
+    }
+    return status;
 }
 
 status_t AudioHardware::enableFM(int sndDevice)
@@ -1381,6 +1516,26 @@ status_t AudioHardware::AudioSessionOutMSM7xxx::set(
         if(msm_route_stream(PCM_PLAY,sessionId,DEV_ID(cur_rx),1)) {
             LOGE("msm_route_stream(PCM_PLAY,%d,%d,1) failed",sessionId,DEV_ID(cur_rx));
         }
+
+        Mutex::Autolock lock_1(mComboDeviceLock);
+
+        if(CurrentComboDeviceData.DeviceId == SND_DEVICE_FM_TX_AND_SPEAKER){
+            LOGD("Routing LPA steam to speaker for combo device");
+            LOGD("combo:msm_route_stream(LPA_DECODE,session id:%d,dev id:%d,1)",sessionId,
+                DEV_ID(DEVICE_SPEAKER_RX));
+                /* music session is already routed to speaker in
+                 * enableComboDevice(), but at this point it can
+                 * be said that it was done with incorrect session id,
+                 * so re-routing with correct session id here.
+                 */
+            if(msm_route_stream(PCM_PLAY, sessionId, DEV_ID(DEVICE_SPEAKER_RX),
+               1)) {
+                LOGE("msm_route_stream failed");
+                return -1;
+            }
+            CurrentComboDeviceData.StreamType = LPA_DECODE;
+        }
+
         mSessionId = sessionId;
     }
     return NO_ERROR;
@@ -1610,10 +1765,32 @@ ssize_t AudioHardware::AudioStreamOutMSM72xx::write(const void* buffer, size_t b
                 LOGE("enableDevice failed for device cur_rx %d", cur_rx);
                 return 0;
             }
+
+            LOGD("msm_route_stream(PCM_PLAY,%d,%d,1)",dec_id,DEV_ID(cur_rx));
             if(msm_route_stream(PCM_PLAY, dec_id, DEV_ID(cur_rx), 1)) {
                 LOGE("msm_route_stream failed");
                 return 0;
             }
+
+            Mutex::Autolock lock_1(mComboDeviceLock);
+
+            if(CurrentComboDeviceData.DeviceId == SND_DEVICE_FM_TX_AND_SPEAKER){
+                LOGD("Routing PCM stream to speaker for combo device");
+                LOGD("combo:msm_route_stream(PCM_PLAY,session id:%d,dev id:%d,1)",dec_id,
+                    DEV_ID(DEVICE_SPEAKER_RX));
+                /* music session is already routed to speaker in
+                 * enableComboDevice(), but at this point it can
+                 * be said that it was done incorrect session id,
+                 * so re-routing it here.
+                 */
+                if(msm_route_stream(PCM_PLAY, dec_id, DEV_ID(DEVICE_SPEAKER_RX),
+                    1)) {
+                    LOGE("msm_route_stream failed");
+                    return -1;
+                }
+                CurrentComboDeviceData.StreamType = PCM_PLAY;
+            }
+
             addToTable(dec_id,cur_rx,INVALID_DEVICE,PCM_PLAY,true);
             ioctl(mFd, AUDIO_START, 0);
         }
