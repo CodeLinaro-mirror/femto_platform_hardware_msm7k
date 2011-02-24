@@ -1,6 +1,6 @@
 /*
  * Copyright (C) 2008 The Android Open Source Project
- * Copyright (c) 2010, Code Aurora Forum. All rights reserved.
+ * Copyright (c) 2010, 2011 Code Aurora Forum. All rights reserved.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -19,6 +19,10 @@
 #include "gralloc_priv.h"
 
 #define INTERLACE_MASK 0x80
+#define FBDEV_0 "/dev/graphics/fb0"
+#define FBDEV_LEN strlen("msmfbXX_")
+#define MDDI_PANEL '1'
+
 /* Helper functions */
 
 static int get_mdp_format(int format) {
@@ -144,7 +148,23 @@ static void reportError(const char* message) {
 using namespace overlay;
 
 Overlay::Overlay() : mChannelUP(false), mHDMIConnected(false),
-                     mCloseChannel(false) {
+                     mCloseChannel(false), mRotate(false) {
+    fb_fix_screeninfo finfo;
+    memset(&finfo, 0, sizeof(finfo));
+    int fd = open(FBDEV_0, O_RDWR, 0);
+    if (fd < 0) {
+        reportError("Cant open framebuffer ");
+        return;
+    } else {
+        if(ioctl(fd, FBIOGET_FSCREENINFO, &finfo) == -1) {
+            reportError("FBIOGET_FSCREENINFO on fb0 failed");
+            close(fd);
+            return;
+        }
+        if((finfo.id)[FBDEV_LEN] == MDDI_PANEL)
+            mRotate = true;
+        close(fd);
+    }
 }
 
 Overlay::~Overlay() {
@@ -163,8 +183,11 @@ bool Overlay::startChannel(int w, int h, int format, int fbnum,
                               bool norot, bool uichannel,
                               unsigned int format3D, bool ignoreFB,
                               int num_buffers) {
+    if(mRotate)
+        norot = 0;
     mChannelUP = objOvCtrlChannel[0].startControlChannel(w, h, format, fbnum,
                                                    norot, format3D, 0, ignoreFB);
+
     if (!mChannelUP) {
         LOGE("startChannel for fb0 failed");
         return mChannelUP;
@@ -236,10 +259,9 @@ bool Overlay::setSource(uint32_t w, uint32_t h, int format,
                          int orientation, bool hdmiConnected, bool ignoreFB, int num_buffers) {
     if (mCloseChannel)
         closeChannel();
-
     if ((hdmiConnected != mHDMIConnected)
              || !objOvCtrlChannel[0].setSource(w, h, format,
-                                      orientation, ignoreFB)) {
+                                      orientation, ignoreFB, mRotate)) {
         int hw_format = get_mdp_format(format);
         if (mChannelUP && isRGBType(hw_format)) {
             mCloseChannel = true;
@@ -380,6 +402,8 @@ bool OverlayControlChannel::openDevices(int fbnum) {
         return false;
     }
 
+    mFBPanelType = finfo.id[FBDEV_LEN];
+
     fb_var_screeninfo vinfo;
     if (ioctl(mFD, FBIOGET_VSCREENINFO, &vinfo) == -1) {
         reportError("FBIOGET_VSCREENINFO on fb1 failed");
@@ -489,7 +513,10 @@ bool OverlayControlChannel::startOVRotatorSessions(int w, int h,
         mRotInfo.src_rect.x = 0;
         mRotInfo.src_rect.y = 0;
         mRotInfo.rotations = 0;
-        mRotInfo.enable = 0;
+        if(mFBPanelType == MDDI_PANEL)
+            mRotInfo.enable = 1;
+        else
+            mRotInfo.enable = 0;
         mRotInfo.session_id = 0;
 	int result = ioctl(mRotFD, MSM_ROTATOR_IOCTL_START, &mRotInfo);
 	if (result) {
@@ -575,19 +602,26 @@ bool OverlayControlChannel::closeControlChannel() {
 }
 
 bool OverlayControlChannel::setSource(uint32_t w, uint32_t h,
-                        int format, int orientation, bool ignoreFB) {
+                        int format, int orientation, bool ignoreFB, bool useRot) {
     format = get_mdp_format(format);
-    if ((orientation == mOrientation) 
-            && ((orientation == OVERLAY_TRANSFORM_ROT_90)
-            || (orientation == OVERLAY_TRANSFORM_ROT_270))) {
+    if (useRot || ((orientation == mOrientation) && orientation)) {
         if (format == MDP_Y_CRCB_H2V2_TILE) {
             format = MDP_Y_CRCB_H2V2;
             w = (((w-1)/64 +1)*64);
             h = (((h-1)/32 +1)*32);
         }
-        int tmp = w;
-        w = h;
-        h = tmp;
+        switch(orientation){
+            case OVERLAY_TRANSFORM_ROT_90:
+            case OVERLAY_TRANSFORM_ROT_270:
+            {
+                 int tmp = w;
+                 w = h;
+                 h = tmp;
+                 break;
+            }
+            default:
+                 break;
+       }
     }
     if (w == mOVInfo.src.width && h == mOVInfo.src.height
             && format == mOVInfo.src.format && orientation == mOrientation) {
@@ -784,6 +818,9 @@ bool OverlayControlChannel::setParameter(int param, int value, bool fetch) {
     else {
         if(mRotInfo.src.format == MDP_Y_CRCB_H2V2_TILE)
             mOVInfo.src.format = MDP_Y_CRCB_H2V2_TILE;
+        if(mFBPanelType == MDDI_PANEL)
+            mRotInfo.enable = 1;
+        else
             mRotInfo.enable = 0;
         }
         if (ioctl(mRotFD, MSM_ROTATOR_IOCTL_START, &mRotInfo)) {

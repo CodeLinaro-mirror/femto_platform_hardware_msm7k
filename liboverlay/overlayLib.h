@@ -86,6 +86,7 @@ class OverlayControlChannel {
     int mFBHeight;
     int mFBbpp;
     int mFBystride;
+    char mFBPanelType;
 
     int mFD;
     int mRotFD;
@@ -120,7 +121,7 @@ public:
     int getFormat3D() const { return mFormat3D; }
     bool getOrientation(int& orientation) const;
     bool setSource(uint32_t w, uint32_t h, int format,
-                       int orientation, bool ignoreFB);
+                       int orientation, bool ignoreFB, bool userot = false);
     bool getAspectRatioPosition(int w, int h, int format, overlay_rect *rect);
 };
 
@@ -166,6 +167,7 @@ class Overlay {
     bool mChannelUP;
     bool mHDMIConnected;
     bool mCloseChannel;
+    bool mRotate;
 
     OverlayControlChannel objOvCtrlChannel[2];
     OverlayDataChannel    objOvDataChannel[2];
