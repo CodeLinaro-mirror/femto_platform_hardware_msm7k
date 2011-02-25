@@ -294,7 +294,6 @@ void modifyActiveStateOfStream(int Stream_type, bool Active) {
     while(temp_ptr!=NULL) {
         if(temp_ptr->stream_type == Stream_type) {
             temp_ptr->active = Active;
-            return;
         }
         temp_ptr=temp_ptr->next;
     }
@@ -307,7 +306,6 @@ void modifyActiveDeviceOfStream(int Stream_type,int Device_id,int Device_id_tx) 
         if(temp_ptr->stream_type == Stream_type) {
             temp_ptr->dev_id = Device_id;
             temp_ptr->dev_id_tx = Device_id_tx;
-            return;
         }
         temp_ptr=temp_ptr->next;
     }
@@ -1590,6 +1588,7 @@ uint32_t AudioHardware::getInputSampleRate(uint32_t sampleRate)
 AudioHardware::AudioSessionOutMSM7xxx::AudioSessionOutMSM7xxx() :
     mHardware(0), mStartCount(0), mRetryCount(0), mStandby(true), mDevices(0), mSessionId(-1)
 {
+    LOGD("AudioSessionOutMSM7xxx:: Constructor");
 }
 
 status_t AudioHardware::AudioSessionOutMSM7xxx::set(
@@ -1601,22 +1600,25 @@ status_t AudioHardware::AudioSessionOutMSM7xxx::set(
     mDevices = devices;
 
     if(sessionId >= 0) {
-        LOGV("AudioSessionOutMSM7xxx::set() Adding LPA_DECODE Node to Table");
-
         Mutex::Autolock lock(mDeviceSwitchLock);
-
+        if(getNodeByStreamType(LPA_DECODE) != NULL) {
+            LOGE("Not allowed, There is alread an LPA Node existing");
+            return -1;
+        }
+        LOGD("AudioSessionOutMSM7xxx::set() Adding LPA_DECODE Node to Table");
         addToTable(sessionId,cur_rx,INVALID_DEVICE,LPA_DECODE,true);
 
         LOGV("msm_en_device(cur_rx = %d, dev_id = %d)",cur_rx,DEV_ID(cur_rx));
         if(enableDevice(cur_rx, 1)) {
             LOGE("msm_en_device failed for device cur_rx %d", cur_rx);
-            return 0;
+            return -1;
         }
 
         LOGV("msm_route_stream(PCM_PLAY,%d,%d,0)",sessionId,DEV_ID(cur_rx));
         acdb_loader_send_audio_cal(ACDB_ID(cur_rx), CAPABILITY(cur_rx));
         if(msm_route_stream(PCM_PLAY,sessionId,DEV_ID(cur_rx),1)) {
             LOGE("msm_route_stream(PCM_PLAY,%d,%d,1) failed",sessionId,DEV_ID(cur_rx));
+            return -1;
         }
         mSessionId = sessionId;
     }
