@@ -32,6 +32,10 @@
 #include <fcntl.h>
 #if defined(QC_PROP)
 #include "control.h"
+
+extern "C" {
+#include "initialize_audcal7x30.h"
+}
 #else
         #define msm_mixer_count() (-EPERM)
         #define msm_mixer_open(name, card) (-EPERM)
@@ -51,6 +55,8 @@
         #define msm_set_voice_rx_vol(volume) (-EPERM)
         #define msm_set_device_volume(dev_id,volume) (-EPERM)
         #define msm_reset_all_device() (-EPERM)
+        #define audcal_initialize() (-EPERM)
+        #define audcal_deinitialize() (-EPERM)
 #endif
 // hardware specific functions
 
@@ -553,6 +559,7 @@ AudioHardware::AudioHardware() :
             device_list[index].capability = msm_get_device_capability(device_list[index].dev_id);
             LOGV("class ID = %d,capablity = %d for device %d",device_list[index].class_id,device_list[index].capability,device_list[index].dev_id);
         }
+        audcal_initialize();
         mInit = true;
 
         CurrentComboDeviceData.DeviceId = INVALID_DEVICE;
@@ -571,6 +578,7 @@ AudioHardware::~AudioHardware()
         acoustic = 0;
     }
     msm_mixer_close();
+    audcal_deinitialize();
     freeMemory();
 
     mInit = false;
