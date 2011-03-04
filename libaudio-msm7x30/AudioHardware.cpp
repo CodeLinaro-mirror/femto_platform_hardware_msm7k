@@ -103,6 +103,7 @@ static uint32_t SND_DEVICE_TTY_FULL=14;
 static uint32_t SND_DEVICE_CARKIT=-1;
 static uint32_t SND_DEVICE_NO_MIC_HEADSET=-1;
 static uint32_t SND_DEVICE_HDMI=15;
+static uint32_t SND_DEVICE_HEADPHONE_AND_SPEAKER=16;
 
 static uint32_t DEVICE_HANDSET_RX = 0; // handset_rx
 static uint32_t DEVICE_HANDSET_TX = 1;//handset_tx
@@ -986,6 +987,11 @@ static status_t do_route_audio_rpc(uint32_t device,
         new_tx_device = DEVICE_HEADSET_TX;
         LOGV("In DEVICE_SPEAKER_HEADSET_RX and DEVICE_HEADSET_TX");
     }
+    else if(device == SND_DEVICE_HEADPHONE_AND_SPEAKER) {
+        new_rx_device = DEVICE_SPEAKER_HEADSET_RX;
+        new_tx_device = DEVICE_HANDSET_TX;
+        LOGV("In DEVICE_SPEAKER_HEADSET_RX and DEVICE_HANDSET_TX");
+    }
     else if (device == SND_DEVICE_HDMI) {
         new_rx_device = DEVICE_HDMI_STERO_RX;
         new_tx_device = cur_tx;
@@ -1167,7 +1173,7 @@ status_t AudioHardware::doRouting(AudioStreamInMSM72xx *input)
         } else if (outputDevices & AudioSystem::DEVICE_OUT_WIRED_HEADPHONE) {
             if (outputDevices & AudioSystem::DEVICE_OUT_SPEAKER) {
                 LOGI("Routing audio to No microphone Wired Headset and Speaker (%d,%x)\n", mMode, outputDevices);
-                sndDevice = SND_DEVICE_HEADSET_AND_SPEAKER;
+                sndDevice = SND_DEVICE_HEADPHONE_AND_SPEAKER;
                 audProcess = (ADRC_ENABLE | EQ_ENABLE | RX_IIR_ENABLE | MBADRC_ENABLE);
             } else {
                 LOGI("Routing audio to No microphone Wired Headset (%d,%x)\n", mMode, outputDevices);
