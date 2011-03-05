@@ -21,7 +21,7 @@
 #define INTERLACE_MASK 0x80
 /* Helper functions */
 
-static int get_mdp_format(int format) {
+int overlay::get_mdp_format(int format) {
     switch (format) {
     case HAL_PIXEL_FORMAT_RGBA_8888 :
         return MDP_RGBA_8888;
@@ -43,7 +43,7 @@ static int get_mdp_format(int format) {
     return -1;
 }
 
-static int get_size(int format, int w, int h) {
+int overlay::get_size(int format, int w, int h) {
     int size, aligned_height, pitch;
 
     size = w * h;
@@ -77,7 +77,7 @@ static int get_size(int format, int w, int h) {
     return size;
 }
 
-static int get_mdp_orientation(int rotation, int flip) {
+int overlay::get_mdp_orientation(int rotation, int flip) {
     switch(flip) {
     case HAL_TRANSFORM_FLIP_V:
         switch(rotation) {
@@ -105,29 +105,6 @@ static int get_mdp_orientation(int rotation, int flip) {
         break;
         }
     break;
-    }
-    return -1;
-}
-
-static bool isRGBType(int format) {
-    switch (format) {
-        case MDP_RGBA_8888:
-        case MDP_BGRA_8888:
-        case MDP_RGBX_8888:
-        case MDP_RGB_565:
-            return true;
-    }
-    return false;
-}
-
-static int getRGBBpp(int format) {
-    switch (format) {
-        case MDP_RGBA_8888:
-        case MDP_BGRA_8888:
-        case MDP_RGBX_8888:
-            return 4;
-        case MDP_RGB_565:
-            return 2;
     }
     return -1;
 }
@@ -193,8 +170,7 @@ unsigned int overlay::getOverlayConfig (unsigned int format3D) {
     return curState;
 }
 
-Overlay::Overlay() : mChannelUP(false), mHDMIConnected(false),
-                     mCloseChannel(false), mS3DFormat(0) {
+Overlay::Overlay() : mChannelUP(false), mHDMIConnected(false), mS3DFormat(0) {
 }
 
 Overlay::~Overlay() {
@@ -261,7 +237,7 @@ bool Overlay::startChannelS3D(int w, int h, int format, bool norot) {
 
 bool Overlay::closeChannel() {
 
-    if (!mCloseChannel && !mChannelUP)
+    if (!mChannelUP)
         return true;
 
     if(mS3DFormat) {
@@ -272,7 +248,6 @@ bool Overlay::closeChannel() {
         objOvDataChannel[i].closeDataChannel();
     }
     mChannelUP = false;
-    mCloseChannel = false;
     mHDMIConnected = false;
     mS3DFormat = 0;
     return true;
@@ -317,9 +292,6 @@ bool Overlay::setPositionS3D(int x, int y, uint32_t w, uint32_t h) {
 
 bool Overlay::setSource(uint32_t w, uint32_t h, int format, int orientation,
                         bool hdmiConnected, bool ignoreFB, int num_buffers) {
-    if (mCloseChannel)
-        closeChannel();
-
     // Separate the color format from the 3D format.
     // If there is 3D content; the effective format passed by the client is:
     // effectiveFormat = 3D_IN | 3D_OUT | ColorFormat
@@ -355,10 +327,6 @@ bool Overlay::setSource(uint32_t w, uint32_t h, int format, int orientation,
 
     stateChanged = s3dChanged|hdmiChanged;
     if (stateChanged || !objOvCtrlChannel[0].setSource(w, h, colorFormat, orientation, ignoreFB)) {
-        if (mChannelUP && isRGBType(hw_format) && (stateChanged != 0x10)) {
-            mCloseChannel = true;
-            return false;
-        }
         closeChannel();
         mHDMIConnected = hdmiConnected;
         mS3DFormat = format3D;
@@ -682,10 +650,6 @@ bool OverlayControlChannel::startOVRotatorSessions(int w, int h,
     bool ret = true;
 
     if (!mNoRot) {
-        if (isRGBType(format) && mOVInfo.is_fg) {
-            w = (w + 31) & ~31;
-            h = (h + 31) & ~31;
-        }
         mRotInfo.src.format = format;
         mRotInfo.src.width = w;
         mRotInfo.src.height = h;
@@ -720,16 +684,7 @@ bool OverlayControlChannel::startOVRotatorSessions(int w, int h,
         }
     }
 
-    if (!mNoRot && isRGBType(format) && mOrientation && mOVInfo.is_fg) {
-        mOVInfo.dst_rect.w = mFBWidth;
-        mOVInfo.dst_rect.h = mFBHeight;
-        ret = setParameter(OVERLAY_TRANSFORM, mOrientation, false);
-        if (!ret) {
-            reportError("Overlay set failed.. ");
-            return false;
-        }
-    }
-    else if (ioctl(mFD, MSMFB_OVERLAY_SET, &mOVInfo)) {
+    if (ret && ioctl(mFD, MSMFB_OVERLAY_SET, &mOVInfo)) {
         reportError("startOVRotatorSessions, Overlay set failed");
         ret = false;
     }
@@ -1247,10 +1202,6 @@ bool OverlayDataChannel::queueBuffer(uint32_t offset) {
         if (!result) {
             mOvDataRot.data.offset = (uint32_t) mRotData.dst.offset;
             odPtr = &mOvDataRot;
-        }
-        else if (max_num_buffers == mNumBuffers) {
-            reportError("Rotator failed..");
-            return false;
         }
     }
 
