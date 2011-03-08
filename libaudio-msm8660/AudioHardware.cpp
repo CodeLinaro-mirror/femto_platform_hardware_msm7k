@@ -1009,8 +1009,18 @@ size_t AudioHardware::getInputBufferSize(uint32_t sampleRate, int format, int ch
        return 350*channelCount;
     else if (format == AudioSystem::AAC)
        return 2048;
-    else
-       return AUDIO_HW_IN_BUFFERSIZE*channelCount;
+    else {
+        /*
+            Return pcm record buffer size based on the sampling rate:
+            If sampling rate >= 44.1 Khz, use 512 samples/channel pcm recording and
+            If sampling rate < 44.1 Khz, use 256 samples/channel pcm recording
+        */
+       if(sampleRate >= 44100){
+           return 1024*channelCount;
+       } else {
+           return 512*channelCount;
+       }
+    }
 }
 
 static status_t set_volume_rpc(uint32_t device,
@@ -2131,14 +2141,10 @@ status_t AudioHardware::AudioStreamInMSM72xx::set(
         LOGV("set config");
         config.channel_count = AudioSystem::popCount(*pChannels);
         config.sample_rate = *pRate;
-        // If the channel count is stereo, ensure that the buffer size is
-        // returned as twice the default buffer size. Default buffer size is
-        // designed from MONO.
-        if (config.channel_count == 2)
-        {
-            mBufferSize = AUDIO_HW_IN_BUFFERSIZE * 2;
-        }
 
+        mBufferSize = mHardware->getInputBufferSize(config.sample_rate,
+                                                    AUDIO_HW_IN_FORMAT,
+                                                    config.channel_count);
         config.buffer_size = bufferSize();
         config.buffer_count = 2;
         config.codec_type = CODEC_TYPE_PCM;
