@@ -1,6 +1,6 @@
 /*
  * Copyright (C) 2008 The Android Open Source Project
- * Copyright (c) 2009, Code Aurora Forum. All rights reserved.
+ * Copyright (c) 2009 - 2011, Code Aurora Forum. All rights reserved.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -813,7 +813,7 @@ return 0;
 					result = (ctx->pobjDataChannel[1] &&
 								ctx->pobjDataChannel[1]->setFd(ctx->srcFD));
 					if(!result) {
-						LOGE("In overliay_queueBuffer: setFd for framebuffer 1 failed");
+						LOGE("In overlay_queueBuffer: setFd for framebuffer 1 failed");
 						return -1;
 					}
 				}
@@ -934,14 +934,15 @@ return 0;
 		ctx->cropRect.w = w;
 		ctx->cropRect.h = h;
 
-		if(ctx->pobjDataChannel[1])
+		if(ctx->pobjDataChannel[1]) {
 			ret = ctx->pobjDataChannel[1]->
 					setCrop(x, y, w, h);
-		if (!ret) {
-		    LOGE("set crop failed for framebuffer 1");
-		    return -1;
+			if (!ret) {
+				LOGE("set crop failed for framebuffer 1");
+				return -1;
+			}
 		}
-                return 0;
+		return 0;
 	}
 
 	void *overlay_getBufferAddress(struct overlay_data_device_t *dev,
