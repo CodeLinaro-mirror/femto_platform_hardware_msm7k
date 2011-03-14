@@ -69,7 +69,7 @@ extern "C" {
 
 #define DUALMIC_KEY "dualmic_enabled"
 #define TTY_MODE_KEY "tty_mode"
-
+#define BTHEADSET_VGS "bt_headset_vgs"
 #define AMRNB_DEVICE_IN "/dev/msm_amrnb_in"
 #define EVRC_DEVICE_IN "/dev/msm_evrc_in"
 #define QCELP_DEVICE_IN "/dev/msm_qcelp_in"
@@ -473,7 +473,7 @@ free(device_list);
 
 AudioHardware::AudioHardware() :
     mInit(false), mMicMute(true), mBluetoothNrec(true), mBluetoothId(0),
-    mOutput(0),
+    mOutput(0),mBluetoothVGS(false),
     mCurSndDevice(-1),
     mTtyMode(TTY_OFF), mDualMicEnabled(false), mFmFd(-1)
 {
@@ -766,6 +766,14 @@ status_t AudioHardware::setParameters(const String8& keyValuePairs)
                  "headset");
         }
     }
+    key = String8(BTHEADSET_VGS);
+    if (param.get(key, value) == NO_ERROR) {
+        if (value == BT_NREC_VALUE_ON) {
+            mBluetoothVGS = true;
+        } else {
+            mBluetoothVGS = false;
+        }
+    }
     key = String8(BT_NAME_KEY);
     if (param.get(key, value) == NO_ERROR) {
        doRouting(NULL);
@@ -812,7 +820,11 @@ String8 AudioHardware::getParameters(const String8& keys)
         value = String8(mDualMicEnabled ? "true" : "false");
         param.add(key, value);
     }
-
+    key = String8(BTHEADSET_VGS);
+    if (param.get(key, value) == NO_ERROR) {
+        if(mBluetoothVGS)
+           param.addInt(String8("isVGS"), true);
+    }
     key = String8("tunneled-input-formats");
     if ( param.get(key,value) == NO_ERROR ) {
         param.addInt(String8("AMR"), true );

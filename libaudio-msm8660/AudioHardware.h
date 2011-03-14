@@ -449,6 +449,7 @@ private:
             bool        mMicMute;
             int         mFmFd;
             bool        mBluetoothNrec;
+            bool        mBluetoothVGS;
             uint32_t    mBluetoothId;
             AudioStreamOutMSM72xx*  mOutput;
             SortedVector <AudioStreamInMSM72xx*>   mInputs;

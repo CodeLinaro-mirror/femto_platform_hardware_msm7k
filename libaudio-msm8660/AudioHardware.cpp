@@ -71,6 +71,7 @@
 #define LOG_SND_RPC 0  // Set to 1 to log sound RPC's
 
 #define DUALMIC_KEY "dualmic_enabled"
+#define BTHEADSET_VGS "bt_headset_vgs"
 #define ANC_KEY "anc_enabled"
 #define TTY_MODE_KEY "tty_mode"
 
@@ -543,7 +544,7 @@ free(device_list);
 
 AudioHardware::AudioHardware() :
     mInit(false), mMicMute(true), mBluetoothNrec(true), mBluetoothId(0),
-    mOutput(0), 
+    mOutput(0),mBluetoothVGS(false),
     mCurSndDevice(-1),
     mTtyMode(TTY_OFF), mFmFd(-1), mNumPcmRec(0)
 {
@@ -897,6 +898,14 @@ status_t AudioHardware::setParameters(const String8& keyValuePairs)
                  "headset");
         }
     }
+    key = String8(BTHEADSET_VGS);
+    if (param.get(key, value) == NO_ERROR) {
+        if (value == BT_NREC_VALUE_ON) {
+            mBluetoothVGS = true;
+        } else {
+            mBluetoothVGS = false;
+        }
+    }
     key = String8(BT_NAME_KEY);
     if (param.get(key, value) == NO_ERROR) {
         doRouting(NULL);
@@ -966,6 +975,12 @@ String8 AudioHardware::getParameters(const String8& keys)
             param.addInt(String8("isFMON"), true );
         }
     }
+    key = String8(BTHEADSET_VGS);
+    if (param.get(key, value) == NO_ERROR) {
+        if(mBluetoothVGS)
+           param.addInt(String8("isVGS"), true);
+    }
+
     LOGV("AudioHardware::getParameters() %s", param.toString().string());
     return param.toString();
 }
