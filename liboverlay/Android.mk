@@ -22,6 +22,7 @@ LOCAL_SHARED_LIBRARIES := liblog libcutils
 LOCAL_C_INCLUDES += hardware/msm7k/libgralloc-qsd8k
 LOCAL_SRC_FILES := overlayLib.cpp
 LOCAL_MODULE := liboverlay
+LOCAL_MODULE_TAGS := optional
 include $(BUILD_SHARED_LIBRARY)
 
 # HAL module implemenation, not prelinked and stored in
@@ -33,4 +34,5 @@ LOCAL_SHARED_LIBRARIES := liblog liboverlay libcutils
 LOCAL_C_INCLUDES += hardware/msm7k/libgralloc-qsd8k
 LOCAL_SRC_FILES := overlay.cpp
 LOCAL_MODULE := overlay.default
+LOCAL_MODULE_TAGS := optional
 include $(BUILD_SHARED_LIBRARY)
