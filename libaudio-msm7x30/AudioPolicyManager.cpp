@@ -17,6 +17,7 @@
 
 #define LOG_TAG "AudioPolicyManager"
 //#define LOG_NDEBUG 0
+#define LOG_NDDEBUG 0
 #include <utils/Log.h>
 #include "AudioPolicyManager.h"
 #include <media/mediarecorder.h>
@@ -844,6 +845,7 @@ status_t AudioPolicyManager::checkAndSetVolume(int stream, int index, audio_io_h
             if (stream == AudioSystem::VOICE_CALL) {
                 voiceVolume = (float)index/(float)mStreams[stream].mIndexMax;
             } else if (stream == AudioSystem::BLUETOOTH_SCO) {
+                LOGD("BT-SCO Voice Volume %f",(float)index/(float)mStreams[stream].mIndexMax);
                 voiceVolume = 1.0;
             }
             if (voiceVolume >= 0 && output == mHardwareOutput) {
