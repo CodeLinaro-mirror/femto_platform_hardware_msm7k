@@ -1194,14 +1194,10 @@ static status_t do_route_audio_rpc(uint32_t device,
         new_tx_device = DEVICE_HEADSET_TX;
         LOGI("In ANC HEADSET");
     }
-    else if(device == SND_DEVICE_ANC_HEADSET_AND_SPEAKER) {
+    else if(device == SND_DEVICE_NO_MIC_ANC_HEADSET) {
         new_rx_device = DEVICE_ANC_HEADSET_STEREO_RX;
-        new_tx_device = DEVICE_HEADSET_TX;  //need to check for correct device here
-        LOGV("In DEVICE_ANC_HEADSET_STEREO_RX and DEVICE_HEADSET_TX");
-        if(DEV_ID(new_rx_device) == INVALID_DEVICE) {
-             new_rx_device = DEVICE_HEADSET_RX;
-             LOGV("Falling back to HEADSET_RX AND HEADSET_TX as no combo device support found");
-        }
+        new_tx_device = DEVICE_HANDSET_TX;
+        LOGI("In ANC HEADPhone");
     }
     if(new_rx_device != INVALID_DEVICE)
         LOGD("new_rx = %d", DEV_ID(new_rx_device));
