@@ -2328,7 +2328,9 @@ status_t AudioHardware::AudioStreamInMSM72xx::set(
         }
 
         LOGV("set config");
-        config.channel_count = AudioSystem::popCount(*pChannels);
+        config.channel_count = AudioSystem::popCount((*pChannels) &
+                              (AudioSystem::CHANNEL_IN_STEREO|
+                               AudioSystem::CHANNEL_IN_MONO));
         config.sample_rate = *pRate;
 
         mBufferSize = mHardware->getInputBufferSize(config.sample_rate,
@@ -2367,6 +2369,24 @@ status_t AudioHardware::AudioStreamInMSM72xx::set(
         mChannels = *pChannels;
         mSampleRate = config.sample_rate;
         mBufferSize = config.buffer_size;
+
+        if (mDevices == AudioSystem::DEVICE_IN_VOICE_CALL) {
+            if ((mChannels & AudioSystem::CHANNEL_IN_VOICE_DNLINK) &&
+                (mChannels & AudioSystem::CHANNEL_IN_VOICE_UPLINK)) {
+                LOGV("Recording Source: Voice Call Both Uplink and Downlink");
+                voc_rec_cfg.rec_mode = VOC_REC_BOTH;
+            } else if (mChannels & AudioSystem::CHANNEL_IN_VOICE_DNLINK) {
+                LOGV("Recording Source: Voice Call DownLink");
+                voc_rec_cfg.rec_mode = VOC_REC_DOWNLINK;
+            } else if (mChannels & AudioSystem::CHANNEL_IN_VOICE_UPLINK) {
+                LOGV("Recording Source: Voice Call UpLink");
+                voc_rec_cfg.rec_mode = VOC_REC_UPLINK;
+            }
+            if (ioctl(mFd, AUDIO_SET_INCALL, &voc_rec_cfg)) {
+                LOGE("Error: AUDIO_SET_INCALL failed\n");
+                goto  Error;
+            }
+        }
 
 	if(vr_enable && dualmic_enabled) {
 		int audpre_mask = 0;
@@ -2747,28 +2767,34 @@ ssize_t AudioHardware::AudioStreamInMSM72xx::read( void* buffer, ssize_t bytes)
 
             Mutex::Autolock lock(mDeviceSwitchLock);
 
-            LOGV("dec_id = %d,cur_tx= %d",dec_id,cur_tx);
-            if(cur_tx == INVALID_DEVICE)
-                cur_tx = DEVICE_HANDSET_TX;
-            if(enableDevice(cur_tx, 1)) {
-                LOGE("msm_en_device failed for device cur_rx %d",cur_rx);
-                return -1;
+            if (!(mChannels & AudioSystem::CHANNEL_IN_VOICE_DNLINK ||
+                  mChannels & AudioSystem::CHANNEL_IN_VOICE_UPLINK)) {
+                LOGV("dec_id = %d,cur_tx= %d",dec_id,cur_tx);
+                 if(cur_tx == INVALID_DEVICE)
+                     cur_tx = DEVICE_HANDSET_TX;
+                 if(enableDevice(cur_tx, 1)) {
+                     LOGE("msm_en_device failed for device cur_rx %d",cur_rx);
+                     return -1;
+                 }
+                 acdb_loader_send_audio_cal(ACDB_ID(cur_tx), CAPABILITY(cur_tx));
+                 if(msm_route_stream(PCM_REC, dec_id, DEV_ID(cur_tx), 1)) {
+                    LOGE("msm_route_stream failed");
+                    return -1;
+                 }
+                 addToTable(dec_id,cur_tx,INVALID_DEVICE,PCM_REC,true);
             }
-            acdb_loader_send_audio_cal(ACDB_ID(cur_tx), CAPABILITY(cur_tx));
-            if(msm_route_stream(PCM_REC, dec_id, DEV_ID(cur_tx), 1)) {
-                LOGE("msm_route_stream failed");
-                return -1;
-            }
-            addToTable(dec_id,cur_tx,INVALID_DEVICE,PCM_REC,true);
             mFirstread = false;
         }
     }
 
 
     if (mState < AUDIO_INPUT_STARTED) {
-        // force routing to input device
-        mHardware->clearCurDevice();
-        mHardware->doRouting(this);
+        if (!(mChannels & AudioSystem::CHANNEL_IN_VOICE_DNLINK ||
+            mChannels & AudioSystem::CHANNEL_IN_VOICE_UPLINK)) {
+            // force routing to input device
+            mHardware->clearCurDevice();
+            mHardware->doRouting(this);
+        }
         if (ioctl(mFd, AUDIO_START, 0)) {
             LOGE("Error starting record");
             standby();
@@ -2956,10 +2982,13 @@ status_t AudioHardware::AudioStreamInMSM72xx::standby()
         return NO_ERROR;
     if(isDriverClosed){
         LOGV("Deroute pcm stream");
-        if(msm_route_stream(PCM_REC, temp->dec_id,DEV_ID(temp->dev_id), 0)) {
-            LOGE("could not set stream routing\n");
-            deleteFromTable(PCM_REC);
-            return -1;
+        if (!(mChannels & AudioSystem::CHANNEL_IN_VOICE_DNLINK ||
+            mChannels & AudioSystem::CHANNEL_IN_VOICE_UPLINK)) {
+            if(msm_route_stream(PCM_REC, temp->dec_id,DEV_ID(temp->dev_id), 0)) {
+               LOGE("could not set stream routing\n");
+               deleteFromTable(PCM_REC);
+               return -1;
+            }
         }
         LOGV("Disable device");
         deleteFromTable(PCM_REC);
