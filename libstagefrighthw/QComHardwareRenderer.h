@@ -1,5 +1,6 @@
 /*
  * Copyright (C) 2009 The Android Open Source Project
+ * Copyright (C) 2011, Code Aurora Forum. All rights reserved.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -21,6 +22,8 @@
 #include <media/stagefright/VideoRenderer.h>
 #include <utils/RefBase.h>
 
+#include <OMX_Component.h>
+
 namespace android {
 
 class ISurface;
@@ -30,9 +33,10 @@ class QComHardwareRenderer : public VideoRenderer {
 public:
     QComHardwareRenderer(
             const sp<ISurface> &surface,
+            OMX_COLOR_FORMATTYPE colorFormat,
             size_t displayWidth, size_t displayHeight,
             size_t decodedWidth, size_t decodedHeight,
-            int32_t rotationDegrees);
+            size_t rotation );
 
     virtual ~QComHardwareRenderer();
 
@@ -41,11 +45,22 @@ public:
 
 private:
     sp<ISurface> mISurface;
+    OMX_COLOR_FORMATTYPE mColorFormat;
     size_t mDisplayWidth, mDisplayHeight;
     size_t mDecodedWidth, mDecodedHeight;
+    size_t mRotation;
     size_t mFrameSize;
-    int32_t mRotationDegrees;
     sp<MemoryHeapPmem> mMemoryHeap;
+
+    //Statistics profiling
+    bool mStatistics;
+    uint32_t mLastFrame;
+    float mFpsSum;
+    uint32_t mFrameNumber;
+    uint32_t mNumFpsSamples;
+    int64_t mLastFrameTime;
+    void AverageFPSProfiling();
+    void AverageFPSPrint();
 
     bool getOffset(void *platformPrivate, size_t *offset);
     void publishBuffers(uint32_t pmem_fd);
