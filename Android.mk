@@ -1,5 +1,5 @@
 #
-# Copyright (C) 2009 The Android Open Source Project
+# Copyright (C) 2010-2011, Code Aurora Forum. All rights reserved.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -17,7 +17,7 @@
 common_msm_dirs := liblights librpc libgralloc-qsd8k
 msm7k_dirs := $(common_msm_dirs) boot libaudio libcopybit
 qsd8k_dirs := $(common_msm_dirs) libaudio-qsd8k dspcrashd libcopybit
-msm7x30_dirs := $(common_msm_dirs) libaudio-msm7x30 liboverlay libcopybit
+msm7x30_dirs := $(common_msm_dirs) libaudio-msm7x30 liboverlay libcopybit libsensors
 msm8660_dirs := $(common_msm_dirs) libaudio-msm8660 liboverlay libcopybit dspcrashd
 
 ifeq ($(TARGET_BOARD_PLATFORM),msm7k)
