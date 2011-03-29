@@ -346,12 +346,13 @@ static int open_sensors(const struct hw_module_t* module, const char* name,
 	dev->device.poll            = poll__poll;
 
 
-	if(sensor_get_class_path(dev) < 0)
+	if(sensor_get_class_path(dev) < 0) {
 		LOGD("g sensor get class path error \n");
-
-	dev->fd = open_input_device();
-	*device = &dev->device.common;
-	status = 0;
+	} else {
+		dev->fd = open_input_device();
+		*device = &dev->device.common;
+		status = 0;
+	}
 
 	return status;
 }
