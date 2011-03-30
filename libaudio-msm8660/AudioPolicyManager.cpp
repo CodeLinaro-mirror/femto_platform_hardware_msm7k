@@ -882,8 +882,11 @@ status_t AudioPolicyManager::checkAndSetVolume(int stream, int index, audio_io_h
         } else if (stream == AudioSystem::FM) {
             float fmVolume = -1.0;
             fmVolume = computeVolume(stream, index, output, device);
-            if (fmVolume >= 0 && output == mHardwareOutput) {
-                mpClientInterface->setFmVolume(fmVolume, delayMs);
+            if (fmVolume >= 0) {
+                if(output == mHardwareOutput)
+                    mpClientInterface->setFmVolume(fmVolume, delayMs);
+                else if(output == mA2dpOutput)
+                    mpClientInterface->setStreamVolume((AudioSystem::stream_type)stream, volume, output, delayMs);
             }
             return NO_ERROR;
         }
