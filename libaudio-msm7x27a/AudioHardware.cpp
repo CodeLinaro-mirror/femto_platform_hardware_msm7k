@@ -442,8 +442,8 @@ String8 AudioHardware::getParameters(const String8& keys)
     key = String8("tunneled-input-formats");
     if ( param.get(key,value) == NO_ERROR ) {
         param.addInt(String8("AMR"), true );
-        param.addInt(String8("QCELP"), true );
         if ( true == AudioSystem::isModeInCall() ) {
+            param.addInt(String8("QCELP"), true );
             param.addInt(String8("EVRC"), true );
         }
     }
