@@ -1327,28 +1327,36 @@ status_t AudioHardware::enableComboDevice(uint32_t sndDevice, bool enableOrDisab
             return NO_ERROR;
         }
 
-        /* enable the speaker device */
-        if(enableDevice(DEVICE_SPEAKER_RX, enableOrDisable)) {
-            LOGE("enableDevice failed for device %d", DEVICE_SPEAKER_RX);
-            return -1;
-        }
-
-
         Mutex::Autolock lock_1(mComboDeviceLock);
 
         Routing_table* temp = NULL;
 
         if (enableOrDisable == 1) {
-            if(LpaNode){
-                temp = LpaNode;
-                CurrentComboDeviceData.StreamType = LPA_DECODE;
-                LOGD("LPA_DECODE session Active ");
-            } else if (PcmNode){
-                temp = PcmNode;
-                CurrentComboDeviceData.StreamType = PCM_PLAY;
-                LOGD("PCM_PLAY session Active ");
-            } else {
-                LOGE("no PLAYback session Active ");
+
+            if(enableDevice(DEVICE_SPEAKER_RX, 1)) {
+                LOGE("enableDevice failed for device %d", DEVICE_SPEAKER_RX);
+                return -1;
+            }
+
+
+            if(CurrentComboDeviceData.StreamType == INVALID_STREAM){
+                if (PcmNode){
+                    temp = PcmNode;
+                    CurrentComboDeviceData.StreamType = PCM_PLAY;
+                    LOGD("PCM_PLAY session Active ");
+                }else if(LpaNode){
+                    temp = LpaNode;
+                    CurrentComboDeviceData.StreamType = LPA_DECODE;
+                    LOGD("LPA_DECODE session Active ");
+                } else {
+                    LOGE("no PLAYback session Active ");
+                    return -1;
+                }
+            }else
+                temp = getNodeByStreamType(CurrentComboDeviceData.StreamType);
+
+            if(temp == NULL){
+                LOGE("null check:fatal error:temp cannot be null");
                 return -1;
             }
 
@@ -1359,35 +1367,32 @@ status_t AudioHardware::enableComboDevice(uint32_t sndDevice, bool enableOrDisab
                 LOGE("msm_route_stream failed");
                 return -1;
             }
+
         }else if(enableOrDisable == 0) {
-            if(LpaNode && PcmNode) {
-                temp = getNodeByStreamType(CurrentComboDeviceData.StreamType);
+            temp = getNodeByStreamType(CurrentComboDeviceData.StreamType);
 
-                LOGD("combo:de-route:msm_route_stream(%d,%d,0)",
-                    temp->dec_id,DEV_ID(DEVICE_FMRADIO_STEREO_RX));
-                /* deroute the system tone stream setup to FM Tx Device */
-                if(msm_route_stream(PCM_PLAY, temp->dec_id,
-                    DEV_ID(DEVICE_FMRADIO_STEREO_RX), 0)) {
-                    LOGE("msm_route_stream failed");
-                    return -1;
-                }
 
-                temp = ((temp == LpaNode)? PcmNode : LpaNode );
-                /*re route the Music stream to FM TX Device*/
-                LOGD("combo:re-route:msm_route_stream(%d,%d,1)",
-                    temp->dec_id,DEV_ID(DEVICE_FMRADIO_STEREO_RX));
-                if(msm_route_stream(PCM_PLAY, temp->dec_id,
-                    DEV_ID(DEVICE_FMRADIO_STEREO_RX), 1)) {
-                    LOGE("msm_route_stream failed");
-                    return -1;
-                }
-            }else {
-                /* do nothing */
+            if(temp == NULL){
+                LOGE("null check:fatal error:temp cannot be null");
+                return -1;
             }
 
+            LOGD("combo:de-route msm_route_stream(%d,%d,0)",temp->dec_id,
+                DEV_ID(DEVICE_SPEAKER_RX));
+            if(msm_route_stream(PCM_PLAY, temp->dec_id,
+                DEV_ID(DEVICE_SPEAKER_RX), 0)) {
+                LOGE("msm_route_stream failed");
+                return -1;
+            }
+
+            if(enableDevice(DEVICE_SPEAKER_RX, 0)) {
+                LOGE("enableDevice failed for device %d", DEVICE_SPEAKER_RX);
+                return -1;
+            }
         }
 
     }
+
     return status;
 }
 
@@ -1806,14 +1811,28 @@ ssize_t AudioHardware::AudioStreamOutMSM72xx::write(const void* buffer, size_t b
             Mutex::Autolock lock_1(mComboDeviceLock);
 
             if(CurrentComboDeviceData.DeviceId == SND_DEVICE_FM_TX_AND_SPEAKER){
+                Routing_table *LpaNode = getNodeByStreamType(LPA_DECODE);
+
+                /* This de-routes the LPA being routed on to speaker, which is done in
+                  * enablecombo()
+                  */
+                if(LpaNode == NULL){
+                    LOGE("null check:fatal error:LpaNode cannot be null");
+                    return -1;
+                }
+                LOGD("combo:de-route:msm_route_stream(%d,%d,0)",LpaNode ->dec_id,
+                    DEV_ID(DEVICE_SPEAKER_RX));
+                if(msm_route_stream(PCM_PLAY, LpaNode ->dec_id, DEV_ID(DEVICE_SPEAKER_RX),
+                    0)) {
+                    LOGE("msm_route_stream failed");
+                    return -1;
+                }
+
+
                 LOGD("Routing PCM stream to speaker for combo device");
                 LOGD("combo:msm_route_stream(PCM_PLAY,session id:%d,dev id:%d,1)",dec_id,
                     DEV_ID(DEVICE_SPEAKER_RX));
-                /* music session is already routed to speaker in
-                 * enableComboDevice(), but at this point it can
-                 * be said that it was done incorrect session id,
-                 * so re-routing it here.
-                 */
+
                 if(msm_route_stream(PCM_PLAY, dec_id, DEV_ID(DEVICE_SPEAKER_RX),
                     1)) {
                     LOGE("msm_route_stream failed");
