@@ -801,7 +801,9 @@ public:
 				ovid = handle_get_ovId(handle, i);
 				rotid = handle_get_rotId(handle, i);
 				ctx->pobjDataChannel[i] = new OverlayDataChannel();
-				if (!ctx->pobjDataChannel[i]->startDataChannel(ovid, rotid, size, i, true)) {
+				if (FRAMEBUFFER_1 == i)
+					noRot = true;
+				if (!ctx->pobjDataChannel[i]->startDataChannel(ovid, rotid, size, i, noRot)) {
 					error_cleanup_data(ctx, i);
 					return -1;
 				}
