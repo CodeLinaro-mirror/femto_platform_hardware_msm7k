@@ -20,6 +20,7 @@ qsd8k_dirs := $(common_msm_dirs) libaudio-qsd8k dspcrashd libcopybit
 msm7x30_dirs := $(common_msm_dirs) libaudio-msm7x30 liboverlay libcopybit libsensors
 msm8660_dirs := $(common_msm_dirs) libaudio-msm8660 liboverlay libcopybit dspcrashd
 msm7x27a_dirs := $(common_msm_dirs) boot libaudio-msm7x27a libcopybit
+msm8960_dirs := libalsa-intf
 
 ifeq ($(TARGET_BOARD_PLATFORM),msm7k)
   ifeq "$(findstring msm7630,$(TARGET_PRODUCT))" "msm7630"
@@ -37,6 +38,10 @@ else
   else
     ifeq ($(TARGET_BOARD_PLATFORM),msm8660)
       include $(call all-named-subdir-makefiles,$(msm8660_dirs))
+    else
+      ifeq ($(TARGET_BOARD_PLATFORM),msm8960)
+         include $(call all-named-subdir-makefiles,$(msm8960_dirs))
+      endif
     endif
   endif
 endif
