@@ -215,6 +215,7 @@ static uint32_t fmDevice = INVALID_DEVICE;
 
 void addToTable(int decoder_id,int device_id,int device_id_tx,int stream_type,bool active) {
     Routing_table* temp_ptr;
+    LOGD("addToTable stream %d",stream_type);
     Mutex::Autolock lock(mRoutingTableLock);
     temp_ptr = (Routing_table* ) malloc(sizeof(Routing_table));
     temp_ptr->next = NULL;
@@ -336,6 +337,7 @@ void printTable()
 
 void deleteFromTable(int Stream_type) {
     Routing_table *temp_ptr,*temp1;
+    LOGD("deleteFromTable stream %d",Stream_type);
     Mutex::Autolock lock(mRoutingTableLock);
     temp_ptr = head;
     while(temp_ptr->next!=NULL) {
