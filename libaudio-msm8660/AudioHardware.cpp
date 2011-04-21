@@ -2795,8 +2795,11 @@ ssize_t AudioHardware::AudioStreamInMSM72xx::read( void* buffer, ssize_t bytes)
         if (!(mChannels & AudioSystem::CHANNEL_IN_VOICE_DNLINK ||
             mChannels & AudioSystem::CHANNEL_IN_VOICE_UPLINK)) {
             // force routing to input device
-            mHardware->clearCurDevice();
-            mHardware->doRouting(this);
+            // for FM recording, no need to reconfigure afe loopback path
+            if (mFmRec != FM_FILE_REC) {
+                mHardware->clearCurDevice();
+                mHardware->doRouting(this);
+            }
         }
         if (ioctl(mFd, AUDIO_START, 0)) {
             LOGE("Error starting record");
