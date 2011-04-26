@@ -494,13 +494,12 @@ public:
 			}
 			break;
 		case OV_2D_VIDEO_ON_TV:
-			if(!obj->setPosition(x, y, w, h, VG0_PIPE)) {
-				LOGE("%s:Failed for channel 0", __func__);
-				return -1;
-			}
 			obj->getAspectRatioPosition(&rect, VG1_PIPE);
 			if(!obj->setPosition(rect.x, rect.y, rect.w, rect.h, VG1_PIPE)) {
 				LOGE("%s:Failed for channel 1", __func__);
+			}
+			if(!obj->setPosition(x, y, w, h, VG0_PIPE)) {
+				LOGE("%s:Failed for channel 0", __func__);
 				return -1;
 			}
 			break;
