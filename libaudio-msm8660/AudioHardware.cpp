@@ -1093,14 +1093,13 @@ status_t AudioHardware::setVoiceVolume(float v)
 
 status_t AudioHardware::setFmVolume(float v)
 {
-    if (v < 0.0) {
-        LOGW("setFmVolume(%f) under 0.0, assuming 0.0\n", v);
-        v = 0.0;
-    } else if (v > 1.0) {
-        LOGW("setFmVolume(%f) over 1.0, assuming 1.0\n", v);
-        v = 1.0;
+    int vol = AudioSystem::logToLinear( v );
+    if ( vol > 100 ) {
+        vol = 100;
     }
-    int vol = lrint(v * 100.0);
+    else if ( vol < 0 ) {
+        vol = 0;
+    }
     LOGV("setFmVolume(%f)\n", v);
     LOGV("Setting FM volume to %d (available range is 0 to 100)\n", vol);
     Routing_table* temp = NULL;
