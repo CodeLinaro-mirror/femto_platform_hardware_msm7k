@@ -33,6 +33,9 @@
 // hardware specific functions
 
 #include "AudioHardware.h"
+extern "C" {
+#include "HardwarePinSwitching.h"
+}
 #include <media/AudioRecord.h>
 
 #define LOG_SND_RPC 0  // Set to 1 to log sound RPC's
@@ -82,6 +85,7 @@ static int snd_device = -1;
 #define PCM_CTL_DEVICE "/dev/msm_pcm_ctl"
 #define PREPROC_CTL_DEVICE "/dev/msm_preproc_ctl"
 #define VOICE_MEMO_DEVICE "/dev/msm_voicememo"
+#define FM_DEVICE  "/dev/msm_fm"
 
 static uint32_t SND_DEVICE_CURRENT=-1;
 static uint32_t SND_DEVICE_HANDSET=-1;
@@ -99,11 +103,15 @@ static uint32_t SND_DEVICE_CARKIT=-1;
 static uint32_t SND_DEVICE_FM_SPEAKER=-1;
 static uint32_t SND_DEVICE_FM_HEADSET=-1;
 static uint32_t SND_DEVICE_NO_MIC_HEADSET=-1;
+static uint32_t SND_DEVICE_FM_DIGITAL_STEREO_HEADSET=-1;
+static uint32_t SND_DEVICE_FM_DIGITAL_SPEAKER_PHONE=-1;
+static uint32_t SND_DEVICE_FM_DIGITAL_BT_A2DP_HEADSET=-1;
 // ----------------------------------------------------------------------------
 
 AudioHardware::AudioHardware() :
     mInit(false), mMicMute(true), mBluetoothNrec(true), mBluetoothId(0),
-    mOutput(0), mSndEndpoints(NULL), mCurSndDevice(-1), mDualMicEnabled(false)
+    mOutput(0), mSndEndpoints(NULL), mCurSndDevice(-1), mDualMicEnabled(false),
+    mFmFd(-1)
 {
    if (get_audpp_filter() == 0) {
            audpp_filter_inited = true;
@@ -134,6 +142,9 @@ AudioHardware::AudioHardware() :
                 CHECK_FOR(TTY_HEADSET);
                 CHECK_FOR(TTY_HCO);
                 CHECK_FOR(TTY_VCO);
+                CHECK_FOR(FM_DIGITAL_STEREO_HEADSET);
+                CHECK_FOR(FM_DIGITAL_SPEAKER_PHONE);
+                CHECK_FOR(FM_DIGITAL_BT_A2DP_HEADSET);
 #undef CHECK_FOR
             }
         }
@@ -1135,6 +1146,24 @@ status_t AudioHardware::setVoiceVolume(float v)
     return NO_ERROR;
 }
 
+status_t AudioHardware::setFmVolume(float v)
+{
+    if (v < 0.0) {
+        LOGW("setFmVolume(%f) under 0.0, assuming 0.0\n", v);
+        v = 0.0;
+    } else if (v > 1.0) {
+        LOGW("setFmVolume(%f) over 1.0, assuming 1.0\n", v);
+        v = 1.0;
+    }
+
+    int vol = lrint(v * 7.0);
+    LOGD("setFmVolume(%f)\n", v);
+    Mutex::Autolock lock(mLock);
+    set_volume_rpc(SND_DEVICE_CURRENT, SND_METHOD_VOICE, vol, m7xsnddriverfd);
+    return NO_ERROR;
+}
+
+
 status_t AudioHardware::setMasterVolume(float v)
 {
     Mutex::Autolock lock(mLock);
@@ -1190,7 +1219,6 @@ static status_t do_route_audio_rpc(uint32_t device,
         }
     }
     args.mic_mute = mic_mute ? SND_MUTE_MUTED : SND_MUTE_UNMUTED;
-
     if (ioctl(m7xsnddriverfd, SND_SET_DEVICE, &args) < 0) {
         LOGE("snd_set_device error.");
         return -EIO;
@@ -1202,6 +1230,8 @@ static status_t do_route_audio_rpc(uint32_t device,
 // always call with mutex held
 status_t AudioHardware::doAudioRouteOrMute(uint32_t device)
 {
+    int rc;
+    int nEarmute;
 #if 0
     if (device == (uint32_t)SND_DEVICE_BT || device == (uint32_t)SND_DEVICE_CARKIT) {
         if (mBluetoothId) {
@@ -1211,9 +1241,25 @@ status_t AudioHardware::doAudioRouteOrMute(uint32_t device)
         }
     }
 #endif
-    LOGV("doAudioRouteOrMute() device %x, mMode %d, mMicMute %d", device, mMode, mMicMute);
-    return do_route_audio_rpc(device,
-                              mMode != AudioSystem::MODE_IN_CALL, mMicMute, m7xsnddriverfd);
+    /* unmute the Rx path only for voice calls & FM */
+    nEarmute = (mMode != AudioSystem::MODE_IN_CALL) && (!IsFmon());
+
+    rc = do_route_audio_rpc(device,
+                              nEarmute , mMicMute, m7xsnddriverfd);
+    if (((device == SND_DEVICE_FM_DIGITAL_STEREO_HEADSET) ||
+        (device == SND_DEVICE_FM_DIGITAL_SPEAKER_PHONE)  ||
+        (device == SND_DEVICE_FM_DIGITAL_BT_A2DP_HEADSET)) &&
+        (device != mCurSndDevice)) {
+        LOGV("doAudioRouteOrMute():switch to FM mode");
+        switch_mode(MODE_FM);
+    } else if (((mCurSndDevice == SND_DEVICE_FM_DIGITAL_STEREO_HEADSET) ||
+        (mCurSndDevice == SND_DEVICE_FM_DIGITAL_SPEAKER_PHONE)  ||
+        (mCurSndDevice == SND_DEVICE_FM_DIGITAL_BT_A2DP_HEADSET)) &&
+        (device != mCurSndDevice)) {
+        LOGV("doAudioRouteOrMute():switch to AUX PCM mode");
+        switch_mode(MODE_BTSCO);
+    }
+    return rc;
 }
 
 status_t AudioHardware::doRouting(AudioStreamInMSM72xx *input)
@@ -1244,6 +1290,11 @@ status_t AudioHardware::doRouting(AudioStreamInMSM72xx *input)
             } else if (inputDevice & AudioSystem::DEVICE_IN_WIRED_HEADSET) {
                     LOGI("Routing audio to Wired Headset\n");
                     new_snd_device = SND_DEVICE_HEADSET;
+            } else if (inputDevice & AudioSystem::DEVICE_IN_FM_RX_A2DP) {
+                    LOGI("Routing audio from FM to Bluetooth A2DP\n");
+                    new_snd_device = SND_DEVICE_FM_DIGITAL_BT_A2DP_HEADSET;
+            } else if (inputDevice & AudioSystem::DEVICE_IN_FM_RX) {
+                    LOGI("Routing audio to FM\n"); //do nothing.
             } else {
                 if (outputDevices & AudioSystem::DEVICE_OUT_SPEAKER) {
                     LOGI("Routing audio to Speakerphone\n");
@@ -1278,6 +1329,16 @@ status_t AudioHardware::doRouting(AudioStreamInMSM72xx *input)
                 LOGI("Routing audio to TTY HCO Mode\n");
                 new_snd_device = SND_DEVICE_TTY_HCO;
             }
+        } else if ((outputDevices & AudioSystem::DEVICE_OUT_WIRED_HEADSET) &&
+                   (outputDevices & AudioSystem::DEVICE_OUT_FM)) {
+            LOGI("Routing FM to Wired Headset\n");
+            new_snd_device = SND_DEVICE_FM_DIGITAL_STEREO_HEADSET;
+            new_post_proc_feature_mask = (ADRC_ENABLE | EQ_ENABLE | RX_IIR_ENABLE | MBADRC_ENABLE);
+        } else if ((outputDevices & AudioSystem::DEVICE_OUT_SPEAKER) &&
+                   (outputDevices & AudioSystem::DEVICE_OUT_FM)) {
+            LOGI("Routing FM to Speakerphone\n");
+            new_snd_device = SND_DEVICE_FM_DIGITAL_SPEAKER_PHONE;
+            new_post_proc_feature_mask = (ADRC_ENABLE | EQ_ENABLE | RX_IIR_ENABLE | MBADRC_ENABLE);
         } else if (outputDevices &
                    (AudioSystem::DEVICE_OUT_BLUETOOTH_SCO | AudioSystem::DEVICE_OUT_BLUETOOTH_SCO_HEADSET)) {
             LOGI("Routing audio to Bluetooth PCM\n");
@@ -1326,6 +1387,13 @@ status_t AudioHardware::doRouting(AudioStreamInMSM72xx *input)
         }
     }
 
+    if ((outputDevices & AudioSystem::DEVICE_OUT_FM) && (mFmFd == -1)) {
+        enableFM();
+    }
+    if ((mFmFd != -1) && !(outputDevices & AudioSystem::DEVICE_OUT_FM)) {
+        disableFM();
+    }
+
     if (new_snd_device != -1 && new_snd_device != mCurSndDevice) {
         ret = doAudioRouteOrMute(new_snd_device);
 
@@ -1344,6 +1412,51 @@ status_t AudioHardware::doRouting(AudioStreamInMSM72xx *input)
     }
 
     return ret;
+}
+
+
+status_t AudioHardware::enableFM()
+{
+    LOGD("enableFM");
+    status_t status = NO_INIT;
+    status = ::open(FM_DEVICE, O_RDWR);
+    if (status < 0) {
+           LOGE("Cannot open FM_DEVICE errno: %d", errno);
+           goto Error;
+    }
+    mFmFd = status;
+
+    status = ioctl(mFmFd, AUDIO_START, 0);
+
+    if (status < 0) {
+            LOGE("Cannot do AUDIO_START");
+            goto Error;
+    }
+    return NO_ERROR;
+
+    Error:
+    if (mFmFd >= 0) {
+        ::close(mFmFd);
+        mFmFd = -1;
+    }
+    return NO_ERROR;
+}
+
+
+status_t AudioHardware::disableFM()
+{
+    int status;
+    LOGD("disableFM");
+    if (mFmFd >= 0) {
+        status = ioctl(mFmFd, AUDIO_STOP, 0);
+        if (status < 0) {
+                LOGE("Cannot do AUDIO_STOP");
+        }
+        ::close(mFmFd);
+        mFmFd = -1;
+    }
+
+    return NO_ERROR;
 }
 
 status_t AudioHardware::checkMicMute()
@@ -1731,6 +1844,7 @@ status_t AudioHardware::AudioStreamInMSM72xx::set(
     LOGV("buffer_count: %u", config.buffer_count);
     LOGV("channel_count: %u", config.channel_count);
     LOGV("sample_rate: %u", config.sample_rate);
+    LOGV("input device: %x", devices);
 
     mDevices = devices;
     mFormat = AUDIO_HW_IN_FORMAT;
@@ -2011,8 +2125,10 @@ ssize_t AudioHardware::AudioStreamInMSM72xx::read( void* buffer, ssize_t bytes)
     if (mState < AUDIO_INPUT_STARTED) {
         mState = AUDIO_INPUT_STARTED;
         // force routing to input device
-        mHardware->clearCurDevice();
-        mHardware->doRouting(this);
+        if (mDevices != AudioSystem::DEVICE_IN_FM_RX) {
+            mHardware->clearCurDevice();
+            mHardware->doRouting(this);
+        }
         if (ioctl(mFd, AUDIO_START, 0)) {
             LOGE("Error starting record");
             standby();
@@ -2087,8 +2203,10 @@ status_t AudioHardware::AudioStreamInMSM72xx::standby()
     }
     if (!mHardware) return -1;
     // restore output routing if necessary
-    mHardware->clearCurDevice();
-    mHardware->doRouting(this);
+    if (!mHardware->IsFmon()) {
+        mHardware->clearCurDevice();
+        mHardware->doRouting(this);
+    }
     return NO_ERROR;
 }
 
