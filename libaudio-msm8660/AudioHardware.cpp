@@ -2338,7 +2338,9 @@ status_t AudioHardware::AudioStreamInMSM72xx::set(
                                                     AUDIO_HW_IN_FORMAT,
                                                     config.channel_count);
         config.buffer_size = bufferSize();
-        config.buffer_count = 2;
+        // Make buffers to be allocated in driver equal to the number of buffers
+        // that AudioFlinger allocates (Shared memory)
+        config.buffer_count = 4;
         config.codec_type = CODEC_TYPE_PCM;
         status = ioctl(mFd, AUDIO_SET_CONFIG, &config);
         if (status < 0) {
@@ -2807,7 +2809,11 @@ ssize_t AudioHardware::AudioStreamInMSM72xx::read( void* buffer, ssize_t bytes)
     bytes = 0;
     if(mFormat == AUDIO_HW_IN_FORMAT)
     {
-        while (count) {
+        if(count < mBufferSize) {
+            LOGE("read:: read size requested is less than min input buffer size");
+            return 0;
+        }
+        while (count >= mBufferSize) {
             ssize_t bytesRead = ::read(mFd, buffer, count);
             if (bytesRead >= 0) {
                 count -= bytesRead;
