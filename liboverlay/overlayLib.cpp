@@ -491,8 +491,13 @@ bool OverlayControlChannel::getAspectRatioPosition(int w, int h, int format, ove
     }
     if (width > fbWidth) width = fbWidth;
     if (height > fbHeight) height = fbHeight;
+
+    width = width * (1.0f - ActionSafe::getWidthRatio() / 100.0f);
+    height = height * (1.0f - ActionSafe::getHeightRatio() / 100.0f);
+
     x = (fbWidth - width) / 2;
     y = (fbHeight - height) / 2;
+
     rect->x = x;
     rect->y = y;
     rect->w = width;
@@ -1341,3 +1346,6 @@ bool OverlayDataChannel::setCrop(uint32_t x, uint32_t y, uint32_t w, uint32_t h)
 
     return true;
 }
+
+float ActionSafe::widthRatio = 0.0f;
+float ActionSafe::heightRatio = 0.0f;

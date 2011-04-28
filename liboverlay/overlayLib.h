@@ -234,5 +234,18 @@ struct overlay_shared_data {
     int rotid[2];
     int ovid[2];
 };
+
+/* Holds user set values for width and height adjustments,
+ * to avoid overscan effect on HDTV.
+ */
+class ActionSafe {
+    static float widthRatio;
+    static float heightRatio;
+public:
+    static float getWidthRatio() { return widthRatio; }
+    static float getHeightRatio() { return heightRatio; }
+    static void setWidthRatio(float ratio) { widthRatio = ratio; }
+    static void setHeightRatio(float ratio) { heightRatio = ratio; }
+};
 };
 #endif
