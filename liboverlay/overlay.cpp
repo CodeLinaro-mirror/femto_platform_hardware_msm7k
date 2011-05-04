@@ -24,6 +24,7 @@
 #include <utils/threads.h>
 #include <linux/ashmem.h>
 #include <gralloc_priv.h>
+#include <sched.h>
 
 using android::Mutex;
 
@@ -534,7 +535,7 @@ public:
 		if (obj && (obj->getSharedMemoryFD() > 0) &&
 			(ctx->sharedMemBase != MAP_FAILED)) {
 			overlay_shared_data* data = static_cast<overlay_shared_data*>(ctx->sharedMemBase);
-			data->readyToQueue = 1;
+			data->isControlSetup = true;
 		}
 		return 0;
 	}
@@ -645,7 +646,7 @@ public:
 		if (obj && (obj->getSharedMemoryFD() > 0) &&
 			(ctx->sharedMemBase != MAP_FAILED)) {
 			overlay_shared_data* data = static_cast<overlay_shared_data*>(ctx->sharedMemBase);
-			data->readyToQueue = 0;
+			data->isControlSetup = false;
 			/* SF will inform Overlay HAL the HDMI cable connection.
 			   This avoids polling on the system property hw.hdmiON */
 			if(param == OVERLAY_HDMI_ENABLE) {
@@ -787,12 +788,6 @@ public:
 				error_cleanup_data(ctx, VG0_PIPE);
 				return -1;
 			}
-			//setting the crop value
-			if(!ctx->pobjDataChannel[VG0_PIPE]->setCrop(
-							ctx->cropRect.x,ctx->cropRect.y,
-							ctx->cropRect.w,ctx->cropRect.h)) {
-				LOGE("%s:failed to crop pipe 0", __func__);
-			}
 			break;
 		case OV_2D_VIDEO_ON_TV:
 		case OV_3D_VIDEO_2D_TV:
@@ -805,12 +800,6 @@ public:
 				if (!ctx->pobjDataChannel[i]->startDataChannel(ovid, rotid, size, i, noRot)) {
 					error_cleanup_data(ctx, i);
 					return -1;
-				}
-				//setting the crop value
-				if(!ctx->pobjDataChannel[i]->setCrop(
-								ctx->cropRect.x,ctx->cropRect.y,
-								ctx->cropRect.w,ctx->cropRect.h)) {
-					LOGE("%s:failed to crop pipe %d", __func__, i);
 				}
 			}
 			break;
@@ -866,7 +855,7 @@ public:
 #else
 		noRot = true;
 #endif
-		// Check if readyToQueue is enabled.
+		// Check if control channel is setup.
 		overlay_shared_data* data = NULL;
 		if(ctx->sharedMemBase != MAP_FAILED) {
 			data = static_cast<overlay_shared_data*>(ctx->sharedMemBase);
@@ -876,8 +865,8 @@ public:
 		else
 			return false;
 
-		if(!data->readyToQueue) {
-			LOGE("Overlay is not ready to queue buffers");
+		if(false == data->isControlSetup) {
+			LOGE("Overlay Control Channel is not fully setup yet");
 			return -1;
 		}
 
@@ -1064,6 +1053,11 @@ public:
 		private_overlay_module_t* m = reinterpret_cast<private_overlay_module_t*>(
 		                        dev->common.module);
 		struct overlay_data_context_t* ctx = (struct overlay_data_context_t*)dev;
+		overlay_shared_data* data = static_cast<overlay_shared_data*>(ctx->sharedMemBase);
+                //Yield processor until control channel is fully set up i.e commit happens.
+		while(false == data->isControlSetup) {
+                    sched_yield();
+                }
 		Mutex::Autolock objLock(m->pobjMutex);
 		overlay_rect rect;
 		ctx->cropRect.x = x;

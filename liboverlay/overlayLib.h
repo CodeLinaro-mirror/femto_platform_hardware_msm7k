@@ -229,7 +229,7 @@ private:
 };
 
 struct overlay_shared_data {
-    int readyToQueue;
+    volatile bool isControlSetup;
     unsigned int state;
     int rotid[2];
     int ovid[2];
