@@ -53,6 +53,9 @@ struct pcm {
 #define PCM_MMAP       0x00010000
 #define PCM_NMMAP      0x00000000
 
+#define DEBUG_ON       0x00000001
+#define DEBUG_OFF      0x00000000
+
 #define PCM_PERIOD_CNT_MIN 2
 #define PCM_PERIOD_CNT_SHIFT 16
 #define PCM_PERIOD_CNT_MASK (0xF << PCM_PERIOD_CNT_SHIFT)
@@ -126,6 +129,7 @@ int param_set_hw_refine(struct pcm *pcm, struct snd_pcm_hw_params *params);
 int param_set_hw_params(struct pcm *pcm, struct snd_pcm_hw_params *params);
 int param_set_sw_params(struct pcm *pcm, struct snd_pcm_sw_params *sparams);
 void param_dump(struct snd_pcm_hw_params *p);
+int pcm_prepare(struct pcm *pcm);
 
 /* Returns a human readable reason for the last error. */
 const char *pcm_error(struct pcm *pcm);
