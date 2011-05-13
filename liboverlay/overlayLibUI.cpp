@@ -215,6 +215,17 @@ status_t Display::openDisplay(int fbnum) {
     return ret;
 }
 
+void OVHelper::sanitizeDestination(mdp_overlay& ovInfo, int fbnum) {
+    if(ovInfo.dst_rect.x < 0)
+        ovInfo.dst_rect.x = 0;
+    if(ovInfo.dst_rect.y < 0)
+        ovInfo.dst_rect.y = 0;
+    if(ovInfo.dst_rect.w > getFBWidth())
+        ovInfo.dst_rect.w = getFBWidth();
+    if(ovInfo.dst_rect.h > getFBHeight())
+        ovInfo.dst_rect.h = getFBHeight();
+}
+
 status_t OVHelper::startOVSession(mdp_overlay& ovInfo, int fbnum) {
     status_t ret = NO_INIT;
 
@@ -222,6 +233,8 @@ status_t OVHelper::startOVSession(mdp_overlay& ovInfo, int fbnum) {
         ret = mobjDisplay.openDisplay(fbnum);
         if (ret != NO_ERROR)
             return ret;
+
+        sanitizeDestination(ovInfo, fbnum);
 
         if (ioctl(mobjDisplay.getFD(), MSMFB_OVERLAY_SET, &ovInfo)) {
             LOGE("OVerlay set failed..");
@@ -247,7 +260,6 @@ status_t OVHelper::queueBuffer(msmfb_overlay_data ovData) {
     ovData.id = mSessionID;
     if (ioctl(mobjDisplay.getFD(), MSMFB_OVERLAY_PLAY, &ovData))
         return BAD_VALUE;
-
     return NO_ERROR;
 }
 

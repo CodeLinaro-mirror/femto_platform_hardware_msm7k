@@ -71,6 +71,7 @@ class OVHelper {
     mdp_overlay mOVInfo;
     OVHelper(const OVHelper& objOVHelper);
     OVHelper& operator=(const OVHelper& objOVHelper);
+    void sanitizeDestination(mdp_overlay& ovInfo, int fbnum);
 
 public:
     explicit OVHelper() : mSessionID(NO_INIT) { };
@@ -146,6 +147,29 @@ public:
     int getFBWidth() const { return mobjOVHelper.getFBWidth(); };
     int getFBHeight() const { return mobjOVHelper.getFBHeight(); };
     status_t queueBuffer(buffer_handle_t buffer);
+};
+
+template <OverlayUI::fbnum_t>
+class OverlayOrigRes : public OverlayUI {
+    //To-do
+
+    //Remove is_fg flag usage
+
+    //Simplify setSource API
+};
+
+template<>
+class OverlayOrigRes<OverlayUI::FB0> : public OverlayUI {
+};
+
+template<>
+class OverlayOrigRes<OverlayUI::FB1> : public OverlayUI {
+    //To-do
+
+    //Apply action-safe calculations to the final position on screen, as per
+    //user choice. (overlay::ActionSafe)
+
+    //Apply Aspect ratio for HDMI for "native-portrait" mode devices.
 };
 
 };
