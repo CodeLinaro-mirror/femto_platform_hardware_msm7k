@@ -459,7 +459,7 @@ void AudioPolicyManager::setPhoneState(int state)
         // force routing command to audio hardware when starting a call
         // even if no device change is needed
         force = true;
-    } else if (isStateInCall(oldState) && !isStateInCall(state)) {
+    } else if (isStateInCall(oldState) && (state == AudioSystem::MODE_NORMAL)) {
         LOGV("  Exiting call in setPhoneState()");
         // force routing command to audio hardware when exiting a call
         // even if no device change is needed
