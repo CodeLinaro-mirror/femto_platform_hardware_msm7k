@@ -624,7 +624,6 @@ bool OverlayControlChannel::setOverlayInformation(int w, int h,
         if (mNoRot) {
            mOVInfo.src_rect.w = w - ( (((w-1)/64 +1)*64) - w);
            mOVInfo.src_rect.h = h - ((((h-1)/32 +1)*32) - h);
-           mOVInfo.src.format = MDP_Y_CRCB_H2V2_TILE;
         } else {
            mOVInfo.src_rect.w = w;
            mOVInfo.src_rect.h = h;
@@ -632,14 +631,13 @@ bool OverlayControlChannel::setOverlayInformation(int w, int h,
            mOVInfo.src.height = (((h-1)/32 +1)*32);
            mOVInfo.src_rect.x = mOVInfo.src.width - w;
            mOVInfo.src_rect.y = mOVInfo.src.height - h;
-           mOVInfo.src.format = MDP_Y_CRCB_H2V2;
         }
     } else {
         mOVInfo.src_rect.w = w;
         mOVInfo.src_rect.h = h;
-        mOVInfo.src.format = format;
     }
 
+    mOVInfo.src.format = format;
     if (w > mFBWidth)
         mOVInfo.dst_rect.w = mFBWidth;
     if (h > mFBHeight)
@@ -872,6 +870,9 @@ void OverlayControlChannel::swapOVRotWidthHeight() {
 bool OverlayControlChannel::setParameter(int param, int value, bool fetch) {
     if (!isChannelUP())
         return false;
+
+    if(param == OVERLAY_TRANSFORM && (value == mOVInfo.user_data[0]))
+        return true;
 
     mdp_overlay ov = mOVInfo;
     if (fetch && ioctl(mFD, MSMFB_OVERLAY_GET, &ov)) {
