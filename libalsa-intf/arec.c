@@ -21,7 +21,11 @@
 #include <unistd.h>
 #include <stdint.h>
 #include <string.h>
+#include <signal.h>
 #include <errno.h>
+#include <sys/poll.h>
+#include <sys/ioctl.h>
+#include <getopt.h>
 
 #include "alsa_audio.h"
 
@@ -34,8 +38,21 @@
 
 static struct wav_header hdr;
 static int fd;
-struct pcm *pcm;
-static debug;
+static struct pcm *pcm;
+static debug = 0;
+static pcm_flag = 1;
+
+static struct option long_options[] =
+{
+    {"pcm", 0, 0, 'P'},
+    {"debug", 0, 0, 'V'},
+    {"Mmap", 0, 0, 'M'},
+    {"HW", 1, 0, 'D'},
+    {"Rate", 1, 0, 'R'},
+    {"channel", 1, 0, 'C'},
+    {0, 0, 0, 0}
+};
+
 struct wav_header {
     uint32_t riff_id;
     uint32_t riff_sz;
@@ -63,7 +80,7 @@ static int set_params(struct pcm *pcm)
 
      params = (struct snd_pcm_hw_params*) calloc(1, sizeof(struct snd_pcm_hw_params));
      if (!params) {
-          fprintf(stderr,"Failed to allocate ALSA hardware parameters!");
+          fprintf(stderr, "Arec:Failed to allocate ALSA hardware parameters!");
           return -1;
      }
 
@@ -86,7 +103,7 @@ static int set_params(struct pcm *pcm)
      param_set_hw_refine(pcm, params);
 
      if (param_set_hw_params(pcm, params)) {
-         fprintf(stderr,"cannot set hw params");
+         fprintf(stderr, "Arec:cannot set hw params");
          return -22;
      }
      if (debug)
@@ -103,20 +120,20 @@ static int set_params(struct pcm *pcm)
      free(params);
      sparams = (struct snd_pcm_sw_params*) calloc(1, sizeof(struct snd_pcm_sw_params));
      if (!sparams) {
-         fprintf(stderr,"Failed to allocate ALSA software parameters!\n");
+         fprintf(stderr, "Arec:Failed to allocate ALSA software parameters!\n");
          return -1;
      }
     sparams->tstamp_mode = SNDRV_PCM_TSTAMP_NONE;
     sparams->period_step = 1;
     sparams->avail_min = (pcm->flags & PCM_MONO) ? pcm->period_size/2 : pcm->period_size/4;
-    sparams->start_threshold = (pcm->flags & PCM_MONO) ? pcm->period_size/2 : pcm->period_size/4;
+    sparams->start_threshold = 1;
     sparams->stop_threshold = (pcm->flags & PCM_MONO) ? pcm->buffer_size/2 : pcm->buffer_size/4;
     sparams->xfer_align = (pcm->flags & PCM_MONO) ? pcm->period_size/2 : pcm->period_size/4; /* needed for old kernels */
     sparams->silence_size = 0;
     sparams->silence_threshold = 0;
 
     if (param_set_sw_params(pcm, sparams)) {
-         fprintf(stderr, "cannot set sw params");
+         fprintf(stderr, "Arec:cannot set sw params");
          return -22;
     }
     if (debug) {
@@ -135,6 +152,13 @@ int record_file(unsigned rate, unsigned channels, int fd, unsigned count,  unsig
     char *data, *next;
     int r;
 
+    static int start = 0;
+    struct snd_xferi x;
+    long frames;
+    unsigned offset = 0;
+    int err;
+    struct pollfd *pfd;
+
     flags |= PCM_IN;
 
     if (channels == 1)
@@ -142,7 +166,6 @@ int record_file(unsigned rate, unsigned channels, int fd, unsigned count,  unsig
     else
         flags |= PCM_STEREO;
 
-    //pcm = pcm_open(flags);
     pcm = pcm_open(flags, device);
     if (!pcm_ready(pcm)) {
         pcm_close(pcm);
@@ -152,29 +175,131 @@ int record_file(unsigned rate, unsigned channels, int fd, unsigned count,  unsig
     pcm->rate = rate;
     pcm->flags = flags;
     if (set_params(pcm)) {
-        fprintf(stderr, "params setting failed\n");
+        fprintf(stderr, "Arec:params setting failed\n");
         pcm_close(pcm);
         return -EINVAL;
     }
-    if (flags & PCM_MMAP) {
-        fprintf(stderr,"Mmap is not supported yet\n");
-        return -EPERM;
-    }
 
-    bufsize = pcm->period_size;
-
-    data = malloc(bufsize);
-    if (!data) {
-        fprintf(stderr,"could not allocate %d bytes\n", bufsize);
-        return -1;
-    }
-
-    while (!pcm_read(pcm, data, bufsize)) {
-        if (write(fd, data, bufsize) != bufsize) {
-            fprintf(stderr,"could not write %d bytes\n", bufsize);
+    if (!pcm_flag) {
+        if (pcm_prepare(pcm)) {
+            fprintf(stderr, "Arec:Failed in pcm_prepare\n");
+            pcm_close(pcm);
             return -1;
         }
-        hdr.data_sz += bufsize;
+        while(1);
+   }
+
+    if (flags & PCM_MMAP) {
+        if (mmap_buffer(pcm)) {
+             fprintf(stderr, "Arec:params setting failed\n");
+             pcm_close(pcm);
+             return -1;
+        }
+        if (debug)
+            fprintf(stderr, "Arec:mmap_buffer done\n");
+
+        if (pcm_prepare(pcm)) {
+            fprintf(stderr, "Arec:Failed in pcm_prepare\n");
+            pcm_close(pcm);
+            return -1;
+        }
+
+        bufsize = pcm->period_size;
+        if (debug)
+	    fprintf(stderr, "Arec:bufsize = %d\n", bufsize);
+	data = malloc(bufsize);
+	if (!data) {
+	    fprintf(stderr, "Arec:could not allocate %d bytes\n", bufsize);
+	    return -1;
+	}
+        if (ioctl(pcm->fd, SNDRV_PCM_IOCTL_START)) {
+		if (errno == EPIPE) {
+			fprintf(stderr, "Arec:Failed in SNDRV_PCM_IOCTL_START\n");
+			/* we failed to make our window -- try to restart */
+			pcm->running = 0;
+		} else {
+				fprintf(stderr, "Arec:Error no %d \n", errno);
+				return -errno;
+		}
+        }
+        pfd = calloc(1, sizeof(struct pollfd));
+
+        pfd[0].fd = pcm->fd;
+        pfd[0].events = POLLIN;
+
+        frames = (pcm->flags & PCM_MONO) ? (bufsize / 2) : (bufsize / 4);
+           for(;;) {
+                x.frames = (pcm->flags & PCM_MONO) ? (bufsize / 2) : (bufsize / 4);
+		if (!pcm->running) {
+                    if (pcm_prepare(pcm))
+                        return --errno;
+                    start = 0;
+                }
+		pcm->sync_ptr->flags = SNDRV_PCM_SYNC_PTR_APPL | SNDRV_PCM_SYNC_PTR_AVAIL_MIN;//SNDRV_PCM_SYNC_PTR_HWSYNC;
+                err = sync_ptr(pcm);
+                if (err == EPIPE) {
+                     fprintf(stderr, "Arec:Failed in sync_ptr \n");
+                     /* we failed to make our window -- try to restart */
+                     //pcm->overruns++;
+                     pcm->running = 0;
+                     continue;
+                }
+                avail = pcm_avail(pcm);
+                if (debug)
+                     fprintf(stderr, "Arec:avail 1 = %d frames = %d\n",avail, frames);
+                if (avail < 0)
+                        return avail;
+                if (avail < pcm->sw_p->avail_min) {
+                        poll(pfd, 1, -1);
+                        continue;
+                }
+		if (x.frames > avail)
+                        frames = avail;
+
+		err = mmap_transfer_capture(pcm, data , offset, frames);
+		if (err == EPIPE) {
+		    fprintf(stderr, "Arec:Failed in mmap_transfer \n");
+		    /* we failed to make our window -- try to restart */
+		    pcm->running = 0;
+		    continue;
+		}
+                x.frames -= frames;
+                pcm->sync_ptr->c.control.appl_ptr += frames;
+		pcm->sync_ptr->flags = 0;
+                err = sync_ptr(pcm);
+                if (err == EPIPE) {
+                     fprintf(stderr, "Arec:Failed in sync_ptr \n");
+                     /* we failed to make our window -- try to restart */
+                     pcm->running = 0;
+                     continue;
+                }
+                if (write(fd, data, bufsize) != bufsize) {
+                    fprintf(stderr, "Arec:could not write %d bytes\n", bufsize);
+                    return -1;
+                }
+                hdr.data_sz += bufsize;
+           }
+    } else {
+	    bufsize = pcm->period_size;
+            if (pcm_prepare(pcm)) {
+                fprintf(stderr, "Arec:Failed in pcm_prepare\n");
+                pcm_close(pcm);
+                return -1;
+            }
+
+	    data = malloc(bufsize);
+	    if (!data) {
+		fprintf(stderr, "Arec:could not allocate %d bytes\n", bufsize);
+		return -1;
+	    }
+
+	    while (!pcm_read(pcm, data, bufsize)) {
+		if (write(fd, data, bufsize) != bufsize) {
+		    fprintf(stderr, "Arec:could not write %d bytes\n", bufsize);
+		    return -1;
+		}
+		hdr.data_sz += bufsize;
+	    }
     }
 
     close(fd);
@@ -182,49 +307,53 @@ int record_file(unsigned rate, unsigned channels, int fd, unsigned count,  unsig
     return hdr.data_sz;
 
 fail:
-    fprintf(stderr,"pcm error: %s\n", pcm_error(pcm));
+    fprintf(stderr, "Arec:pcm error: %s\n", pcm_error(pcm));
     return -1;
 }
 
 int rec_wav(const char *fg, const char *device, int rate, int ch, const char *fn)
 {
     unsigned flag = 0;
-    char *dump;
     int i = 0;
-    fd = open(fn, O_WRONLY | O_CREAT | O_TRUNC, 0664);
-    if (fd < 0) {
-        fprintf(stderr, "arec: cannot open '%s'\n", fn);
-        return -1;
-    }
-    memset(&hdr, 0, sizeof(struct wav_header));
-    hdr.riff_id = ID_RIFF;
-    hdr.riff_sz = sizeof(struct wav_header);
-    hdr.riff_fmt = ID_WAVE;
-    hdr.fmt_id = ID_FMT;
-    hdr.fmt_sz = 16;
-    hdr.audio_format = FORMAT_PCM;
-    hdr.num_channels = ch;
-    hdr.sample_rate = rate;
-    hdr.byte_rate = (rate * ((ch - 1)? 32: 16)/8);
-    hdr.block_align = ((ch - 1)? 32: 16)/8;
-    hdr.bits_per_sample = (ch - 1)? 32: 16;
-    hdr.data_id = ID_DATA;
-    hdr.data_sz = 0;
 
-    if (write(fd, &hdr, sizeof(hdr)) != sizeof(hdr)) {
-        if (debug)
-            fprintf(stderr, "arec: cannot write header\n");
-        return -1;
-    }
-    dump = &hdr;
-    for (i = 0 ; i < 44; i++)
-        fprintf(stderr," byte(%d) = 0x%02x\n", i, *dump++);
-    //return 0;
-    if (debug)
-        fprintf(stderr,"arec: %d ch, %d hz, %d bit, %s\n",
-            hdr.num_channels, hdr.sample_rate, hdr.bits_per_sample,
-            hdr.audio_format == FORMAT_PCM ? "PCM" : "unknown");
+    if (pcm_flag) {
+            if (!fn) {
+              fd = fileno(stdout);
+            } else {
+	       fd = open(fn, O_WRONLY | O_CREAT | O_TRUNC, 0664);
+	       if (fd < 0) {
+	            fprintf(stderr, "Arec:arec: cannot open '%s'\n", fn);
+		    return -1;
+	       }
+            }
+	    memset(&hdr, 0, sizeof(struct wav_header));
+	    hdr.riff_id = ID_RIFF;
+	    hdr.riff_fmt = ID_WAVE;
+	    hdr.fmt_id = ID_FMT;
+	    hdr.fmt_sz = 16;
+	    hdr.audio_format = FORMAT_PCM;
+	    hdr.num_channels = ch;
+	    hdr.sample_rate = rate;
+            hdr.bits_per_sample = (ch - 1)? 16: 8;
+            hdr.byte_rate = (rate * ch * hdr.bits_per_sample) / 8;
+            hdr.block_align = ( hdr.bits_per_sample * ch ) / 8;
+	    hdr.data_id = ID_DATA;
+	    hdr.data_sz = 2147483648LL;
+            hdr.riff_sz = hdr.data_sz + 44 - 8;
 
+	    if (write(fd, &hdr, sizeof(hdr)) != sizeof(hdr)) {
+		if (debug)
+		    fprintf(stderr, "arec: cannot write header\n");
+		return -1;
+	    }
+	    if (debug)
+		fprintf(stderr, "arec: %d ch, %d hz, %d bit, %s\n",
+		    hdr.num_channels, hdr.sample_rate, hdr.bits_per_sample,
+		    hdr.audio_format == FORMAT_PCM ? "PCM" : "unknown");
+    } else {
+            hdr.sample_rate = 8000;
+            hdr.num_channels = 2;
+    }
     if (!strcmp(fg, "M")) {
         flag = PCM_MMAP;
     } else if (!strcmp(fg, "N")) {
@@ -235,37 +364,98 @@ int rec_wav(const char *fg, const char *device, int rate, int ch, const char *fn
 
 static void signal_handler(int sig)
 {
-    if (pcm && sig != SIGABRT)
-        pcm_close(pcm);
+    long file_size;
+    FILE *fp;
 
-    lseek(fd, 0, SEEK_SET);
+    fprintf(stderr, "Arec:Aborted by signal %s...\n", strsignal(sig));
+    fprintf(stderr, "Arec:lseeked to %d", (int) lseek(fd, 0, SEEK_SET));
+    hdr.riff_sz = hdr.data_sz + 44 - 8;
     if (write(fd, &hdr, sizeof(hdr)) != sizeof(hdr)) {
-        if (debug)
-            fprintf(stderr, "arec: cannot write header\n");
-    }
+	if (debug)
+            fprintf(stderr, "Arec:arec: cannot write header\n");
+    } else
+      fd = -1;
 
     if (fd > 1) {
         close(fd);
         fd = -1;
     }
     pcm = NULL;
+    raise(sig);
 }
 
 int main(int argc, char **argv)
 {
-    int rate;
-    int ch;
-    if (argc != 7) {
-        fprintf(stderr,"usage: arec <debugon/debugoff> <M/N> <hw:c:d> <sample_rate> <channels> <file>\n");
-        return -1;
-    }
-    debug = strcmp(argv[1], "debugoff");
-    rate = atoi(argv[4]);
-    ch = atoi(argv[5]);
-    signal(SIGINT, signal_handler);
-    signal(SIGTERM, signal_handler);
-    signal(SIGABRT, signal_handler);
+    int rate = 48000;
+    int ch = 1;
+    int i = 0;
+    int option_index = 0;
+    int c;
+    char *mmap = "N";
+    char *device = "hw:0,0";
+    char *filename;
 
-    return rec_wav(argv[2], argv[3], rate, ch, argv[6]);
+    if (argc < 2) {
+          printf("Usage: arec [options] <file>\n"
+                "options:\n"
+                "-D <hw:C,D>	-- Alsa PCM by name\n"
+                "-M		-- Mmap stream\n"
+                "-P		-- Hostless steam[No PCM]\n"
+                "-V		-- verbose\n"
+                "-C		-- Channels\n"
+                "-R		-- Rate\n"
+                "<file> \n");
+          return 0;
+    }
+    while ((c = getopt_long(argc, argv, "PVMD:R:C:", long_options, &option_index)) != -1) {
+       switch (c) {
+       case 'P':
+          pcm_flag = 0;
+          break;
+       case 'V':
+          debug = 1;
+          break;
+       case 'M':
+          mmap = "M";
+          break;
+       case 'D':
+          device = optarg;
+          break;
+       case 'R':
+          rate = (int)strtol(optarg, NULL, 0);
+          break;
+       case 'C':
+          ch  = (int)strtol(optarg, NULL, 0);
+          break;
+       default:
+          printf("Usage: arec [options] <file>\n"
+                "options:\n"
+                "-D <hw:C,D>	-- Alsa PCM by name\n"
+                "-M		-- Mmap stream\n"
+                "-P		-- Hostless steam[No PCM]\n"
+                "-V		-- verbose\n"
+                "-C		-- Channels\n"
+                "-R		-- Rate\n"
+                "<file> \n");
+          return -1;
+       }
+
+  }
+   filename = (char*) calloc(1, 30);
+     if (!filename) {
+          fprintf(stderr, "Arec:Failed to allocate filename!");
+          return -1;
+     }
+  if (optind > argc - 1) {
+       filename = NULL;
+  } else {
+       strcpy(filename, argv[optind++]);
+  }
+
+  if (pcm_flag) {
+            return rec_wav(mmap, device, rate, ch, filename);
+    } else {
+            return rec_wav(mmap, device, rate, ch, "dummy");
+    }
 }
 

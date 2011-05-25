@@ -16,8 +16,10 @@
 */
 
 #define LOG_TAG "alsa_pcm"
-#define LOG_NDEBUG 1
-#define LOGV printf
+#define LOG_NDEBUG 0
+#include <utils/Log.h>
+#include <cutils/properties.h>
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <fcntl.h>
@@ -190,7 +192,7 @@ static void info_dump(struct snd_pcm_info *info) {}
 int param_set_hw_refine(struct pcm *pcm, struct snd_pcm_hw_params *params)
 {
     if (ioctl(pcm->fd, SNDRV_PCM_IOCTL_HW_REFINE, params)) {
-        fprintf(stderr, "SNDRV_PCM_IOCTL_HW_REFINE failed");
+        LOGE("SNDRV_PCM_IOCTL_HW_REFINE failed");
         return -EPERM;
     }
     return 0;
@@ -217,7 +219,7 @@ int param_set_sw_params(struct pcm *pcm, struct snd_pcm_sw_params *sparams)
 int pcm_buffer_size(struct snd_pcm_hw_params *params)
 {
     struct snd_interval *i = param_to_interval(params, SNDRV_PCM_HW_PARAM_BUFFER_BYTES);
-            fprintf(stderr, "%s = (%d,%d) omin=%d omax=%d int=%d empty=%d\n",
+            LOGV("%s = (%d,%d) omin=%d omax=%d int=%d empty=%d\n",
                    param_name[SNDRV_PCM_HW_PARAM_BUFFER_BYTES],
                    i->min, i->max, i->openmin,
                    i->openmax, i->integer, i->empty);
@@ -227,7 +229,7 @@ int pcm_buffer_size(struct snd_pcm_hw_params *params)
 int pcm_period_size(struct snd_pcm_hw_params *params)
 {
     struct snd_interval *i = param_to_interval(params, SNDRV_PCM_HW_PARAM_PERIOD_BYTES);
-            fprintf(stderr, "%s = (%d,%d) omin=%d omax=%d int=%d empty=%d\n",
+            LOGV("%s = (%d,%d) omin=%d omax=%d int=%d empty=%d\n",
                    param_name[SNDRV_PCM_HW_PARAM_PERIOD_BYTES],
                    i->min, i->max, i->openmin,
                    i->openmax, i->integer, i->empty);
@@ -258,18 +260,25 @@ static int oops(struct pcm *pcm, int e, const char *fmt, ...)
 long pcm_avail(struct pcm *pcm)
 {
      struct snd_pcm_sync_ptr *sync_ptr = pcm->sync_ptr;
-     #if LOG_NDEBUG
-     fprintf(stderr, "hw_ptr = %d buf_size = %d appl_ptr = %d\n",
-             sync_ptr->s.status.hw_ptr,
-             pcm->buffer_size,
-             sync_ptr->c.control.appl_ptr);
-     #endif
-     long avail = sync_ptr->s.status.hw_ptr + pcm->buffer_size/4 - sync_ptr->c.control.appl_ptr;
-     if (avail < 0)
-         avail += pcm->sw_p->boundary;
-     else if ((unsigned long) avail >= pcm->sw_p->boundary)
-         avail -= pcm->sw_p->boundary;
-     return avail;
+     if (pcm->flags & DEBUG_ON) {
+        LOGV("hw_ptr = %d buf_size = %d appl_ptr = %d\n",
+                sync_ptr->s.status.hw_ptr,
+                pcm->buffer_size,
+                sync_ptr->c.control.appl_ptr);
+     }
+     if (pcm->flags & PCM_IN) {
+          long avail = sync_ptr->s.status.hw_ptr - sync_ptr->c.control.appl_ptr;
+        if (avail < 0)
+                avail += pcm->sw_p->boundary;
+        return avail;
+     } else {
+         long avail = sync_ptr->s.status.hw_ptr - sync_ptr->c.control.appl_ptr + ((pcm->flags & PCM_MONO) ? pcm->buffer_size/2 : pcm->buffer_size/4);
+         if (avail < 0)
+              avail += pcm->sw_p->boundary;
+         else if ((unsigned long) avail >= pcm->sw_p->boundary)
+              avail -= pcm->sw_p->boundary;
+         return avail;
+     }
 }
 
 int sync_ptr(struct pcm *pcm)
@@ -278,7 +287,7 @@ int sync_ptr(struct pcm *pcm)
     err = ioctl(pcm->fd, SNDRV_PCM_IOCTL_SYNC_PTR, pcm->sync_ptr);
     if (err < 0) {
         err = errno;
-        fprintf(stderr, "SNDRV_PCM_IOCTL_SYNC_PTR failed %d \n", err);
+        LOGE("SNDRV_PCM_IOCTL_SYNC_PTR failed %d \n", err);
         return err;
     }
 
@@ -294,7 +303,8 @@ int mmap_buffer(struct pcm *pcm)
     int channels = (pcm->flags & PCM_MONO) ? 1 : 2;
 
     size = pcm->buffer_size;
-    fprintf(stderr, "size = %d\n", size);
+    if (pcm->flags & DEBUG_ON)
+        LOGV("size = %d\n", size);
     pcm->addr = mmap(NULL, size, PROT_READ|PROT_WRITE, MAP_SHARED,
                            pcm->fd, 0);
     if (pcm->addr)
@@ -326,6 +336,40 @@ int mmap_transfer(struct pcm *pcm, void *data, unsigned offset,
     return 0;
 }
 
+int mmap_transfer_capture(struct pcm *pcm, void *data, unsigned offset,
+                          long frames)
+{
+    struct snd_pcm_sync_ptr *sync_ptr = pcm->sync_ptr;
+    unsigned long pcm_offset = 0;
+    unsigned size;
+    u_int8_t *dst_addr, *mmaped_addr;
+    u_int8_t *src_addr;
+    int channels = (pcm->flags & PCM_MONO) ? 1 : 2;
+    unsigned int tmp = (pcm->flags & PCM_MONO) ? sync_ptr->c.control.appl_ptr*2 : sync_ptr->c.control.appl_ptr*4;
+
+    pcm_offset = (tmp % (unsigned long)pcm->buffer_size);
+    dst_addr = data;
+    src_addr = pcm->addr + pcm_offset;
+    frames = frames * channels *2 ;
+
+    while (frames-- > 0) {
+        *(u_int8_t*)dst_addr = *(const u_int8_t*)src_addr;
+         src_addr++;
+         dst_addr++;
+    }
+    return 0;
+}
+
+int pcm_prepare(struct pcm *pcm)
+{
+    if (ioctl(pcm->fd, SNDRV_PCM_IOCTL_PREPARE)) {
+           LOGE("cannot prepare channel\n");
+           return -errno;
+    }
+    pcm->running = 1;
+    return 0;
+}
+
 static int pcm_write_nmmap(struct pcm *pcm, void *data, unsigned count)
 {
     struct snd_xferi x;
@@ -337,29 +381,21 @@ static int pcm_write_nmmap(struct pcm *pcm, void *data, unsigned count)
 
     for (;;) {
         if (!pcm->running) {
-            fprintf(stderr, "Sending prepare\n");
-            if (ioctl(pcm->fd, SNDRV_PCM_IOCTL_PREPARE)) {
-                fprintf(stderr, "cannot prepare channel\n");
-                return fprintf(stderr, "cannot prepare channel");
-            }
-            fprintf(stderr, "Sending frame\n");
-            if (ioctl(pcm->fd, SNDRV_PCM_IOCTL_WRITEI_FRAMES, &x)) {
-                fprintf(stderr, "cannot write initial data\n");
-                return fprintf(stderr, "cannot write initial data");
-            }
-            pcm->running = 1;
-            return 0;
+            if (pcm_prepare(pcm))
+                return -errno;
         }
         if (ioctl(pcm->fd, SNDRV_PCM_IOCTL_WRITEI_FRAMES, &x)) {
             pcm->running = 0;
             if (errno == EPIPE) {
                     /* we failed to make our window -- try to restart */
-                fprintf(stderr, "Underrun Error\n");
+                LOGE("Aplay:Underrun Error\n");
                 pcm->underruns++;
                 continue;
             }
-            return fprintf(stderr, "cannot write stream data %d\n", errno);
+            return errno;
         }
+        if (pcm->flags & DEBUG_ON)
+          LOGV("Sent frame\n");
         return 0;
     }
 }
@@ -382,23 +418,26 @@ int pcm_read(struct pcm *pcm, void *data, unsigned count)
     x.buf = data;
     x.frames = (pcm->flags & PCM_MONO) ? (count / 2) : (count / 4);
 
-    LOGV("read() %d frames", x.frames);
     for (;;) {
         if (!pcm->running) {
-            if (ioctl(pcm->fd, SNDRV_PCM_IOCTL_PREPARE))
-                return fprintf(stderr, "cannot prepare channel");
-            if (ioctl(pcm->fd, SNDRV_PCM_IOCTL_START))
-                return fprintf(stderr, "cannot start channel");
+            if (pcm_prepare(pcm))
+                return -errno;
+            if (ioctl(pcm->fd, SNDRV_PCM_IOCTL_START)) {
+                LOGE("Arec:SNDRV_PCM_IOCTL_START failed\n");
+                return -errno;
+            }
             pcm->running = 1;
         }
         if (ioctl(pcm->fd, SNDRV_PCM_IOCTL_READI_FRAMES, &x)) {
             pcm->running = 0;
             if (errno == EPIPE) {
-                    /* we failed to make our window -- try to restart */
+                /* we failed to make our window -- try to restart */
+                LOGE("Arec:Overrun Error\n");
                 pcm->underruns++;
                 continue;
             }
-            return fprintf(stderr, "cannot read stream data");
+            LOGE("Arec: error%d\n", errno);
+            return -errno;
         }
         return 0;
     }
@@ -432,17 +471,18 @@ struct pcm *pcm_open(unsigned flags, char *device)
     unsigned period_cnt;
     char *tmp;
 
-    LOGV("pcm_open(0x%08x)",flags);
-    LOGV("device %s\n",device);
+    if (flags & DEBUG_ON) {
+        LOGV("pcm_open(0x%08x)",flags);
+        LOGV("device %s\n",device);
+    }
 
     pcm = calloc(1, sizeof(struct pcm));
     if (!pcm)
         return &bad_pcm;
 
     tmp = device+4;
-    LOGV("%c\n", *tmp);
     if ((strncmp(device, "hw:",3) != 0) || (strncmp(tmp, ",",1) != 0)){
-        LOGV("Wrong device fromat\n");
+        LOGE("Wrong device fromat\n");
         return -EINVAL;
     }
 
@@ -463,7 +503,8 @@ struct pcm *pcm_open(unsigned flags, char *device)
         strncat(dname, tmp,1) ;
         strcat(dname, "p");
     }
-    LOGV("Device name %s\n", dname);
+    if (pcm->flags & DEBUG_ON)
+        LOGV("Device name %s\n", dname);
 
     pcm->sync_ptr = calloc(1, sizeof(struct snd_pcm_sync_ptr));
     if (!pcm->sync_ptr) {
@@ -473,14 +514,16 @@ struct pcm *pcm_open(unsigned flags, char *device)
 
     pcm->fd = open(dname, O_RDWR);
     if (pcm->fd < 0) {
-        fprintf(stderr, "cannot open device '%s'", dname);
-        return pcm;
+        LOGE("cannot open device '%s'", dname);
+        return &bad_pcm;
     }
-    LOGV("pcm_open() %s\n", dname);
+    if (pcm->flags & DEBUG_ON)
+        LOGV("pcm_open() %s\n", dname);
     if (ioctl(pcm->fd, SNDRV_PCM_IOCTL_INFO, &info)) {
-        fprintf(stderr, "cannot get info - %s", dname);
+        LOGE("cannot get info - %s", dname);
     }
-    info_dump(&info);
+    if (pcm->flags & DEBUG_ON)
+       info_dump(&info);
 
     return pcm;
 }
