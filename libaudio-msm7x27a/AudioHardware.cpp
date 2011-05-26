@@ -1212,7 +1212,10 @@ static status_t do_route_audio_rpc(uint32_t device,
     struct msm_snd_device_config args;
     args.device = device;
     args.ear_mute = ear_mute ? SND_MUTE_MUTED : SND_MUTE_UNMUTED;
-    if((device != SND_DEVICE_CURRENT) && (!mic_mute)) {
+    if((device != SND_DEVICE_CURRENT) && (!mic_mute) &&
+       (device != SND_DEVICE_FM_DIGITAL_STEREO_HEADSET) &&
+       (device != SND_DEVICE_FM_DIGITAL_SPEAKER_PHONE) &&
+       (device != SND_DEVICE_FM_DIGITAL_BT_A2DP_HEADSET)) {
         //Explicitly mute the mic to release DSP resources
         args.mic_mute = SND_MUTE_MUTED;
         if (ioctl(m7xsnddriverfd, SND_SET_DEVICE, &args) < 0) {
@@ -1233,7 +1236,7 @@ static status_t do_route_audio_rpc(uint32_t device,
 status_t AudioHardware::doAudioRouteOrMute(uint32_t device)
 {
     int rc;
-    int nEarmute;
+    int nEarmute=true;
 #if 0
     if (device == (uint32_t)SND_DEVICE_BT || device == (uint32_t)SND_DEVICE_CARKIT) {
         if (mBluetoothId) {
@@ -1243,8 +1246,13 @@ status_t AudioHardware::doAudioRouteOrMute(uint32_t device)
         }
     }
 #endif
-    /* unmute the Rx path only for voice calls & FM */
-    nEarmute = (mMode != AudioSystem::MODE_IN_CALL) && (!IsFmon());
+
+    if(IsFmon()){
+        /* FM needs both Rx path and Tx path to be unmuted */
+        nEarmute = false;
+        mMicMute = false;
+    } else if (mMode == AudioSystem::MODE_IN_CALL)
+        nEarmute = false;
 
     rc = do_route_audio_rpc(device,
                               nEarmute , mMicMute, m7xsnddriverfd);
@@ -1372,7 +1380,7 @@ status_t AudioHardware::doRouting(AudioStreamInMSM72xx *input)
             LOGI("Routing audio to Speakerphone\n");
             new_snd_device = SND_DEVICE_SPEAKER;
             new_post_proc_feature_mask = (ADRC_ENABLE | EQ_ENABLE | RX_IIR_ENABLE | MBADRC_ENABLE);
-        } else {
+        } else if (outputDevices & AudioSystem::DEVICE_OUT_EARPIECE) {
             LOGI("Routing audio to Handset\n");
             new_snd_device = SND_DEVICE_HANDSET;
             new_post_proc_feature_mask = (ADRC_ENABLE | EQ_ENABLE | RX_IIR_ENABLE | MBADRC_ENABLE);
