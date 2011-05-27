@@ -689,9 +689,9 @@ status_t AudioPolicyManager::checkAndSetVolume(int stream, int index, audio_io_h
             mpClientInterface->setVoiceVolume(voiceVolume, delayMs);
             mLastVoiceVolume = voiceVolume;
         }
-    } else if (stream == AudioSystem::FM) {
+    } else if ((stream == AudioSystem::FM) && (mAvailableOutputDevices & AudioSystem::DEVICE_OUT_FM)) {
         float fmVolume = -1.0;
-        fmVolume = computeVolume(stream, index, output, device);
+        fmVolume = (float)index/(float)mStreams[stream].mIndexMax;
         if (fmVolume >= 0 && output == mHardwareOutput) {
             mpClientInterface->setFmVolume(fmVolume, delayMs);
         }
