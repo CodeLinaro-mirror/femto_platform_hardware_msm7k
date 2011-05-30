@@ -23,6 +23,7 @@
 
 struct pcm {
     int fd;
+    int timer_fd;
     unsigned rate;
     unsigned channels;
     unsigned flags;
@@ -37,6 +38,8 @@ struct pcm {
     struct snd_pcm_sync_ptr *sync_ptr;
     struct snd_pcm_channel_info ch[2];
     void *addr;
+    int card_no;
+    int device_no;
 };
 
 #define PCM_OUT        0x00000000
@@ -62,6 +65,8 @@ struct pcm {
 #define PCM_PERIOD_SZ_MIN 128
 #define PCM_PERIOD_SZ_SHIFT 12
 #define PCM_PERIOD_SZ_MASK (0xF << PCM_PERIOD_SZ_SHIFT)
+
+#define TIMEOUT_INFINITE  -1
 
 /* Acquire/release a pcm channel.
  * Returns non-zero on error
@@ -119,6 +124,7 @@ struct pcm *pcm_open(unsigned flags, char *device);
 int pcm_close(struct pcm *pcm);
 int pcm_ready(struct pcm *pcm);
 int mmap_buffer(struct pcm *pcm);
+int sync_ptr(struct pcm *pcm);
 
 void param_init(struct snd_pcm_hw_params *p);
 void param_set_mask(struct snd_pcm_hw_params *p, int n, unsigned bit);
@@ -130,6 +136,7 @@ int param_set_hw_params(struct pcm *pcm, struct snd_pcm_hw_params *params);
 int param_set_sw_params(struct pcm *pcm, struct snd_pcm_sw_params *sparams);
 void param_dump(struct snd_pcm_hw_params *p);
 int pcm_prepare(struct pcm *pcm);
+long pcm_avail(struct pcm *pcm);
 
 /* Returns a human readable reason for the last error. */
 const char *pcm_error(struct pcm *pcm);

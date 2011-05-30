@@ -45,6 +45,8 @@ static struct option long_options[] =
     {"debug", 0, 0, 'V'},
     {"Mmap", 0, 0, 'M'},
     {"HW", 1, 0, 'D'},
+    {"Rate", 1, 0, 'R'},
+    {"channel", 1, 0, 'C'},
     {0, 0, 0, 0}
 };
 
@@ -76,7 +78,7 @@ static int set_params(struct pcm *pcm)
      params = (struct snd_pcm_hw_params*) calloc(1, sizeof(struct snd_pcm_hw_params));
      if (!params) {
           fprintf(stderr, "Aplay:Failed to allocate ALSA hardware parameters!");
-          return -1;
+          return -ENOMEM;
      }
 
      param_init(params);
@@ -98,10 +100,10 @@ static int set_params(struct pcm *pcm)
 
      if (param_set_hw_params(pcm, params)) {
          fprintf(stderr, "Aplay:cannot set hw params");
-         return -22;
+         return -errno;
      }
      if (debug)
-        param_dump(params);
+         param_dump(params);
 
      pcm->buffer_size = pcm_buffer_size(params);
      pcm->period_size = pcm_period_size(params);
@@ -111,11 +113,10 @@ static int set_params(struct pcm *pcm)
         fprintf (stderr,"period_size = %d\n", pcm->period_size);
         fprintf (stderr,"buffer_size = %d\n", pcm->buffer_size);
      }
-     free(params);
      sparams = (struct snd_pcm_sw_params*) calloc(1, sizeof(struct snd_pcm_sw_params));
      if (!sparams) {
          fprintf(stderr, "Aplay:Failed to allocate ALSA software parameters!\n");
-         return -1;
+         return -ENOMEM;
      }
      // Get the current software parameters
     sparams->tstamp_mode = SNDRV_PCM_TSTAMP_NONE;
@@ -127,17 +128,17 @@ static int set_params(struct pcm *pcm)
     sparams->silence_size = 0;
     sparams->silence_threshold = 0;
 
-     if (param_set_sw_params(pcm, sparams)) {
-         fprintf(stderr, "Aplay:cannot set sw params");
-         return -22;
-     }
-     if (debug) {
-        fprintf (stderr,"sparams->avail_min= %d\n", sparams->avail_min);
-        fprintf (stderr," sparams->start_threshold= %d\n", sparams->start_threshold);
-        fprintf (stderr," sparams->stop_threshold= %d\n", sparams->stop_threshold);
-        fprintf (stderr," sparams->xfer_align= %d\n", sparams->xfer_align);
-        fprintf (stderr," sparams->boundary= %d\n", sparams->boundary);
-     }
+    if (param_set_sw_params(pcm, sparams)) {
+        fprintf(stderr, "Aplay:cannot set sw params");
+        return -errno;
+    }
+    if (debug) {
+       fprintf (stderr,"sparams->avail_min= %d\n", sparams->avail_min);
+       fprintf (stderr," sparams->start_threshold= %d\n", sparams->start_threshold);
+       fprintf (stderr," sparams->stop_threshold= %d\n", sparams->stop_threshold);
+       fprintf (stderr," sparams->xfer_align= %d\n", sparams->xfer_align);
+       fprintf (stderr," sparams->boundary= %d\n", sparams->boundary);
+    }
     return 0;
 }
 
@@ -151,12 +152,12 @@ int play_file(unsigned rate, unsigned channels, int fd, unsigned count,
     char *data;
     long avail;
     long frames;
-
+    int nfds = 1;
     struct snd_xferi x;
     unsigned offset = 0;
     int err;
     static int start = 0;
-    struct pollfd *pfd;
+    struct pollfd pfd[1];
 
     flags |= PCM_OUT;
 
@@ -171,12 +172,12 @@ int play_file(unsigned rate, unsigned channels, int fd, unsigned count,
         flags |= DEBUG_OFF;
 
     pcm = pcm_open(flags, device);
-    if (pcm <= 0)
-        return -1;
-    if (!pcm_ready(pcm)) {
+    if (pcm < 0)
+        return pcm;
 
+    if (!pcm_ready(pcm)) {
         pcm_close(pcm);
-        return -1;
+        return -EBADFD;
     }
     pcm->channels = channels;
     pcm->rate = rate;
@@ -184,14 +185,14 @@ int play_file(unsigned rate, unsigned channels, int fd, unsigned count,
     if (set_params(pcm)) {
         fprintf(stderr, "Aplay:params setting failed\n");
         pcm_close(pcm);
-        return -1;
+        return -errno;
     }
 
     if (!pcm_flag) {
        if (pcm_prepare(pcm)) {
           fprintf(stderr, "Aplay:Failed in pcm_prepare\n");
           pcm_close(pcm);
-          return -1;
+          return -errno;
        }
         while(1);
     }
@@ -200,26 +201,25 @@ int play_file(unsigned rate, unsigned channels, int fd, unsigned count,
         if (mmap_buffer(pcm)) {
              fprintf(stderr, "Aplay:params setting failed\n");
              pcm_close(pcm);
-             return -1;
+             return -errno;
         }
        if (pcm_prepare(pcm)) {
           fprintf(stderr, "Aplay:Failed in pcm_prepare\n");
           pcm_close(pcm);
-          return -1;
+          return -errno;
        }
         bufsize = pcm->period_size;
         if (debug)
           fprintf(stderr, "Aplay:bufsize = %d\n", bufsize);
-        data = malloc(bufsize);
+        data = calloc(1, bufsize);
         if (!data) {
            fprintf(stderr, "Aplay:could not allocate %d bytes\n", count);
            pcm_close(pcm);
-           return -1;
+           return -ENOMEM;
         }
-        pfd = calloc(1, sizeof(struct pollfd));
 
         pfd[0].fd = pcm->fd;
-        pfd[0].events = 0x0004;
+        pfd[0].events = POLLOUT;
         while (read(fd, data, bufsize) == bufsize) {
             x.buf = data;
             x.frames = (pcm->flags & PCM_MONO) ? (bufsize / 2) : (bufsize / 4);
@@ -247,7 +247,7 @@ int play_file(unsigned rate, unsigned channels, int fd, unsigned count,
                 if (avail < 0)
                     return avail;
                 if (avail < pcm->sw_p->avail_min) {
-                    poll(pfd, 1, -1);
+                    poll(pfd, nfds, TIMEOUT_INFINITE);
                     continue;
                 }
                 if (x.frames > avail)
@@ -313,16 +313,16 @@ xyz:
        if (pcm_prepare(pcm)) {
           fprintf(stderr, "Aplay:Failed in pcm_prepare\n");
           pcm_close(pcm);
-          return -1;
+          return -errno;
        }
         bufsize = pcm->period_size;
         if (debug)
           fprintf(stderr, "Aplay:bufsize = %d\n", bufsize);
-        data = malloc(bufsize);
+        data = calloc(1, bufsize);
         if (!data) {
             fprintf(stderr, "Aplay:could not allocate %d bytes\n", count);
             pcm_close(pcm);
-            return -1;
+            return -ENOMEM;
         }
 
         while (read(fd, data, bufsize) == bufsize) {
@@ -333,54 +333,55 @@ xyz:
         }
     }
     fprintf(stderr, "Aplay: Done playing\n");
+    free(data);
     pcm_close(pcm);
     return 0;
 }
 
-int play_wav(const char *fg, const char *device, const char *fn)
+int play_wav(const char *fg, int rate, int ch, const char *device, const char *fn)
 {
     struct wav_header hdr;
-    unsigned rate, channels;
     int fd;
     unsigned flag = 0;
 
     if (pcm_flag) {
-    if(!fn) {
-        fd = fileno(stdin);
-    } else {
-        fd = open(fn, O_RDONLY);
-        if (fd < 0) {
-           fprintf(stderr, "Aplay:aplay: cannot open '%s'\n", fn);
-           return -1;
+        if(!fn) {
+            fd = fileno(stdin);
+        } else {
+            fd = open(fn, O_RDONLY);
+            if (fd < 0) {
+                fprintf(stderr, "Aplay:aplay: cannot open '%s'\n", fn);
+                return fd;
+            }
         }
-    }
-    if (read(fd, &hdr, sizeof(hdr)) != sizeof(hdr)) {
-        fprintf(stderr, "Aplay:aplay: cannot read header\n");
-        return -1;
-    }
-    if (debug)
-        fprintf(stderr, "Aplay:aplay: %d ch, %d hz, %d bit, %s\n",
+        if (read(fd, &hdr, sizeof(hdr)) != sizeof(hdr)) {
+            fprintf(stderr, "Aplay:aplay: cannot read header\n");
+            return -errno;
+        }
+        if (debug)
+            fprintf(stderr, "Aplay:aplay: %d ch, %d hz, %d bit, %s\n",
                 hdr.num_channels, hdr.sample_rate, hdr.bits_per_sample,
                 hdr.audio_format == FORMAT_PCM ? "PCM" : "unknown");
 
-    if ((hdr.riff_id != ID_RIFF) ||
-        (hdr.riff_fmt != ID_WAVE) ||
-        (hdr.fmt_id != ID_FMT)) {
-        fprintf(stderr, "Aplay:aplay: '%s' is not a riff/wave file\n", fn);
-        return -1;
-    }
-    if ((hdr.audio_format != FORMAT_PCM) ||
-        (hdr.fmt_sz != 16)) {
-        fprintf(stderr, "Aplay:aplay: '%s' is not pcm format\n", fn);
-        return -1;
-    }
-    if (hdr.bits_per_sample != 16) {
-        fprintf(stderr, "Aplay:aplay: '%s' is not 16bit per sample\n", fn);
-        return -1;
-    }
+        if ((hdr.riff_id != ID_RIFF) ||
+            (hdr.riff_fmt != ID_WAVE) ||
+            (hdr.fmt_id != ID_FMT)) {
+            fprintf(stderr, "Aplay:aplay: '%s' is not a riff/wave file\n", fn);
+            return -EINVAL;
+        }
+        if ((hdr.audio_format != FORMAT_PCM) ||
+            (hdr.fmt_sz != 16)) {
+            fprintf(stderr, "Aplay:aplay: '%s' is not pcm format\n", fn);
+            return -EINVAL;
+        }
+        if (hdr.bits_per_sample != 16) {
+            fprintf(stderr, "Aplay:aplay: '%s' is not 16bit per sample\n", fn);
+            return -EINVAL;
+        }
     } else {
-        hdr.sample_rate = 8000;
-        hdr.num_channels = 2;
+        fd = -EBADFD;
+        hdr.sample_rate = rate;
+        hdr.num_channels = ch;
     }
     if (!strcmp(fg, "M")) {
         fprintf(stderr, "Aplay:aplay: '%s' is playing in MMAP as input is %s\n", fn, fg);
@@ -396,6 +397,8 @@ int main(int argc, char **argv)
 {
     int option_index = 0;
     int c;
+    int ch = 2;
+    int rate = 44100;
     char *mmap = "N";
     char *device = "hw:0,0";
     char *filename;
@@ -406,11 +409,13 @@ int main(int argc, char **argv)
                 "-D <hw:C,D>	-- Alsa PCM by name\n"
                 "-M		-- Mmap stream\n"
                 "-P		-- Hostless steam[No PCM]\n"
+		"-C             -- Channels\n"
+		"-R             -- Rate\n"
                 "-V		-- verbose\n"
                 "<file> \n");
                 return 0;
      }
-     while ((c = getopt_long(argc, argv, "PVMD:", long_options, &option_index)) != -1) {
+     while ((c = getopt_long(argc, argv, "PVMD:R:C:", long_options, &option_index)) != -1) {
        switch (c) {
        case 'P':
           pcm_flag = 0;
@@ -424,6 +429,12 @@ int main(int argc, char **argv)
        case 'D':
           device = optarg;
           break;
+       case 'R':
+          rate = (int)strtol(optarg, NULL, 0);
+          break;
+       case 'C':
+          ch = (int)strtol(optarg, NULL, 0);
+          break;
        default:
           printf("Usage: aplay [options] <file>\n"
                 "options:\n"
@@ -431,16 +442,18 @@ int main(int argc, char **argv)
                 "-M		-- Mmap stream\n"
                 "-P		-- Hostless steam[No PCM]\n"
                 "-V		-- verbose\n"
+                "-C		-- Channels\n"
+		"-R             -- Rate\n"
                 "<file> \n");
-          return -1;
+          return -EINVAL;
        }
 
     }
     filename = (char*) calloc(1, 30);
-     if (!filename) {
+    if (!filename) {
           fprintf(stderr, "Aplay:Failed to allocate filename!");
-          return -1;
-     }
+          return -ENOMEM;
+    }
     if (optind > argc - 1) {
        filename = NULL;
     } else {
@@ -448,9 +461,11 @@ int main(int argc, char **argv)
     }
 
     if (pcm_flag) {
-        return play_wav(mmap, device, filename);
+        play_wav(mmap, rate, ch, device, filename);
     } else {
-        return play_wav(mmap, device, "dummy");
+        play_wav(mmap, rate, ch, device, "dummy");
     }
+    free(filename);
+    return 0;
 }
 
