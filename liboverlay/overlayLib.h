@@ -190,7 +190,9 @@ class Overlay {
     bool mChannelUP;
     bool mHDMIConnected;
     unsigned int mS3DFormat;
-
+    //Actual source width and height of overlay
+    int mSrcWidth;
+    int mSrcHeight;
     OverlayControlChannel objOvCtrlChannel[2];
     OverlayDataChannel    objOvDataChannel[2];
 
