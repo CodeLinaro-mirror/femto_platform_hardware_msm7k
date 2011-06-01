@@ -122,8 +122,10 @@ class OverlayUI {
     channel_state_t mChannelState;
     int mOrientation;
     int mFBNum;
+    bool mCopyBufferUsed;
     OVHelper mobjOVHelper;
     Rotator mobjRotator;
+    msmfb_overlay_data mOvData;
 
     OverlayUI(const OverlayUI& objOverlay);
     OverlayUI& operator=(const OverlayUI& objOverlay);
@@ -134,7 +136,8 @@ public:
 
     enum fbnum_t { FB0, FB1 };
 
-    explicit OverlayUI() : mChannelState(CLOSED), mOrientation(NO_INIT), mFBNum(NO_INIT) { };
+    explicit OverlayUI() : mChannelState(CLOSED), mOrientation(NO_INIT),
+                              mFBNum(NO_INIT), mCopyBufferUsed(false) { };
     ~OverlayUI() { closeChannel(); };
     status_t setSource(int w, int h, int format, int orientation,
                           bool useVGPipe = false, bool ignoreFB = true,
@@ -147,6 +150,7 @@ public:
     int getFBWidth() const { return mobjOVHelper.getFBWidth(); };
     int getFBHeight() const { return mobjOVHelper.getFBHeight(); };
     status_t queueBuffer(buffer_handle_t buffer);
+    status_t copyBuffer();
 };
 
 /*
