@@ -179,6 +179,21 @@ bool turnOFFVSync() {
     return (swapIntervalPropVal == 0);
 }
 
+void setupRotatorForCopy(mdp_overlay ovInfo, msm_rotator_img_info& rotInfo) {
+    int w = ovInfo.src.width, h = ovInfo.src.height,
+                format = ovInfo.src.format;
+    rotInfo.src.format = format;
+    rotInfo.dst.format = format;
+    rotInfo.src.width = w;
+    rotInfo.src.height = h;
+    rotInfo.src_rect.w = w;
+    rotInfo.src_rect.h = h;
+    rotInfo.dst.width = w;
+    rotInfo.dst.height = h;
+    rotInfo.enable = 1;
+    rotInfo.rotations = 0;
+}
+
 };
 
 namespace overlay {
@@ -411,14 +426,22 @@ status_t OverlayUI::setSource(int w, int h, int format, int orientation,
 
     if (mChannelState == UP) {
         mdp_overlay ov;
-        if (mobjOVHelper.getOVInfo(ov) == NO_ERROR) {
-            if (mOrientation == orientation &&
-                   mFBNum == fbnum &&
-                   checkOVState(w, h, format, orientation, zorder, ov))
-                return NO_ERROR;
-            else
-                mChannelState = PENDING_CLOSE;
+        /*
+         * change state to pending close if -
+         * 1. we dont get overlay channel information.
+         * 2. we have copied buffer, rotator is on,
+         *    we dont want it to be on, so change the state.
+         */
+        if (mCopyBufferUsed || mobjOVHelper.getOVInfo(ov) != NO_ERROR) {
+            mCopyBufferUsed = false;
+            mChannelState = PENDING_CLOSE;
+            return ret;
         }
+
+        if (mOrientation == orientation &&
+               mFBNum == fbnum &&
+               checkOVState(w, h, format, orientation, zorder, ov))
+            return NO_ERROR;
         else
             mChannelState = PENDING_CLOSE;
         return ret;
@@ -476,13 +499,12 @@ status_t OverlayUI::queueBuffer(buffer_handle_t buffer) {
     if (mChannelState != UP)
         return ret;
 
-    msmfb_overlay_data ovData;
-    memset(&ovData, 0, sizeof(ovData));
+    memset(&mOvData, 0, sizeof(mOvData));
 
     private_handle_t const* hnd = reinterpret_cast
                                         <private_handle_t const*>(buffer);
-    ovData.data.memory_id = hnd->fd;
-    ovData.data.offset = hnd->offset;
+    mOvData.data.memory_id = hnd->fd;
+    mOvData.data.offset = hnd->offset;
     if (mOrientation) {
         msm_rotator_data_info rotData;
         memset(&rotData, 0, sizeof(rotData));
@@ -492,13 +514,54 @@ status_t OverlayUI::queueBuffer(buffer_handle_t buffer) {
             LOGE("Rotator failed.. ");
             return BAD_VALUE;
         }
-        ovData.data.memory_id = rotData.dst.memory_id;
-        ovData.data.offset = rotData.dst.offset;
+        mOvData.data.memory_id = rotData.dst.memory_id;
+        mOvData.data.offset = rotData.dst.offset;
     }
 
-    ret = mobjOVHelper.queueBuffer(ovData);
+    ret = mobjOVHelper.queueBuffer(mOvData);
     if (ret != NO_ERROR)
         LOGE("Queuebuffer failed ");
+
+    return ret;
+}
+
+status_t OverlayUI::copyBuffer() {
+    status_t ret = NO_INIT;
+
+    if (mChannelState != UP)
+        return ret;
+
+    if (mOrientation || mCopyBufferUsed)
+        return NO_ERROR;
+
+    mdp_overlay ov;
+    if (mobjOVHelper.getOVInfo(ov) != NO_ERROR)
+        return ret;
+
+    msm_rotator_img_info rotInfo;
+    memset(&rotInfo, 0, sizeof(rotInfo));
+    setupRotatorForCopy(ov, rotInfo);
+
+    ret = mobjRotator.startRotSession(rotInfo);
+    if (ret != NO_ERROR)
+        return ret;
+
+    msm_rotator_data_info rotData;
+    memset(&rotData, 0, sizeof(rotData));
+    rotData.src.memory_id = mOvData.data.memory_id;
+    rotData.src.offset = mOvData.data.offset;
+    if (mobjRotator.rotateBuffer(rotData) != NO_ERROR) {
+        LOGE("Rotator failed.. ");
+        return BAD_VALUE;
+    }
+
+    mCopyBufferUsed = true;
+    mOvData.data.memory_id = rotData.dst.memory_id;
+    mOvData.data.offset = rotData.dst.offset;
+    ret = mobjOVHelper.queueBuffer(mOvData);
+
+    if (ret != NO_ERROR)
+        LOGE("copyBuffer::Queuebuffer failed ");
 
     return ret;
 }
