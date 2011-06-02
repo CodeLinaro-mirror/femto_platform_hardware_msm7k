@@ -3,6 +3,9 @@ ifneq ($(BUILD_TINY_ANDROID),true)
 LOCAL_PATH := $(call my-dir)
 
 include $(CLEAR_VARS)
+ifeq ($(BOARD_HAVE_QCOM_FM),true)
+  LOCAL_CFLAGS += -DWITH_QCOM_FM
+endif
 
 LOCAL_SRC_FILES:=               \
     HardwarePinSwitching.c    \
@@ -20,6 +23,7 @@ LOCAL_MODULE:= libaudiopolicy
 ifeq ($(BOARD_HAVE_BLUETOOTH),true)
   LOCAL_CFLAGS += -DWITH_A2DP
 endif
+
 
 include $(BUILD_SHARED_LIBRARY)
 
@@ -40,6 +44,9 @@ endif
 
 ifneq ($(TARGET_SIMULATOR),true)
 LOCAL_SHARED_LIBRARIES += libdl
+endif
+ifeq ($(BOARD_HAVE_QCOM_FM),true)
+  LOCAL_CFLAGS += -DWITH_QCOM_FM
 endif
 
 LOCAL_SRC_FILES += HardwarePinSwitching.c
