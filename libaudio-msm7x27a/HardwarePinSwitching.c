@@ -220,6 +220,7 @@ FUNCTION:  switch_mode
 */
 extern int switch_mode( int nMode ) {
     int i2cfd = -1, rc= -1 ;
+#ifdef WITH_QCOM_FM
     i2cfd = open(FM_DEVICE_PATH, O_RDWR);
     if( i2cfd >= 0) {
         rc = switch_pins(i2cfd, nMode);
@@ -228,5 +229,8 @@ extern int switch_mode( int nMode ) {
     if( 0 != rc ) {
         LOGE("switch mode failed with error:%d",rc);
     }
+#else
+    LOGE("switch mode failed because QCOM_FM feature is not available");
+#endif
     return rc;
 }
