@@ -112,7 +112,7 @@ static uint32_t SND_DEVICE_FM_DIGITAL_BT_A2DP_HEADSET=-1;
 AudioHardware::AudioHardware() :
     mInit(false), mMicMute(true), mBluetoothNrec(true), mBluetoothId(0),
     mOutput(0), mSndEndpoints(NULL), mCurSndDevice(-1), mDualMicEnabled(false),
-    mFmFd(-1)
+    mFmFd(-1),FmA2dpStatus(-1)
 {
    if (get_audpp_filter() == 0) {
            audpp_filter_inited = true;
@@ -1308,6 +1308,7 @@ status_t AudioHardware::doRouting(AudioStreamInMSM72xx *input)
             } else if (inputDevice & AudioSystem::DEVICE_IN_FM_RX_A2DP) {
                     LOGI("Routing audio from FM to Bluetooth A2DP\n");
                     new_snd_device = SND_DEVICE_FM_DIGITAL_BT_A2DP_HEADSET;
+                    FmA2dpStatus=true;
             } else if (inputDevice & AudioSystem::DEVICE_IN_FM_RX) {
                     LOGI("Routing audio to FM\n"); //do nothing.
             } else {
@@ -1408,6 +1409,9 @@ status_t AudioHardware::doRouting(AudioStreamInMSM72xx *input)
     if ((mFmFd != -1) && !(outputDevices & AudioSystem::DEVICE_OUT_FM)) {
         disableFM();
     }
+
+    if((outputDevices  == 0) && (FmA2dpStatus == true))
+       new_snd_device = SND_DEVICE_FM_DIGITAL_BT_A2DP_HEADSET;
 
     if (new_snd_device != -1 && new_snd_device != mCurSndDevice) {
         ret = doAudioRouteOrMute(new_snd_device);
@@ -2239,6 +2243,9 @@ status_t AudioHardware::AudioStreamInMSM72xx::standby()
         mHardware->clearCurDevice();
         mHardware->doRouting(this);
     }
+    if(mHardware->IsFmA2dpOn())
+        mHardware->SwitchOffFmA2dp();
+
     return NO_ERROR;
 }
 
