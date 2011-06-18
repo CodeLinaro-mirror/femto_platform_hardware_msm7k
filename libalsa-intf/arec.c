@@ -41,6 +41,7 @@ static int fd;
 static struct pcm *pcm;
 static debug = 0;
 static pcm_flag = 1;
+static duration = 0;
 static char *filename;
 static char *data;
 
@@ -52,6 +53,7 @@ static struct option long_options[] =
     {"HW", 1, 0, 'D'},
     {"Rate", 1, 0, 'R'},
     {"channel", 1, 0, 'C'},
+    {"duration", 1, 0, 'T'},
     {0, 0, 0, 0}
 };
 
@@ -158,6 +160,7 @@ int record_file(unsigned rate, unsigned channels, int fd, unsigned count,  unsig
     unsigned offset = 0;
     int err;
     struct pollfd pfd[1];
+    int rec_size = 0;
 
     flags |= PCM_IN;
 
@@ -226,6 +229,7 @@ int record_file(unsigned rate, unsigned channels, int fd, unsigned count,  unsig
         pfd[0].fd = pcm->fd;
         pfd[0].events = POLLIN;
 
+        hdr.data_sz = 0;
         frames = (pcm->flags & PCM_MONO) ? (bufsize / 2) : (bufsize / 4);
            for(;;) {
                 x.frames = (pcm->flags & PCM_MONO) ? (bufsize / 2) : (bufsize / 4);
@@ -276,7 +280,10 @@ int record_file(unsigned rate, unsigned channels, int fd, unsigned count,  unsig
                     fprintf(stderr, "Arec:could not write %d bytes\n", bufsize);
                     return -errno;
                 }
+                rec_size += bufsize;
                 hdr.data_sz += bufsize;
+                if (rec_size >= count)
+                      break;
            }
     } else {
 	    bufsize = pcm->period_size;
@@ -297,7 +304,10 @@ int record_file(unsigned rate, unsigned channels, int fd, unsigned count,  unsig
 		    fprintf(stderr, "Arec:could not write %d bytes\n", bufsize);
 		    return -errno;
 		}
-		hdr.data_sz += bufsize;
+                rec_size += bufsize;
+                hdr.data_sz += bufsize;
+                if (rec_size >= count)
+                      break;
 	    }
     }
 
@@ -314,6 +324,8 @@ fail:
 int rec_wav(const char *fg, const char *device, int rate, int ch, const char *fn)
 {
     unsigned flag = 0;
+    uint32_t rec_max_sz = 2147483648LL;
+    uint32_t count;
     int i = 0;
 
     if (pcm_flag) {
@@ -338,9 +350,16 @@ int rec_wav(const char *fg, const char *device, int rate, int ch, const char *fn
             hdr.byte_rate = (rate * ch * hdr.bits_per_sample) / 8;
             hdr.block_align = ( hdr.bits_per_sample * ch ) / 8;
 	    hdr.data_id = ID_DATA;
-	    hdr.data_sz = 2147483648LL;
+	    hdr.data_sz = rec_max_sz;
             hdr.riff_sz = hdr.data_sz + 44 - 8;
 
+            if (duration == 0) {
+                count = rec_max_sz;
+            } else {
+                count = rate * ch * 2;
+                count *= (off64_t)duration;
+            }
+            hdr.data_sz = count < rec_max_sz ? count : rec_max_sz;
 	    if (write(fd, &hdr, sizeof(hdr)) != sizeof(hdr)) {
 		if (debug)
 		    fprintf(stderr, "arec: cannot write header\n");
@@ -354,6 +373,7 @@ int rec_wav(const char *fg, const char *device, int rate, int ch, const char *fn
             hdr.sample_rate = rate;
             hdr.num_channels = ch;
     }
+
     if (!strcmp(fg, "M")) {
         flag = PCM_MMAP;
     } else if (!strcmp(fg, "N")) {
@@ -405,10 +425,11 @@ int main(int argc, char **argv)
                 "-V		-- verbose\n"
                 "-C		-- Channels\n"
                 "-R		-- Rate\n"
+                "-T		-- Time in seconds for recording\n"
                 "<file> \n");
           return 0;
     }
-    while ((c = getopt_long(argc, argv, "PVMD:R:C:", long_options, &option_index)) != -1) {
+    while ((c = getopt_long(argc, argv, "PVMD:R:C:T:", long_options, &option_index)) != -1) {
        switch (c) {
        case 'P':
           pcm_flag = 0;
@@ -428,6 +449,9 @@ int main(int argc, char **argv)
        case 'C':
           ch  = (int)strtol(optarg, NULL, 0);
           break;
+       case 'T':
+          duration = (int)strtol(optarg, NULL, 0);
+          break;
        default:
           printf("Usage: arec [options] <file>\n"
                 "options:\n"
@@ -437,6 +461,7 @@ int main(int argc, char **argv)
                 "-V		-- verbose\n"
                 "-C		-- Channels\n"
                 "-R		-- Rate\n"
+                "-T		-- Time in seconds for recording\n"
                 "<file> \n");
           return -EINVAL;
        }
