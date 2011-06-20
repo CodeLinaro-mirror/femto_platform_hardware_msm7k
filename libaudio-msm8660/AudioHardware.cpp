@@ -443,6 +443,7 @@ static status_t updateDeviceInfo(int rx_device,int tx_device) {
             case PCM_PLAY:
             case LPA_DECODE:
             case FM_RADIO:
+            case FM_A2DP:
                 if(rx_device == INVALID_DEVICE)
                     return -1;
                 LOGD("The node type is %d", temp_ptr->stream_type);
