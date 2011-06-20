@@ -370,6 +370,104 @@ int pcm_prepare(struct pcm *pcm)
     return 0;
 }
 
+static int pcm_write_mmap(struct pcm *pcm, void *data, unsigned count)
+{
+    struct snd_xferi x;
+    long avail;
+    long frames;
+    int start;
+    int err;
+    struct pollfd *pfd;
+    unsigned offset = 0;
+
+            x.buf = data;
+            x.frames = (pcm->flags & PCM_MONO) ? (count / 2) : (count / 4);
+            frames = x.frames;
+
+        pfd = calloc(1, sizeof(struct pollfd));
+
+        pfd[0].fd = pcm->fd;
+        pfd[0].events = POLLOUT;
+            for (;;) {
+                if (!pcm->running) {
+                    if (pcm_prepare(pcm))
+                        return --errno;
+                    pcm->running = 1;
+                    start = 0;
+                }
+                pcm->sync_ptr->flags = SNDRV_PCM_SYNC_PTR_APPL | SNDRV_PCM_SYNC_PTR_AVAIL_MIN;//SNDRV_PCM_SYNC_PTR_HWSYNC;
+                err = sync_ptr(pcm);
+                if (err == EPIPE) {
+                     LOGE("Aplay:Failed in sync_ptr\n");
+                     /* we failed to make our window -- try to restart */
+                     pcm->underruns++;
+                     pcm->running = 0;
+                     continue;
+                }
+                avail = pcm_avail(pcm);
+                if (avail < 0)
+                    return avail;
+                if (avail < pcm->sw_p->avail_min) {
+                    poll(pfd, 1, -1);
+                    continue;
+                }
+                if (x.frames > avail)
+                    frames = avail;
+                    LOGE("Aplay:avail = %d frames = %d\n",avail, frames);
+                    LOGE("Aplay:sync_ptr->s.status.hw_ptr %ld  pcm->buffer_size %d  sync_ptr->c.control.appl_ptr %ld\n",
+                            pcm->sync_ptr->s.status.hw_ptr,
+                            pcm->buffer_size,
+                            pcm->sync_ptr->c.control.appl_ptr);
+                err = mmap_transfer(pcm, data , offset, frames);
+                if (err == EPIPE) {
+                    LOGE("Aplay:Failed in mmap_transfer \n");
+                    /* we failed to make our window -- try to restart */
+                    pcm->underruns++;
+                    pcm->running = 0;
+                    continue;
+                }
+                x.frames -= frames;
+                pcm->sync_ptr->c.control.appl_ptr += frames;
+                pcm->sync_ptr->flags = 0;
+
+                err = sync_ptr(pcm);
+                if (err == EPIPE) {
+                    LOGE("Aplay:Failed in sync_ptr 2 \n");
+                    /* we failed to make our window -- try to restart */
+                    pcm->underruns++;
+                    pcm->running = 0;
+                    continue;
+                }
+                    LOGE("Aplay:sync_ptr 2 \n");
+                    LOGE("Aplay:sync_ptr->s.status.hw_ptr %ld  pcm->buffer_size %d  sync_ptr->c.control.appl_ptr %ld\n",
+                            pcm->sync_ptr->s.status.hw_ptr,
+                            pcm->buffer_size,
+                            pcm->sync_ptr->c.control.appl_ptr);
+                if (pcm->sync_ptr->c.control.appl_ptr >= pcm->sw_p->start_threshold) {
+                    if(start)
+                        goto xyz;
+                    if (ioctl(pcm->fd, SNDRV_PCM_IOCTL_START)) {
+                        err = -errno;
+                        if (errno == EPIPE) {
+                            LOGE("Aplay:Failed in SNDRV_PCM_IOCTL_START\n");
+                            /* we failed to make our window -- try to restart */
+                            pcm->underruns++;
+                            pcm->running = 0;
+                            continue;
+                        } else {
+                            LOGE("Aplay:Error no %d \n", errno);
+                            return -errno;
+                        }
+                    } else
+                        start = 1;
+                }
+xyz:
+                offset += frames;
+                break;
+            }
+      return 0;
+}
+
 static int pcm_write_nmmap(struct pcm *pcm, void *data, unsigned count)
 {
     struct snd_xferi x;
@@ -403,7 +501,7 @@ static int pcm_write_nmmap(struct pcm *pcm, void *data, unsigned count)
 int pcm_write(struct pcm *pcm, void *data, unsigned count)
 {
      if (pcm->flags & PCM_MMAP)
-         return -EPERM;
+         return pcm_write_mmap(pcm, data, count);
      else
          return pcm_write_nmmap(pcm, data, count);
 }
@@ -447,16 +545,70 @@ static struct pcm bad_pcm = {
     .fd = -1,
 };
 
+static int enable_timer(struct pcm *pcm) {
+
+    pcm->timer_fd = open("/dev/snd/timer", O_RDWR | O_NONBLOCK);
+    if (pcm->timer_fd < 0) {
+       close(pcm->fd);
+       LOGE("cannot open timer device 'timer'");
+       return &bad_pcm;
+    }
+    int arg = 1;
+    struct snd_timer_params timer_param;
+    struct snd_timer_select sel;
+    if (ioctl(pcm->timer_fd, SNDRV_TIMER_IOCTL_TREAD, &arg) < 0) {
+           LOGE("extended read is not supported (SNDRV_TIMER_IOCTL_TREAD)\n");
+    }
+    memset(&sel, 0, sizeof(sel));
+    sel.id.dev_class = SNDRV_TIMER_CLASS_PCM;
+    sel.id.dev_sclass = SNDRV_TIMER_SCLASS_NONE;
+    sel.id.card = pcm->card_no;
+    sel.id.device = pcm->device_no;
+    sel.id.subdevice = 0;
+    if (ioctl(pcm->timer_fd, SNDRV_TIMER_IOCTL_SELECT, &sel) < 0) {
+          LOGE("SNDRV_TIMER_IOCTL_SELECT failed.\n");
+          close(pcm->timer_fd);
+          close(pcm->fd);
+          return &bad_pcm;
+    }
+    memset(&timer_param, 0, sizeof(struct snd_timer_params));
+    timer_param.flags |= SNDRV_TIMER_PSFLG_AUTO;
+    timer_param.ticks = 1;
+    timer_param.filter = (1<<SNDRV_TIMER_EVENT_MSUSPEND) | (1<<SNDRV_TIMER_EVENT_MRESUME) | (1<<SNDRV_TIMER_EVENT_TICK);
+
+    if (ioctl(pcm->timer_fd, SNDRV_TIMER_IOCTL_PARAMS, &timer_param)< 0) {
+           LOGE("SNDRV_TIMER_IOCTL_PARAMS failed\n");
+    }
+    if (ioctl(pcm->timer_fd, SNDRV_TIMER_IOCTL_START) < 0) {
+           close(pcm->timer_fd);
+           LOGE("SNDRV_TIMER_IOCTL_START failed\n");
+    }
+    return 0;
+}
+
+static int disable_timer(struct pcm *pcm) {
+     if (pcm == &bad_pcm)
+         return 0;
+     return close(pcm->timer_fd);
+}
+
 int pcm_close(struct pcm *pcm)
 {
     if (pcm == &bad_pcm)
         return 0;
 
+    if (pcm->flags & PCM_MMAP)
+        disable_timer(pcm);
     if (pcm->fd >= 0)
         close(pcm->fd);
     pcm->running = 0;
     pcm->buffer_size = 0;
     pcm->fd = -1;
+    if (pcm->sw_p)
+        free(pcm->sw_p);
+    if (pcm->hw_p)
+        free(pcm->hw_p);
+    free(pcm);
     return 0;
 }
 
@@ -470,6 +622,7 @@ struct pcm *pcm_open(unsigned flags, char *device)
     unsigned period_sz;
     unsigned period_cnt;
     char *tmp;
+    char no;
 
     if (flags & DEBUG_ON) {
         LOGV("pcm_open(0x%08x)",flags);
@@ -490,17 +643,25 @@ struct pcm *pcm_open(unsigned flags, char *device)
         strcpy(dname, "/dev/snd/pcmC");
         tmp = device+3;
         strncat(dname, tmp,1) ;
+	no = *tmp;
+	pcm->card_no = atoi(&no);
         strcat(dname, "D");
         tmp = device+5;
         strncat(dname, tmp,1) ;
+	no = *tmp;
+	pcm->device_no = atoi(&no);
         strcat(dname, "c");
     } else {
         strcpy(dname, "/dev/snd/pcmC");
         tmp = device+3;
         strncat(dname, tmp,1) ;
+	no = *tmp;
+	pcm->card_no = atoi(&no);
         strcat(dname, "D");
         tmp = device+5;
         strncat(dname, tmp,1) ;
+	no = *tmp;
+	pcm->device_no = atoi(&no);
         strcat(dname, "p");
     }
     if (pcm->flags & DEBUG_ON)
@@ -511,12 +672,16 @@ struct pcm *pcm_open(unsigned flags, char *device)
          free(pcm);
          return &bad_pcm;
     }
+    pcm->flags = flags;
 
     pcm->fd = open(dname, O_RDWR);
     if (pcm->fd < 0) {
         LOGE("cannot open device '%s'", dname);
         return &bad_pcm;
     }
+    if (pcm->flags & PCM_MMAP)
+        enable_timer(pcm);
+
     if (pcm->flags & DEBUG_ON)
         LOGV("pcm_open() %s\n", dname);
     if (ioctl(pcm->fd, SNDRV_PCM_IOCTL_INFO, &info)) {
