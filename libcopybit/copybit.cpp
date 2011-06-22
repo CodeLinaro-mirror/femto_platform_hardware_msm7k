@@ -145,15 +145,7 @@ static void set_image(struct mdp_img *img, const struct copybit_image_t *rhs)
     img->height     = rhs->h;
     img->format     = get_format(rhs->format);
     img->offset     = hnd->offset;
-    #if defined(COPYBIT_MSM7K)
-        #if defined(USE_ASHMEM) && (TARGET_7x27)
-             img->memory_id = hnd->fd;
-        #else //USE_ASHMEM not defined
-             img->memory_id = hnd->fd;
-        #endif //end USE_ASHMEM
-    #else
-        img->memory_id  = hnd->fd;
-    #endif
+    img->memory_id  = hnd->fd;
 }
 /** setup rectangles */
 static void set_rects(struct copybit_context_t *dev,
