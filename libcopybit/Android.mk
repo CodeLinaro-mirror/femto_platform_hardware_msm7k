@@ -17,6 +17,7 @@ LOCAL_PATH:= $(call my-dir)
 # HAL module implemenation, not prelinked and stored in
 # hw/<COPYPIX_HARDWARE_MODULE_ID>.<ro.board.platform>.so
 
+
 ifeq ($(TARGET_USES_C2D_COMPOSITION),true)
     include $(CLEAR_VARS)
     LOCAL_PRELINK_MODULE := false
@@ -34,6 +35,12 @@ else
     ifneq "$(findstring msm7630,$(TARGET_PRODUCT))" "msm7630"
         ifeq ($(call is-board-platform-in-list,$(MSM7K_BOARD_PLATFORMS)),true)
             include $(CLEAR_VARS)
+            ifeq ($(ARCH_ARM_HAVE_NEON),true)
+                LOCAL_CFLAGS += -D__ARM_HAVE_NEON
+            endif
+            ifeq "$(findstring msm7627a,$(TARGET_PRODUCT))" "msm7627a"
+                LOCAL_CFLAGS += -DTARGET_7x27A
+            endif
             ifeq ($(TARGET_GRALLOC_USES_ASHMEM),true)
                 LOCAL_CFLAGS += -DUSE_ASHMEM
                 ifeq "$(findstring msm7627,$(TARGET_PRODUCT))" "msm7627"
@@ -44,7 +51,7 @@ else
             LOCAL_PRELINK_MODULE := false
             LOCAL_MODULE_PATH := $(TARGET_OUT_SHARED_LIBRARIES)/hw
             LOCAL_SHARED_LIBRARIES := liblog
-            LOCAL_SRC_FILES := copybit.cpp
+            LOCAL_SRC_FILES := copybit.cpp software_converter.cpp
             LOCAL_MODULE := copybit.msm7k
             LOCAL_MODULE_TAGS := optional
             LOCAL_C_INCLUDES += $(TARGET_OUT_INTERMEDIATES)/KERNEL_OBJ/usr/include
@@ -63,7 +70,7 @@ else
             LOCAL_PRELINK_MODULE := false
             LOCAL_MODULE_PATH := $(TARGET_OUT_SHARED_LIBRARIES)/hw
             LOCAL_SHARED_LIBRARIES := liblog
-            LOCAL_SRC_FILES := copybit.cpp
+            LOCAL_SRC_FILES := copybit.cpp software_converter.cpp
             LOCAL_MODULE := copybit.qsd8k
             LOCAL_MODULE_TAGS := optional
             LOCAL_C_INCLUDES += $(TARGET_OUT_INTERMEDIATES)/KERNEL_OBJ/usr/include
