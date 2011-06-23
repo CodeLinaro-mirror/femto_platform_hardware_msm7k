@@ -313,19 +313,35 @@ int mmap_buffer(struct pcm *pcm)
          return -errno;
 }
 
+/*
+ * Destination offset would be mod of total data written
+ * (application pointer) and the buffer size of the driver.
+ * Hence destination address would be base address(pcm->addr) +
+ * destination offset.
+ */
+u_int8_t *dst_address(struct pcm *pcm)
+{
+    unsigned long pcm_offset = 0;
+    struct snd_pcm_sync_ptr *sync_ptr = pcm->sync_ptr;
+    unsigned int appl_ptr = 0;
+
+    appl_ptr = (pcm->flags & PCM_MONO) ? sync_ptr->c.control.appl_ptr*2 : sync_ptr->c.control.appl_ptr*4;
+    pcm_offset = (appl_ptr % (unsigned long)pcm->buffer_size);
+    return pcm->addr + pcm_offset;
+
+}
+
 int mmap_transfer(struct pcm *pcm, void *data, unsigned offset,
                   long frames)
 {
     struct snd_pcm_sync_ptr *sync_ptr = pcm->sync_ptr;
-    unsigned long pcm_offset = 0;
     unsigned size;
     u_int8_t *dst_addr, *mmaped_addr;
     u_int8_t *src_addr = data;
     int channels = (pcm->flags & PCM_MONO) ? 1 : 2;
-    unsigned int tmp = (pcm->flags & PCM_MONO) ? sync_ptr->c.control.appl_ptr*2 : sync_ptr->c.control.appl_ptr*4;
 
-    pcm_offset = (tmp % (unsigned long)pcm->buffer_size);
-    dst_addr = pcm->addr + pcm_offset;
+    dst_addr = dst_address(pcm);
+
     frames = frames * channels *2 ;
 
     while (frames-- > 0) {

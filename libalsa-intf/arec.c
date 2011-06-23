@@ -198,6 +198,10 @@ int record_file(unsigned rate, unsigned channels, int fd, unsigned count,  unsig
    }
 
     if (flags & PCM_MMAP) {
+        u_int8_t *dst_addr = NULL;
+        struct snd_pcm_sync_ptr *sync_ptr1 = pcm->sync_ptr;
+        unsigned int tmp;
+
         if (mmap_buffer(pcm)) {
              fprintf(stderr, "Arec:params setting failed\n");
              pcm_close(pcm);
@@ -215,11 +219,6 @@ int record_file(unsigned rate, unsigned channels, int fd, unsigned count,  unsig
         bufsize = pcm->period_size;
         if (debug)
 	    fprintf(stderr, "Arec:bufsize = %d\n", bufsize);
-	data = calloc(1, bufsize);
-	if (!data) {
-	    fprintf(stderr, "Arec:could not allocate %d bytes\n", bufsize);
-	    return -ENOMEM;
-	}
         if (ioctl(pcm->fd, SNDRV_PCM_IOCTL_START)) {
 		if (errno == EPIPE) {
 			fprintf(stderr, "Arec:Failed in SNDRV_PCM_IOCTL_START\n");
@@ -236,13 +235,14 @@ int record_file(unsigned rate, unsigned channels, int fd, unsigned count,  unsig
 
         hdr.data_sz = 0;
         frames = (pcm->flags & PCM_MONO) ? (bufsize / 2) : (bufsize / 4);
-           for(;;) {
-                x.frames = (pcm->flags & PCM_MONO) ? (bufsize / 2) : (bufsize / 4);
+        x.frames = (pcm->flags & PCM_MONO) ? (bufsize / 2) : (bufsize / 4);
+        for(;;) {
 		if (!pcm->running) {
                     if (pcm_prepare(pcm))
                         return --errno;
                     start = 0;
                 }
+                /* Sync the current Application pointer from the kernel */
 		pcm->sync_ptr->flags = SNDRV_PCM_SYNC_PTR_APPL | SNDRV_PCM_SYNC_PTR_AVAIL_MIN;//SNDRV_PCM_SYNC_PTR_HWSYNC;
                 err = sync_ptr(pcm);
                 if (err == EPIPE) {
@@ -252,6 +252,10 @@ int record_file(unsigned rate, unsigned channels, int fd, unsigned count,  unsig
                      pcm->running = 0;
                      continue;
                 }
+               /*
+                * Check for the available data in driver. If available data is
+                * less than avail_min we need to wait
+                */
                 avail = pcm_avail(pcm);
                 if (debug)
                      fprintf(stderr, "Arec:avail 1 = %d frames = %d\n",avail, frames);
@@ -261,16 +265,23 @@ int record_file(unsigned rate, unsigned channels, int fd, unsigned count,  unsig
                         poll(pfd, nfds, TIMEOUT_INFINITE);
                         continue;
                 }
-		if (x.frames > avail)
+	 	if (x.frames > avail)
                         frames = avail;
+               /*
+                * Now that we have data size greater than avail_min available to
+                * to be read we need to calcutate the buffer offset where we can
+                * start reading from.
+                */
+                dst_addr = dst_address(pcm);
 
-		err = mmap_transfer_capture(pcm, data , offset, frames);
-		if (err == EPIPE) {
-		    fprintf(stderr, "Arec:Failed in mmap_transfer \n");
-		    /* we failed to make our window -- try to restart */
-		    pcm->running = 0;
-		    continue;
-		}
+               /*
+                * Write to the file at the destination address from kernel mmaped buffer
+                * This reduces a extra copy of intermediate buffer.
+                */
+                if (write(fd, dst_addr, bufsize) != bufsize) {
+                    fprintf(stderr, "Arec:could not write %d bytes\n", bufsize);
+                    return -errno;
+                }
                 x.frames -= frames;
                 pcm->sync_ptr->c.control.appl_ptr += frames;
 		pcm->sync_ptr->flags = 0;
@@ -281,14 +292,12 @@ int record_file(unsigned rate, unsigned channels, int fd, unsigned count,  unsig
                      pcm->running = 0;
                      continue;
                 }
-                if (write(fd, data, bufsize) != bufsize) {
-                    fprintf(stderr, "Arec:could not write %d bytes\n", bufsize);
-                    return -errno;
-                }
                 rec_size += bufsize;
                 hdr.data_sz += bufsize;
-                if (rec_size >= count)
+                if (rec_size >= count) {
+                    hdr.riff_sz = hdr.data_sz + 44 - 8;
                       break;
+                }
            }
     } else {
 	    bufsize = pcm->period_size;
@@ -311,9 +320,15 @@ int record_file(unsigned rate, unsigned channels, int fd, unsigned count,  unsig
 		}
                 rec_size += bufsize;
                 hdr.data_sz += bufsize;
-                if (rec_size >= count)
+                if (rec_size >= count) {
+                    hdr.riff_sz = hdr.data_sz + 44 - 8;
                       break;
+                }
 	    }
+    }
+    if (write(fd, &hdr, sizeof(hdr)) != sizeof(hdr)) {
+	if (debug)
+            fprintf(stderr, "Arec:arec: cannot write header\n");
     }
 
     close(fd);

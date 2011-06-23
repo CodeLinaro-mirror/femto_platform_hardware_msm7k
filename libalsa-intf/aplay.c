@@ -204,126 +204,135 @@ int play_file(unsigned rate, unsigned channels, int fd, unsigned count,
     }
 
     if (flags & PCM_MMAP) {
+        u_int8_t *dst_addr = NULL;
+        struct snd_pcm_sync_ptr *sync_ptr1 = pcm->sync_ptr;
         if (mmap_buffer(pcm)) {
              fprintf(stderr, "Aplay:params setting failed\n");
              pcm_close(pcm);
              return -errno;
         }
-       if (pcm_prepare(pcm)) {
+        if (pcm_prepare(pcm)) {
           fprintf(stderr, "Aplay:Failed in pcm_prepare\n");
           pcm_close(pcm);
           return -errno;
-       }
+        }
         bufsize = pcm->period_size;
         if (debug)
           fprintf(stderr, "Aplay:bufsize = %d\n", bufsize);
-        data = calloc(1, bufsize);
-        if (!data) {
-           fprintf(stderr, "Aplay:could not allocate %d bytes\n", count);
-           pcm_close(pcm);
-           return -ENOMEM;
-        }
 
         pfd[0].fd = pcm->fd;
         pfd[0].events = POLLOUT;
-        while (read(fd, data, bufsize) == bufsize) {
-            x.buf = data;
-            x.frames = (pcm->flags & PCM_MONO) ? (bufsize / 2) : (bufsize / 4);
-            frames = x.frames;
 
-            for (;;) {
-                if (!pcm->running) {
-                    if (pcm_prepare(pcm))
-                        return --errno;
-                    pcm->running = 1;
-                    start = 0;
-                }
-                pcm->sync_ptr->flags = SNDRV_PCM_SYNC_PTR_APPL | SNDRV_PCM_SYNC_PTR_AVAIL_MIN;//SNDRV_PCM_SYNC_PTR_HWSYNC;
-                err = sync_ptr(pcm);
-                if (err == EPIPE) {
-                     fprintf(stderr, "Aplay:Failed in sync_ptr \n");
-                     /* we failed to make our window -- try to restart */
-                     pcm->underruns++;
-                     pcm->running = 0;
-                     continue;
-                }
-                avail = pcm_avail(pcm);
-                if (debug)
-                    fprintf(stderr, "Aplay:avail 1 = %d frames = %d\n",avail, frames);
-                if (avail < 0)
-                    return avail;
-                if (avail < pcm->sw_p->avail_min) {
-                    poll(pfd, nfds, TIMEOUT_INFINITE);
-                    continue;
-                }
-                if (x.frames > avail)
-                    frames = avail;
-                if (debug) {
-                    fprintf(stderr, "Aplay:avail = %d frames = %d\n",avail, frames);
-                    fprintf(stderr, "Aplay:sync_ptr->s.status.hw_ptr %ld  pcm->buffer_size %d  sync_ptr->c.control.appl_ptr %ld\n",
+        frames = (pcm->flags & PCM_MONO) ? (bufsize / 2) : (bufsize / 4);
+        for (;;) {
+             if (!pcm->running) {
+                  if (pcm_prepare(pcm))
+                      return --errno;
+                  pcm->running = 1;
+                  start = 0;
+             }
+             /* Sync the current Application pointer from the kernel */
+             pcm->sync_ptr->flags = SNDRV_PCM_SYNC_PTR_APPL | SNDRV_PCM_SYNC_PTR_AVAIL_MIN;//SNDRV_PCM_SYNC_PTR_HWSYNC;
+             err = sync_ptr(pcm);
+             if (err == EPIPE) {
+                 fprintf(stderr, "Aplay:Failed in sync_ptr \n");
+                 /* we failed to make our window -- try to restart */
+                 pcm->underruns++;
+                 pcm->running = 0;
+                 continue;
+             }
+             /*
+              * Check for the available buffer in driver. If available buffer is
+              * less than avail_min we need to wait
+              */
+             avail = pcm_avail(pcm);
+             if (debug)
+                 fprintf(stderr, "Aplay:avail 1 = %d frames = %d\n",avail, frames);
+             if (avail < 0)
+                 return avail;
+             if (avail < pcm->sw_p->avail_min) {
+                 poll(pfd, nfds, TIMEOUT_INFINITE);
+                 continue;
+             }
+             /*
+              * Now that we have buffer size greater than avail_min available to
+              * to be written we need to calcutate the buffer offset where we can
+              * start writting.
+              */
+             dst_addr = dst_address(pcm);
+
+             if (debug) {
+                 fprintf(stderr, "Aplay:avail = %d frames = %d\n",avail, frames);
+                 fprintf(stderr, "Aplay:sync_ptr->s.status.hw_ptr %ld  pcm->buffer_size %d  sync_ptr->c.control.appl_ptr %ld\n",
                             pcm->sync_ptr->s.status.hw_ptr,
                             pcm->buffer_size,
                             pcm->sync_ptr->c.control.appl_ptr);
-                }
-                err = mmap_transfer(pcm, data , offset, frames);
-                if (err == EPIPE) {
-                    fprintf(stderr, "Aplay:Failed in mmap_transfer \n");
-                    /* we failed to make our window -- try to restart */
-                    pcm->underruns++;
-                    pcm->running = 0;
-                    continue;
-                }
-                x.frames -= frames;
-                pcm->sync_ptr->c.control.appl_ptr += frames;
-                pcm->sync_ptr->flags = 0;
+             }
+             /*
+              * Read from the file to the destination buffer in kernel mmaped buffer
+              * This reduces a extra copy of intermediate buffer.
+              */
+             err = read(fd, dst_addr , bufsize);
+             if (debug)
+                 fprintf(stderr, "read %d bytes from file\n", err);
+             if (err <= 0)
+                 break;
+             /*
+              * Increment the application pointer with data written to kernel.
+              * Update kernel with the new sync pointer.
+              */
+             pcm->sync_ptr->c.control.appl_ptr += frames;
+             pcm->sync_ptr->flags = 0;
 
-                err = sync_ptr(pcm);
-                if (err == EPIPE) {
-                    fprintf(stderr, "Aplay:Failed in sync_ptr 2 \n");
-                    /* we failed to make our window -- try to restart */
-                    pcm->underruns++;
-                    pcm->running = 0;
-                    continue;
-                }
-                if (debug) {
-                    fprintf(stderr, "Aplay:sync_ptr 2 \n");
-                    fprintf(stderr, "Aplay:sync_ptr->s.status.hw_ptr %ld  pcm->buffer_size %d  sync_ptr->c.control.appl_ptr %ld\n",
+             err = sync_ptr(pcm);
+             if (err == EPIPE) {
+                 fprintf(stderr, "Aplay:Failed in sync_ptr 2 \n");
+                 /* we failed to make our window -- try to restart */
+                 pcm->underruns++;
+                 pcm->running = 0;
+                 continue;
+             }
+             if (debug) {
+                 fprintf(stderr, "Aplay:sync_ptr 2 \n");
+                 fprintf(stderr, "Aplay:sync_ptr->s.status.hw_ptr %ld  pcm->buffer_size %d  sync_ptr->c.control.appl_ptr %ld\n",
                             pcm->sync_ptr->s.status.hw_ptr,
                             pcm->buffer_size,
                             pcm->sync_ptr->c.control.appl_ptr);
-                }
-                if (pcm->sync_ptr->c.control.appl_ptr >= pcm->sw_p->start_threshold) {
-                    if(start)
-                        goto xyz;
-                    if (ioctl(pcm->fd, SNDRV_PCM_IOCTL_START)) {
-                        err = -errno;
-                        if (errno == EPIPE) {
-                            fprintf(stderr, "Aplay:Failed in SNDRV_PCM_IOCTL_START\n");
-                            /* we failed to make our window -- try to restart */
-                            pcm->underruns++;
-                            pcm->running = 0;
-                            continue;
-                        } else {
-                            fprintf(stderr, "Aplay:Error no %d \n", errno);
-                            return -errno;
-                        }
-                    } else
-                        start = 1;
-                }
-xyz:
-                offset += frames;
-                break;
+             }
+             /*
+              * If we have reached start threshold of buffer prefill,
+              * its time to start the driver.
+              */
+             if (pcm->sync_ptr->c.control.appl_ptr >= pcm->sw_p->start_threshold) {
+                 if(start)
+                     goto start_done;
+                 if (ioctl(pcm->fd, SNDRV_PCM_IOCTL_START)) {
+                     err = -errno;
+                     if (errno == EPIPE) {
+                         fprintf(stderr, "Aplay:Failed in SNDRV_PCM_IOCTL_START\n");
+                         /* we failed to make our window -- try to restart */
+                         pcm->underruns++;
+                         pcm->running = 0;
+                         continue;
+                    } else {
+                        fprintf(stderr, "Aplay:Error no %d \n", errno);
+                        return -errno;
+                    }
+                } else
+                    start = 1;
             }
+start_done:
+                offset += frames;
         }
     } else {
-       if (pcm_prepare(pcm)) {
-          fprintf(stderr, "Aplay:Failed in pcm_prepare\n");
-          pcm_close(pcm);
-          return -errno;
-       }
+        if (pcm_prepare(pcm)) {
+            fprintf(stderr, "Aplay:Failed in pcm_prepare\n");
+            pcm_close(pcm);
+            return -errno;
+        }
         bufsize = pcm->period_size;
         if (debug)
-          fprintf(stderr, "Aplay:bufsize = %d\n", bufsize);
+            fprintf(stderr, "Aplay:bufsize = %d\n", bufsize);
         data = calloc(1, bufsize);
         if (!data) {
             fprintf(stderr, "Aplay:could not allocate %d bytes\n", count);
@@ -337,9 +346,9 @@ xyz:
                 break;
             }
         }
+        free(data);
     }
     fprintf(stderr, "Aplay: Done playing\n");
-    free(data);
     pcm_close(pcm);
     return 0;
 }
