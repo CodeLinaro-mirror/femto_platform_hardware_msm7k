@@ -98,10 +98,10 @@ static void *cb_context(void *__u)
             svc_set_in_reset(the_xprt, client->in_reset);
 
             if (client->in_reset) {
-                D("xprt=%p - restart begin\n", the_xprt);
+                LIBRPC_DEBUG("xprt=%p - restart begin\n", the_xprt);
                 svc_reset_cb(the_xprt, RPC_SUBSYSTEM_RESTART_BEGIN);
             } else {
-                D("xprt=%p - restart end\n", the_xprt);
+                LIBRPC_DEBUG("xprt=%p - restart end\n", the_xprt);
                 svc_reset_cb(the_xprt, RPC_SUBSYSTEM_RESTART_END);
             }
             continue;
@@ -112,7 +112,7 @@ static void *cb_context(void *__u)
            skip to the top of the loop and exit. 
         */
         if (!client->got_cb) {
-            D("RPC-callback thread for %08x:%08x: signalled but no data.\n",
+            LIBRPC_DEBUG("RPC-callback thread for %08x:%08x: signalled but no data.\n",
               (client->xdr->x_prog | 0x01000000),
               client->xdr->x_vers);
             continue;
@@ -132,7 +132,7 @@ static void *cb_context(void *__u)
             svc = svc_find(the_xprt, prog, vers);
             if (svc) {
                 XDR **svc_xdr = (XDR **)svc;
-                D("%08x:%08x dispatching RPC call (XID %d, xdr %p) for "
+                LIBRPC_DEBUG("%08x:%08x dispatching RPC call (XID %d, xdr %p) for "
                   "callback client %08x:%08x.\n",
                   client->xdr->x_prog,
                   client->xdr->x_vers,
@@ -216,7 +216,7 @@ static void *cb_context(void *__u)
     pthread_mutex_unlock(&client->wait_cb_lock);
 
 
-    D("RPC-callback thread for %08x:%08x terminating.\n",
+    E("RPC-callback thread for %08x:%08x terminating.\n",
       (client->xdr->x_prog | 0x01000000),
       client->xdr->x_vers);
     return NULL;
@@ -262,7 +262,7 @@ static void *rx_context(void *__u __attribute__((unused)))
         if (pbits[0].revents) {
             char ch;
             read(wakeup_pipe[0], &ch, 1);
-            D("wakeup[0]=%x\n", pbits[0].revents);
+            LIBRPC_DEBUG("wakeup[0]=%x\n", pbits[0].revents);
         }
 
         if (!num_clients)
@@ -275,7 +275,7 @@ static void *rx_context(void *__u __attribute__((unused)))
 
         pthread_mutex_lock(&rx_mutex);
         if (num_clients_cached != num_clients) {
-            D("Number of clients changed from %d to %d\n",
+            LIBRPC_DEBUG("Number of clients changed from %d to %d\n",
                 num_clients_cached, num_clients);
             pthread_mutex_unlock(&rx_mutex);
             continue;
@@ -292,7 +292,7 @@ static void *rx_context(void *__u __attribute__((unused)))
 
             if (!client->in_reset) {
                 if (pbits[n].revents & POLLRDHUP) {
-                    D("modem entered reset for client %p, cb=%p\n",
+                    LIBRPC_DEBUG("modem entered reset for client %p, cb=%p\n",
                             client, client->reset_cb);
 
                     /* unblock any pending calls */
@@ -314,7 +314,7 @@ static void *rx_context(void *__u __attribute__((unused)))
                     client->input_xdr_busy = 0;
                 }
             } else if (pbits[n].revents & POLLOUT) {
-                D("modem exited reset for client %p, cb=%p\n",
+                LIBRPC_DEBUG("modem exited reset for client %p, cb=%p\n",
                         client, client->reset_cb);
 
                 /* clear reset flags */
@@ -345,7 +345,7 @@ static void *rx_context(void *__u __attribute__((unused)))
 
             pthread_mutex_lock(&client->input_xdr_lock);
             while (client->input_xdr_busy) {
-                D("%08x:%08x waiting for XDR input buffer "
+                LIBRPC_DEBUG("%08x:%08x waiting for XDR input buffer "
                   "to be consumed.\n",
                   client->xdr->x_prog, client->xdr->x_vers);
                 pthread_cond_wait(
@@ -372,7 +372,7 @@ static void *rx_context(void *__u __attribute__((unused)))
             if (((uint32 *)(client->xdr->in_msg))[RPC_OFFSET+1] ==
                 htonl(RPC_MSG_REPLY)) {
                 /* Wake up the RPC client to receive its data. */
-                D("%08x:%08x received REPLY (XID %d), "
+                LIBRPC_DEBUG("%08x:%08x received REPLY (XID %d), "
                   "grabbing mutex to wake up client.\n",
                   client->xdr->x_prog,
                   client->xdr->x_vers,
@@ -387,7 +387,7 @@ static void *rx_context(void *__u __attribute__((unused)))
             }
             else {
                 pthread_mutex_lock(&client->wait_cb_lock);
-                D("%08x:%08x received CALL.\n",
+                LIBRPC_DEBUG("%08x:%08x received CALL.\n",
                   client->xdr->x_prog,
                   client->xdr->x_vers);
                 client->got_cb = 1;
@@ -413,7 +413,7 @@ static void *rx_context(void *__u __attribute__((unused)))
     if (pbits != NULL)
         free(pbits);
 
-    D("RPC-client RX thread exiting!\n");
+    E("RPC-client RX thread exiting!\n");
     return NULL;
 }
 
@@ -477,7 +477,7 @@ clnt_call(
         goto out_unlock;
     }
 
-    D("%08x:%08x sending call (XID %d).\n",
+    LIBRPC_DEBUG("%08x:%08x sending call (XID %d).\n",
       client->xdr->x_prog, client->xdr->x_vers, client->xdr->xid);
     if (!XDR_MSG_SEND(xdr)) {
         E("error %d in XDR_MSG_SEND\n", xdr->xdr_err);
@@ -542,7 +542,7 @@ clnt_call(
         goto out_unlock;
     }
 
-    D("%08x:%08x call success.\n",
+    LIBRPC_DEBUG("%08x:%08x call success.\n",
       client->xdr->x_prog, client->xdr->x_vers);
 
   out_unlock:
