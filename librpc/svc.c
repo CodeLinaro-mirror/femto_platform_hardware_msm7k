@@ -561,7 +561,7 @@ svc_sendreply (SVCXPRT *xprt, xdrproc_t xdr_results,
 
         ((uint32 *)(serv->xdr->out_msg))[RPC_OFFSET] =
             ((uint32 *)(serv->xdr->in_msg))[RPC_OFFSET]; //RPC xid
-        D("%08x:%d sending RPC reply (XID %d)\n",
+        LIBRPC_DEBUG("%08x:%d sending RPC reply (XID %d)\n",
           serv->xdr->x_prog,
           serv->xdr->x_vers,
           ntohl(((uint32 *)(serv->xdr->out_msg))[RPC_OFFSET]));
