@@ -200,6 +200,8 @@ public:
     virtual    size_t      getInputBufferSize(uint32_t sampleRate, int format, int channelCount);
                void        clearCurDevice() { mCurSndDevice = -1; }
                 int IsFmon() const { return (mFmFd != -1); }
+                int IsFmA2dpOn() const { return FmA2dpStatus; }
+                void SwitchOffFmA2dp() { FmA2dpStatus = false; }
 protected:
     virtual status_t    dump(int fd, const Vector<String16>& args);
 
@@ -298,6 +300,7 @@ private:
             bool        mInit;
             bool        mMicMute;
             int         mFmFd;
+            int         FmA2dpStatus;
             bool        mBluetoothNrec;
             uint32_t    mBluetoothId;
             AudioStreamOutMSM72xx*  mOutput;
