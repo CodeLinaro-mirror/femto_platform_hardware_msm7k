@@ -448,6 +448,8 @@ static status_t updateDeviceInfo(int rx_device,int tx_device) {
                     return -1;
                 LOGD("The node type is %d", temp_ptr->stream_type);
                 LOGV("rx_device = %d,temp_ptr->dev_id = %d",rx_device,temp_ptr->dev_id);
+                if(rx_device == temp_ptr->dev_id)
+                    break;
                 if(rx_device != temp_ptr->dev_id) {
                     enableDevice(temp_ptr->dev_id,0);
                 }
@@ -477,6 +479,8 @@ static status_t updateDeviceInfo(int rx_device,int tx_device) {
                 {
                    tx_device = DEVICE_DUALMIC_SPEAKER_TX;
                 }
+                if(tx_device == temp_ptr->dev_id)
+                    break;
 
                 LOGD("case PCM_REC");
                 if(isTxDeviceEnabled == false) {
