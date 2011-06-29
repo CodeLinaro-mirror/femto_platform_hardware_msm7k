@@ -45,6 +45,7 @@
 #define HW_OVERLAY_MINIFICATION_LIMIT HW_OVERLAY_MAGNIFICATION_LIMIT
 
 #define EVEN_OUT(x) if (x & 0x0001) {x--;}
+#define NO_PIPE -1
 #define VG0_PIPE 0
 #define VG1_PIPE 1
 #define NUM_CHANNELS 2
@@ -106,6 +107,25 @@ namespace overlay {
 
     const int max_num_buffers = 3;
     typedef struct mdp_rect overlay_rect;
+
+    //singleton class to decide the z order of new overlay surfaces
+    class ZOrderManager {
+        bool mInUse[NUM_CHANNELS];
+        static ZOrderManager *mInstance;
+        ZOrderManager(){
+            for (int i = 0;i < NUM_CHANNELS;i++)
+                mInUse[i] = false;
+        }
+        public:
+        static ZOrderManager* getInstance(){
+            if (!mInstance){
+                mInstance = new ZOrderManager;
+            }
+            return mInstance;
+        }
+        int getZ();
+        void decZ(int channel);
+    };
 
     class OverlayControlChannel {
 
