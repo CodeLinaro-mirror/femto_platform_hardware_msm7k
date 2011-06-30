@@ -122,7 +122,8 @@ static int set_params(struct pcm *pcm)
     sparams->tstamp_mode = SNDRV_PCM_TSTAMP_NONE;
     sparams->period_step = 1;
     sparams->avail_min = (pcm->flags & PCM_MONO) ? pcm->period_size/2 : pcm->period_size/4;
-    sparams->start_threshold = 1;
+    /* start after at least two periods are prefilled */
+    sparams->start_threshold = (pcm->flags & PCM_MONO) ? pcm->period_size : pcm->period_size/2;
     sparams->stop_threshold = (pcm->flags & PCM_MONO) ? pcm->buffer_size/2 : pcm->buffer_size/4;
     sparams->xfer_align = (pcm->flags & PCM_MONO) ? pcm->period_size/2 : pcm->period_size/4; /* needed for old kernels */
     sparams->silence_size = 0;
