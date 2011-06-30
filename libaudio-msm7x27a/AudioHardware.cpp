@@ -38,7 +38,6 @@ extern "C" {
 }
 #include <media/AudioRecord.h>
 
-#define LOG_SND_RPC 0  // Set to 1 to log sound RPC's
 
 #undef COMBO_DEVICE_SUPPORTED // Headset speaker combo device not supported on this target
 #define DUALMIC_KEY "dualmic_enabled"
@@ -1095,9 +1094,8 @@ static status_t set_volume_rpc(uint32_t device,
                                uint32_t volume,
                                int m7xsnddriverfd)
 {
-#if LOG_SND_RPC
+
     LOGD("rpc_snd_set_volume(%d, %d, %d)\n", device, method, volume);
-#endif
 
     if (device == -1UL) return NO_ERROR;
 
@@ -1196,9 +1194,7 @@ static status_t do_route_audio_rpc(uint32_t device,
     if (device == -1UL)
         return NO_ERROR;
 
-#if LOG_SND_RPC
     LOGD("rpc_snd_set_device(%d, %d, %d)\n", device, ear_mute, mic_mute);
-#endif
 
     if (m7xsnddriverfd < 0) {
         LOGE("Can not open snd device");
@@ -1328,7 +1324,7 @@ status_t AudioHardware::doRouting(AudioStreamInMSM72xx *input)
     if (new_snd_device == -1) {
         if (outputDevices & (outputDevices - 1)) {
             if ((outputDevices & AudioSystem::DEVICE_OUT_SPEAKER) == 0) {
-                LOGW("Hardware does not support requested route combination (%#X),"
+                LOGV("Hardware does not support requested route combination (%#X),"
                      " picking closest possible route...", outputDevices);
             }
         }
@@ -1765,19 +1761,26 @@ status_t AudioHardware::AudioStreamOutMSM72xx::getRenderPosition(uint32_t *dspFr
 }
 
 // ----------------------------------------------------------------------------
-
+int AudioHardware::AudioStreamInMSM72xx::InstanceCount = 0;
 AudioHardware::AudioStreamInMSM72xx::AudioStreamInMSM72xx() :
     mHardware(0), mFd(-1), mState(AUDIO_INPUT_CLOSED), mRetryCount(0),
     mFormat(AUDIO_HW_IN_FORMAT), mChannels(AUDIO_HW_IN_CHANNELS),
     mSampleRate(AUDIO_HW_IN_SAMPLERATE), mBufferSize(AUDIO_HW_IN_BUFFERSIZE),
     mAcoustics((AudioSystem::audio_in_acoustics)0), mDevices(0)
 {
+    AudioStreamInMSM72xx::InstanceCount++;
 }
 
 status_t AudioHardware::AudioStreamInMSM72xx::set(
         AudioHardware* hw, uint32_t devices, int *pFormat, uint32_t *pChannels, uint32_t *pRate,
         AudioSystem::audio_in_acoustics acoustic_flags)
 {
+    if(AudioStreamInMSM72xx::InstanceCount > 1)
+    {
+        LOGE("More than one instance of recording not supported");
+        return -EBUSY;
+    }
+
     if ((pFormat == 0) ||
         ((*pFormat != AUDIO_HW_IN_FORMAT) &&
          (*pFormat != AudioSystem::AMR_NB) &&
@@ -2130,6 +2133,7 @@ static int msm72xx_enable_preproc(bool state)
 AudioHardware::AudioStreamInMSM72xx::~AudioStreamInMSM72xx()
 {
     LOGV("AudioStreamInMSM72xx destructor");
+    AudioStreamInMSM72xx::InstanceCount--;
     standby();
 }
 
@@ -2193,11 +2197,9 @@ ssize_t AudioHardware::AudioStreamInMSM72xx::read( void* buffer, ssize_t bytes)
 
         ssize_t bytesRead = ::read(mFd, p, count);
         if (bytesRead > 0) {
-            LOGV("Number of Bytes read = %d", bytesRead);
             count -= bytesRead;
             p += bytesRead;
             bytes += bytesRead;
-            LOGV("Total Number of Bytes read = %d", bytes);
 
             if (mFormat == AudioSystem::AAC){
                 *frameSizePtr =  bytesRead;
@@ -2284,7 +2286,7 @@ status_t AudioHardware::AudioStreamInMSM72xx::setParameters(const String8& keyVa
     LOGV("AudioStreamInMSM72xx::setParameters() %s", keyValuePairs.string());
 
     if (param.getInt(key, device) == NO_ERROR) {
-        LOGV("set input routing %x", device);
+        LOGD("set input routing %x", device);
         if (device & (device - 1)) {
             status = BAD_VALUE;
         } else {
