@@ -255,7 +255,10 @@ bool Overlay::closeChannel() {
         return true;
 
     if(mS3DFormat) {
-        overlay::send3DInfoPacket(0);
+        if (mHDMIConnected)
+            overlay::send3DInfoPacket(0);
+        else if (mState == OV_3D_VIDEO_3D_PANEL)
+            enableBarrier(0);
     }
     for (int i = 0; i < NUM_CHANNELS; i++) {
         objOvCtrlChannel[i].closeControlChannel();
@@ -264,7 +267,7 @@ bool Overlay::closeChannel() {
     mChannelUP = false;
     mHDMIConnected = false;
     mS3DFormat = 0;
-    mState = 0;
+    mState = -1;
     return true;
 }
 
@@ -470,9 +473,30 @@ bool Overlay::setParameter(int param, int value) {
         return objOvCtrlChannel[VG0_PIPE].setParameter(param, value);
         break;
     case OV_2D_VIDEO_ON_TV:
-    case OV_3D_VIDEO_3D_PANEL:
     case OV_3D_VIDEO_2D_TV:
     case OV_3D_VIDEO_3D_TV:
+        for (int i=0; i<NUM_CHANNELS; i++) {
+            if(!objOvCtrlChannel[i].setParameter(param, value)) {
+                LOGE("%s:failed for channel %d", __func__, i);
+                return false;
+            }
+        }
+        break;
+    case OV_3D_VIDEO_3D_PANEL:
+        if (param == OVERLAY_TRANSFORM) {
+            int barrier = 0;
+            switch (value) {
+                case HAL_TRANSFORM_ROT_90:
+                case HAL_TRANSFORM_ROT_270:
+                    barrier = BARRIER_LANDSCAPE;
+                    break;
+                default:
+                    barrier = BARRIER_PORTRAIT;
+                    break;
+            }
+            if(!enableBarrier(barrier))
+                LOGE("%s:failed to enable barriers for 3D video");
+        }
         for (int i=0; i<NUM_CHANNELS; i++) {
             if(!objOvCtrlChannel[i].setParameter(param, value)) {
                 LOGE("%s:failed for channel %d", __func__, i);
