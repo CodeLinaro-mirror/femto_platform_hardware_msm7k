@@ -277,11 +277,13 @@ int configPipes_OV_3D_VIDEO_3D_PANEL_to_OV_3D_VIDEO_2D_TV (overlay_control_conte
     }
     obj->closeControlChannel(VG1_PIPE);
     obj->closeControlChannel(VG0_PIPE);
+    //disable the panel barriers
+    enableBarrier(0);
     //now open both the channels
     //update the output from stereoscopic to monoscopic
     ctx->format3D = FORMAT_3D_INPUT(ctx->format3D) | HAL_3D_OUT_MONOSCOPIC_MASK;
     obj->setFormat3D(ctx->format3D);
-    LOGW("Control: new S3D format : 0x%x", ctx->format3D);
+    LOGI("Control: new S3D format : 0x%x", ctx->format3D);
     int fbnum = 0;
     bool ret = true;
     //now open both the channels
@@ -306,6 +308,8 @@ int configPipes_OV_3D_VIDEO_3D_PANEL_to_OV_3D_VIDEO_3D_TV (overlay_control_conte
     }
     obj->closeControlChannel(VG1_PIPE);
     obj->closeControlChannel(VG0_PIPE);
+    //disable the panel barrier
+    enableBarrier(0);
     //now open both the channels
     for (int i = 0; i < NUM_CHANNELS; i++) {
         if(!TV3DSetup(ctx, obj, i, FRAMEBUFFER_1, rect))
@@ -803,10 +807,10 @@ int queueBuffer_OV_3D_VIDEO_3D_PANEL_to_OV_3D_VIDEO_3D_TV(overlay_data_context_t
     overlay_rect rect;
     int fbnum = 1;
     for (int i = 0; i < NUM_CHANNELS; i++) {
-        send3DInfoPacket(ctx->format3D & OUTPUT_MASK_3D);
         if(-1 == queueBuffer_3D_to_2D_TV_common(ctx, data, rect, i, fbnum))
             return -1;
     }
+    send3DInfoPacket(ctx->format3D & OUTPUT_MASK_3D);
     return 0;
 }
 
