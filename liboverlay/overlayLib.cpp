@@ -961,6 +961,16 @@ bool OverlayControlChannel::setPosition(int x, int y, uint32_t w, uint32_t h) {
         h = HW_OVERLAY_MAGNIFICATION_LIMIT * ov.src_rect.h;
         y = (mFBHeight - h) / 2;
    }
+
+    //Use even values for destination co-ordinates, because
+    //in case of some videos on rotation, the hardware
+    //picks up a line from the padding in source, if odd
+    //value are used.
+    EVEN_OUT(x);
+    EVEN_OUT(y);
+    EVEN_OUT(w);
+    EVEN_OUT(h);
+
     ov.dst_rect.x = x;
     ov.dst_rect.y = y;
     ov.dst_rect.w = w;
