@@ -21,6 +21,10 @@
 #define INTERLACE_MASK 0x80
 /* Helper functions */
 
+static inline int ALIGN(int value, int align) {
+    //if align = 0, return the value. Else, do alignment.
+    return align ? ((((value - 1) / align) + 1) * align) : value;
+}
 int overlay::get_mdp_format(int format) {
     switch (format) {
     case HAL_PIXEL_FORMAT_RGBA_8888 :
@@ -62,14 +66,14 @@ int overlay::get_size(int format, int w, int h) {
         size = (size * 3) / 2;
         break;
     case MDP_Y_CRCB_H2V2_TILE:
-        aligned_height = (h + 31) & ~31;
-        pitch = (w + 127) & ~127;
+        aligned_height = ALIGN(h , 32);
+        pitch = ALIGN(w, 128);
         size = pitch * aligned_height;
-        size = (size + 8191) & ~8191;
+        size = ALIGN(w, 8192);
 
-        aligned_height = ((h >> 1) + 31) & ~31;
+        aligned_height = ALIGN(h >> 1, 32);
         size += pitch * aligned_height;
-        size = (size + 8191) & ~8191;
+        size = ALIGN(w, 8192);
         break;
     default:
         return 0;
@@ -588,8 +592,8 @@ bool OverlayControlChannel::getAspectRatioPosition(int w, int h, overlay_rect *r
     int tempWidth = w, tempHeight = h;
     /* Calculate the width and height if it is YUV TILE format*/
     if(getFormat() == HAL_PIXEL_FORMAT_YCbCr_420_SP_TILED) {
-        tempWidth = w - ( (((w-1)/64 +1)*64) - w);
-        tempHeight = h - ((((h-1)/32 +1)*32) - h);
+        tempWidth = w - (ALIGN(w, 64) - w);
+        tempHeight = h - (ALIGN(h, 32) - h);
     }
     if (width * fbHeight > fbWidth * height) {
         height = fbWidth * height / width;
@@ -739,13 +743,13 @@ bool OverlayControlChannel::setOverlayInformation(int w, int h,
     mOVInfo.dst_rect.h = mFBHeight;
     if(format == MDP_Y_CRCB_H2V2_TILE) {
         if (mNoRot) {
-           mOVInfo.src_rect.w = w - ( (((w-1)/64 +1)*64) - w);
-           mOVInfo.src_rect.h = h - ((((h-1)/32 +1)*32) - h);
+           mOVInfo.src_rect.w = w - (ALIGN(w, 64) - w);
+           mOVInfo.src_rect.h = h - (ALIGN(h, 32) - h);
         } else {
            mOVInfo.src_rect.w = w;
            mOVInfo.src_rect.h = h;
-           mOVInfo.src.width  = (((w-1)/64 +1)*64);
-           mOVInfo.src.height = (((h-1)/32 +1)*32);
+           mOVInfo.src.width  = ALIGN(w, 64);
+           mOVInfo.src.height = ALIGN(h, 32);
            mOVInfo.src_rect.x = mOVInfo.src.width - w;
            mOVInfo.src_rect.y = mOVInfo.src.height - h;
         }
@@ -781,12 +785,12 @@ bool OverlayControlChannel::startOVRotatorSessions(int w, int h,
         mRotInfo.dst.width = w;
         mRotInfo.dst.height = h;
         if(format == MDP_Y_CRCB_H2V2_TILE) {
-           mRotInfo.src.width =  (((w-1)/64 +1)*64);
-           mRotInfo.src.height = (((h-1)/32 +1)*32);
-           mRotInfo.src_rect.w = (((w-1)/64 +1)*64);
-           mRotInfo.src_rect.h = (((h-1)/32 +1)*32);
-           mRotInfo.dst.width = (((w-1)/64 +1)*64);
-           mRotInfo.dst.height = (((h-1)/32 +1)*32);
+           mRotInfo.src.width =  ALIGN(w, 64);
+           mRotInfo.src.height = ALIGN(h, 32);
+           mRotInfo.src_rect.w = ALIGN(w, 64);
+           mRotInfo.src_rect.h = ALIGN(h, 32);
+           mRotInfo.dst.width = ALIGN(w, 64);
+           mRotInfo.dst.height = ALIGN(h, 32);
            mRotInfo.dst.format = MDP_Y_CRCB_H2V2;
         } else {
            mRotInfo.dst.format = format;
@@ -892,8 +896,8 @@ bool OverlayControlChannel::setSource(uint32_t w, uint32_t h,
         //set format to non-tiled and align w, h to 64-bit and 32-bit respectively.
         if (format == MDP_Y_CRCB_H2V2_TILE) {
             format = MDP_Y_CRCB_H2V2;
-            w = (((w-1)/64 +1)*64);
-            h = (((h-1)/32 +1)*32);
+             w = ALIGN(w, 64);
+             h = ALIGN(h, 32);
         }
         switch(orientation){
             case (HAL_TRANSFORM_ROT_90 | HAL_TRANSFORM_FLIP_H):
