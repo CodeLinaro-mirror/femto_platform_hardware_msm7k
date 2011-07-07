@@ -1053,6 +1053,7 @@ static status_t do_route_audio_rpc(uint32_t device,
         LOGV("In DEVICE_HDMI_STERO_RX and cur_tx");
     }else if(device == SND_DEVICE_FM_TX){
         new_rx_device = DEVICE_FMRADIO_STEREO_RX;
+        new_tx_device = cur_tx;
         LOGV("In DEVICE_FMRADIO_STEREO_RX and cur_tx");
     }
 
