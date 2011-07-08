@@ -195,6 +195,11 @@ int play_file(unsigned rate, unsigned channels, int fd, unsigned count,
           pcm_close(pcm);
           return -errno;
        }
+       if (ioctl(pcm->fd, SNDRV_PCM_IOCTL_START)) {
+          fprintf(stderr, "Aplay: Hostless IOCTL_START Error no %d \n", errno);
+          pcm_close(pcm);
+          return -errno;
+       }
         while(1);
     }
 
