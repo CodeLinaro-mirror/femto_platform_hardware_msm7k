@@ -564,7 +564,18 @@ static int enable_timer(struct pcm *pcm) {
     sel.id.dev_sclass = SNDRV_TIMER_SCLASS_NONE;
     sel.id.card = pcm->card_no;
     sel.id.device = pcm->device_no;
-    sel.id.subdevice = 0;
+    if (pcm->flags & PCM_IN)
+        sel.id.subdevice = 1;
+    else
+        sel.id.subdevice = 0;
+
+    if (pcm->flags & DEBUG_ON) {
+        LOGE("sel.id.dev_class= %d\n", sel.id.dev_class);
+        LOGE("sel.id.dev_sclass = %d\n", sel.id.dev_sclass);
+        LOGE("sel.id.card = %d\n", sel.id.card);
+        LOGE("sel.id.device = %d\n", sel.id.device);
+        LOGE("sel.id.subdevice = %d\n", sel.id.subdevice);
+    }
     if (ioctl(pcm->timer_fd, SNDRV_TIMER_IOCTL_SELECT, &sel) < 0) {
           LOGE("SNDRV_TIMER_IOCTL_SELECT failed.\n");
           close(pcm->timer_fd);
@@ -589,6 +600,8 @@ static int enable_timer(struct pcm *pcm) {
 static int disable_timer(struct pcm *pcm) {
      if (pcm == &bad_pcm)
          return 0;
+     if (ioctl(pcm->timer_fd, SNDRV_TIMER_IOCTL_STOP) < 0)
+         LOGE("SNDRV_TIMER_IOCTL_STOP failed\n");
      return close(pcm->timer_fd);
 }
 
@@ -622,7 +635,6 @@ struct pcm *pcm_open(unsigned flags, char *device)
     unsigned period_sz;
     unsigned period_cnt;
     char *tmp;
-    char no;
 
     if (flags & DEBUG_ON) {
         LOGV("pcm_open(0x%08x)",flags);
@@ -643,25 +655,21 @@ struct pcm *pcm_open(unsigned flags, char *device)
         strcpy(dname, "/dev/snd/pcmC");
         tmp = device+3;
         strncat(dname, tmp,1) ;
-	no = *tmp;
-	pcm->card_no = atoi(&no);
+        pcm->card_no = atoi(tmp);
         strcat(dname, "D");
         tmp = device+5;
         strncat(dname, tmp,1) ;
-	no = *tmp;
-	pcm->device_no = atoi(&no);
+        pcm->device_no = atoi(tmp);
         strcat(dname, "c");
     } else {
         strcpy(dname, "/dev/snd/pcmC");
         tmp = device+3;
         strncat(dname, tmp,1) ;
-	no = *tmp;
-	pcm->card_no = atoi(&no);
+        pcm->card_no = atoi(tmp);
         strcat(dname, "D");
         tmp = device+5;
         strncat(dname, tmp,1) ;
-	no = *tmp;
-	pcm->device_no = atoi(&no);
+        pcm->device_no = atoi(tmp);
         strcat(dname, "p");
     }
     if (pcm->flags & DEBUG_ON)
