@@ -308,6 +308,8 @@ int overlay::initOverlay() {
 
 Overlay::Overlay() : mChannelUP(false), mHDMIConnected(false), mS3DFormat(0),
                 mState(-1), mSrcWidth(0), mSrcHeight(0) {
+    mOVBufferInfo.width = mOVBufferInfo.height = 0;
+    mOVBufferInfo.format = 0;
 }
 
 Overlay::~Overlay() {
@@ -325,7 +327,7 @@ int Overlay::getFBHeight(int channel) const {
 bool Overlay::startChannel(int w, int h, int format, int fbnum,
                               bool norot, bool uichannel,
                               unsigned int format3D, int channel,
-                              bool ignoreFB, int num_buffers) {
+                              bool waitVsync, int num_buffers) {
     int zorder = 0;
     mSrcWidth = w;
     mSrcHeight = h;
@@ -334,7 +336,7 @@ bool Overlay::startChannel(int w, int h, int format, int fbnum,
     if (mState == -1)
         mState = OV_UI_MIRROR_TV;
     mChannelUP = objOvCtrlChannel[channel].startControlChannel(w, h, format,
-                           fbnum, norot, uichannel, format3D, zorder, ignoreFB);
+                           fbnum, norot, uichannel, format3D, zorder, waitVsync);
     if (!mChannelUP) {
         LOGE("startChannel for fb%d failed", fbnum);
         return mChannelUP;
@@ -360,7 +362,36 @@ bool Overlay::closeChannel() {
     mChannelUP = false;
     mHDMIConnected = false;
     mS3DFormat = 0;
+    mOVBufferInfo.width = 0;
+    mOVBufferInfo.height = 0;
+    mOVBufferInfo.format = 0;
     mState = -1;
+    return true;
+}
+
+bool Overlay::closeHDMIChannel() {
+    switch (mState) {
+        case OV_2D_VIDEO_ON_PANEL:
+        case OV_3D_VIDEO_2D_PANEL:
+        case OV_3D_VIDEO_3D_PANEL:
+            break;
+        case OV_3D_VIDEO_3D_TV:
+            if (!objOvCtrlChannel[0].isChannelUP())
+                return true;
+            objOvCtrlChannel[0].closeControlChannel();
+            objOvDataChannel[0].closeDataChannel();
+        case OV_2D_VIDEO_ON_TV:
+        case OV_3D_VIDEO_2D_TV:
+            if (!objOvCtrlChannel[1].isChannelUP())
+                return true;
+            objOvCtrlChannel[1].closeControlChannel();
+            objOvDataChannel[1].closeDataChannel();
+            break;
+        default:
+            LOGE("%s: Unknown State", __func__);
+            return false;
+            break;
+    }
     return true;
 }
 
@@ -426,12 +457,73 @@ bool Overlay::setChannelPosition(int x, int y, uint32_t w, uint32_t h, int chann
     return objOvCtrlChannel[channel].setPosition(x, y, w, h);
 }
 
+bool Overlay::updateOverlaySource(int w, int h, int format, int orientation,
+                                  bool waitVsync) {
+    bool ret = false, geometryChange = true, flagsChange = true;
+    int flags = objOvCtrlChannel[VG0_PIPE].getFlags();
+
+    if ((w == mOVBufferInfo.width) &&
+        (h == mOVBufferInfo.height) &&
+        (format == mOVBufferInfo.format))
+        geometryChange = false;
+
+    bool ovWaitVsync = !(flags & MDP_OV_PLAY_NOWAIT);
+    if (waitVsync == ovWaitVsync)
+        flagsChange = false;
+
+    if(!geometryChange && !flagsChange) {
+        objOvDataChannel[0].updateDataChannel(0, 0);
+        return true;
+    }
+
+    // Disable rotation for the HDMI channels
+    int orient[2] = {orientation, 0};
+    switch(mState) {
+        case OV_3D_VIDEO_3D_PANEL:
+            orient[1] = orientation;
+            break;
+        case OV_3D_VIDEO_3D_TV:
+            orient[0] = 0;
+            break;
+        default:
+            break;
+    }
+    if (flagsChange && !geometryChange) {
+        if(objOvCtrlChannel[0].isChannelUP()) {
+            objOvCtrlChannel[0].setSource(w, h, format, orientation, waitVsync);
+            objOvDataChannel[0].updateDataChannel(0, 0);
+        }
+        return true;
+    }
+
+    int size = get_size(get_mdp_format(format), w, h);
+   // Set the overlay source info
+    for (int i = 0; i < NUM_CHANNELS; i++) {
+        if (objOvCtrlChannel[i].isChannelUP()) {
+            ret = objOvCtrlChannel[i].updateOverlaySource(w, h, format, orient[i], waitVsync);
+            if (!ret) {
+                LOGE("objOvCtrlChannel[%d].updateOverlaySource failed", i);
+                return false;
+            }
+
+            int updateDataChannel = orientation ? 1:0;
+            ret = objOvDataChannel[i].updateDataChannel(updateDataChannel, size);
+        }
+    }
+    if (ret) {
+        mOVBufferInfo.width = w; mOVBufferInfo.height = h;
+        mOVBufferInfo.format = format;
+    } else
+        LOGE("%s: updateDataChannel failed for size %d", __FUNCTION__, size);
+    return ret;
+}
+
 bool Overlay::setSource(uint32_t w, uint32_t h, int format, int orientation,
-                        bool hdmiConnected, bool ignoreFB, int num_buffers) {
+                        bool hdmiConnected, bool waitVsync, int num_buffers) {
     // Separate the color format from the 3D format.
     // If there is 3D content; the effective format passed by the client is:
     // effectiveFormat = 3D_IN | 3D_OUT | ColorFormat
-    bool stateChange = false, ret = true;
+    bool stateChange = false, ret = false;
     unsigned int format3D = FORMAT_3D(format);
     int colorFormat = COLOR_FORMAT(format);
     int fIn3D = FORMAT_3D_INPUT(format3D); // MSB 2 bytes are input format
@@ -446,21 +538,19 @@ bool Overlay::setSource(uint32_t w, uint32_t h, int format, int orientation,
         format3D |= fIn3D >> SHIFT_3D; //Set the output format
     }
 
-    if (mHDMIConnected != hdmiConnected || mState == -1) {
+    if ((hdmiConnected != mHDMIConnected) || (mState == -1)) {
         newState = getOverlayConfig (format3D, false, hdmiConnected);
         stateChange = (mState == newState) ? false : true;
     }
-    if (!mS3DFormat || (mS3DFormat & HAL_3D_OUT_MONOSCOPIC_MASK)) {
-        if (mChannelUP || !ZOrderManager::getInstance()->peekZ(0))
-            ret = objOvCtrlChannel[0].setSource(w, h, colorFormat, orientation, ignoreFB);
-        else
-            ret = false;
-    }
-    if (stateChange || !(ret)) {
+    if (mChannelUP && !stateChange)
+        ret = updateOverlaySource(w, h, colorFormat, orientation, waitVsync);
+    if (stateChange || !ret) {
         closeChannel();
         mHDMIConnected = hdmiConnected;
         mState = newState;
         mS3DFormat = format3D;
+        mOVBufferInfo.width = w; mOVBufferInfo.height = h;
+        mOVBufferInfo.format = colorFormat;
         if (mState == OV_3D_VIDEO_2D_PANEL || mState == OV_3D_VIDEO_2D_TV) {
             LOGI("3D content on 2D display: set the output format as monoscopic");
             mS3DFormat = FORMAT_3D_INPUT(format3D) | HAL_3D_OUT_MONOSCOPIC_MASK;
@@ -471,13 +561,13 @@ bool Overlay::setSource(uint32_t w, uint32_t h, int format, int orientation,
         case OV_3D_VIDEO_2D_PANEL:
             noRot = false;
             return startChannel(w, h, colorFormat, FRAMEBUFFER_0, noRot, false,
-                               mS3DFormat, VG0_PIPE, ignoreFB, num_buffers);
+                               mS3DFormat, VG0_PIPE, waitVsync, num_buffers);
             break;
         case OV_3D_VIDEO_3D_PANEL:
             for (int i=0; i<NUM_CHANNELS; i++) {
                 if(!startChannel(w, h, colorFormat, FRAMEBUFFER_0, false, false,
-                                 mS3DFormat, i, ignoreFB, num_buffers)) {
-                    LOGE("%s:failed to open channel %d", __func__, i);
+                                 mS3DFormat, i, waitVsync, num_buffers)) {
+                    LOGE("%s: failed to open channel %d", __FUNCTION__, i);
                     return false;
                 }
             }
@@ -486,16 +576,16 @@ bool Overlay::setSource(uint32_t w, uint32_t h, int format, int orientation,
         case OV_3D_VIDEO_2D_TV:
             for (int i=0; i<NUM_CHANNELS; i++) {
                 if (FRAMEBUFFER_1 == i) {
-                    //For HDMI - disable rotator and set ignoreFB
+                    //For HDMI - disable rotator and set wait till Vsync
                     noRot = true;
-                    ignoreFB = true;
+                    waitVsync = true;
                 } else if (FRAMEBUFFER_0 == i) {
                     //For primary - enable rotator
                     noRot = false;
                 }
                 if(!startChannel(w, h, colorFormat, i, noRot, false, mS3DFormat,
-                                 i, ignoreFB, num_buffers)) {
-                    LOGE("%s:failed to open channel %d", __func__, i);
+                                 i, waitVsync, num_buffers)) {
+                    LOGE("%s: failed to open channel %d", __FUNCTION__, i);
                     return false;
                 }
             }
@@ -506,8 +596,8 @@ bool Overlay::setSource(uint32_t w, uint32_t h, int format, int orientation,
         case OV_3D_VIDEO_3D_TV:
             for (int i=0; i<NUM_CHANNELS; i++) {
                 if(!startChannel(w, h, colorFormat, FRAMEBUFFER_1, true, false,
-                                 mS3DFormat, i, ignoreFB, num_buffers)) {
-                    LOGE("%s:failed to open channel %d", __func__, i);
+                                 mS3DFormat, i, waitVsync, num_buffers)) {
+                    LOGE("%s: failed to open channel %d", __FUNCTION__, i);
                     return false;
                 }
                 send3DInfoPacket(mS3DFormat & OUTPUT_MASK_3D);
@@ -826,10 +916,9 @@ bool OverlayControlChannel::openDevices(int fbnum) {
 
 bool OverlayControlChannel::setOverlayInformation(int w, int h,
                                   int format, int flags, int zorder,
-                                  bool ignoreFB) {
+                                  int requestType) {
     int dst_w, dst_h;
 
-    mOVInfo.id = MSMFB_NEW_REQUEST;
     mOVInfo.src.width  = w;
     mOVInfo.src.height = h;
     mOVInfo.src_rect.x = 0;
@@ -867,19 +956,21 @@ bool OverlayControlChannel::setOverlayInformation(int w, int h,
     }
     mOVInfo.dst_rect.w = dst_w;
     mOVInfo.dst_rect.h = dst_h;
+    mOVInfo.user_data[0] = 0;
 
-    mOVInfo.z_order = zorder;
-    mOVInfo.alpha = 0xff;
-    mOVInfo.transp_mask = 0xffffffff;
+    if (requestType == NEW_REQUEST) {
+        mOVInfo.id = MSMFB_NEW_REQUEST;
+        mOVInfo.z_order = zorder;
+        mOVInfo.alpha = 0xff;
+        mOVInfo.transp_mask = 0xffffffff;
+    }
     mOVInfo.flags = flags;
-    if (!ignoreFB)
-        mOVInfo.flags |= MDP_OV_PLAY_NOWAIT;
     mSize = get_size(format, w, h);
     return true;
 }
 
 bool OverlayControlChannel::startOVRotatorSessions(int w, int h,
-                                          int format) {
+                                int format, int requestType) {
     bool ret = true;
     if (!mNoRot) {
         mRotInfo.src.format = format;
@@ -897,18 +988,19 @@ bool OverlayControlChannel::startOVRotatorSessions(int w, int h,
            mRotInfo.dst.width = (((w-1)/64 +1)*64);
            mRotInfo.dst.height = (((h-1)/32 +1)*32);
            mRotInfo.dst.format = MDP_Y_CRCB_H2V2;
-        } else {
+        } else
            mRotInfo.dst.format = format;
-        }
         mRotInfo.dst_x = 0;
         mRotInfo.dst_y = 0;
         mRotInfo.src_rect.x = 0;
         mRotInfo.src_rect.y = 0;
         mRotInfo.rotations = 0;
-        mRotInfo.enable = 0;
-        if(mUIChannel)
-            mRotInfo.enable = 1;
-        mRotInfo.session_id = 0;
+        if (requestType == NEW_REQUEST) {
+            mRotInfo.enable = 0;
+            if(mUIChannel)
+                mRotInfo.enable = 1;
+            mRotInfo.session_id = 0;
+        }
         int result = ioctl(mRotFD, MSM_ROTATOR_IOCTL_START, &mRotInfo);
         if (result) {
             reportError("Rotator session failed");
@@ -927,11 +1019,24 @@ bool OverlayControlChannel::startOVRotatorSessions(int w, int h,
     return ret;
 }
 
+bool OverlayControlChannel::updateOverlaySource(int w, int h, int format,
+                                            int orientation, bool waitVsync) {
+    int hw_format = get_mdp_format(format);
+    int flags = mOVInfo.flags;
+    if (!waitVsync)
+        flags |= MDP_OV_PLAY_NOWAIT;
+    else
+        flags &= ~MDP_OV_PLAY_NOWAIT;
+    if (!setOverlayInformation(w, h, hw_format, flags, 0, UPDATE_REQUEST))
+        return false;
+
+    return startOVRotatorSessions(w, h, hw_format, UPDATE_REQUEST);
+}
 bool OverlayControlChannel::startControlChannel(int w, int h,
                                            int format, int fbnum, bool norot,
                                            bool uichannel,
                                            unsigned int format3D, int zorder,
-                                           bool ignoreFB) {
+                                           bool waitVsync) {
     mNoRot = norot;
     mFormat = format;
     mUIChannel = uichannel;
@@ -953,10 +1058,14 @@ bool OverlayControlChannel::startControlChannel(int w, int h,
     }
 
     mFormat3D = format3D;
-    if ( !mFormat3D || (mFormat3D & HAL_3D_OUT_MONOSCOPIC_MASK) ) {
-        // Set the share bit for sharing the VG pipe
-        flags |= MDP_OV_PIPE_SHARE;
-    }
+
+    // Set the share bit for sharing the VG pipe
+    flags |= MDP_OV_PIPE_SHARE;
+
+    // Set the nowait flag
+    if (!waitVsync)
+        flags |= MDP_OV_PLAY_NOWAIT;
+
     if (!openDevices(fbnum))
         return false;
 
@@ -965,9 +1074,11 @@ bool OverlayControlChannel::startControlChannel(int w, int h,
         zorder = ZOrderManager::getInstance()->getZ();
     if (zorder == NO_PIPE)
         return false;
-    bool ret = setOverlayInformation(w, h, hw_format, flags, zorder, ignoreFB);
+
+    // Check if rotator is enabled
+    bool ret = setOverlayInformation(w, h, hw_format, flags, zorder, NEW_REQUEST);
     if (ret)
-        ret = startOVRotatorSessions(w, h, hw_format);
+        ret = startOVRotatorSessions(w, h, hw_format, NEW_REQUEST);
     if (!ret) {
         if (!mFormat3D)
             ZOrderManager::getInstance()->decZ(zorder);
@@ -1009,7 +1120,7 @@ bool OverlayControlChannel::closeControlChannel() {
 }
 
 bool OverlayControlChannel::setSource(uint32_t w, uint32_t h,
-                        int cFormat, int orientation, bool ignoreFB) {
+                        int cFormat, int orientation, bool waitVsync) {
     int format = cFormat & INTERLACE_MASK ?
                 (cFormat ^ HAL_PIXEL_FORMAT_INTERLACE) : cFormat;
     format = get_mdp_format(format);
@@ -1022,14 +1133,9 @@ bool OverlayControlChannel::setSource(uint32_t w, uint32_t h,
         frmt = mRotInfo.src.format;
     }
     if (w == width && h == height && format == frmt) {
-        mdp_overlay ov;
-        ov.id = mOVInfo.id;
-        if (ioctl(mFD, MSMFB_OVERLAY_GET, &ov))
-            return false;
-        mOVInfo = ov;
         int flags = mOVInfo.flags;
 
-        if (!ignoreFB)
+        if (!waitVsync)
             mOVInfo.flags |= MDP_OV_PLAY_NOWAIT;
         else
             mOVInfo.flags &= ~MDP_OV_PLAY_NOWAIT;
@@ -1316,7 +1422,7 @@ bool OverlayControlChannel::getSize(int& size) const {
 }
 
 OverlayDataChannel::OverlayDataChannel() : mNoRot(false), mFD(-1), mRotFD(-1),
-                                  mPmemFD(-1), mPmemAddr(0) {
+                                  mPmemFD(-1), mPmemAddr(0), mUpdateDataChannel(0) {
 }
 
 OverlayDataChannel::~OverlayDataChannel() {
@@ -1363,49 +1469,61 @@ bool OverlayDataChannel::openDevices(int fbnum, bool uichannel, int num_buffers)
             return false;
         }
 
-        mPmemAddr = MAP_FAILED;
+        return mapRotatorMemory(num_buffers, uichannel, NEW_REQUEST);
+    }
+    return true;
+}
 
-        if(!uichannel) {
-            mPmemFD = open("/dev/pmem_smipool", O_RDWR | O_SYNC);
-            if(mPmemFD >= 0)
-                mPmemAddr = (void *) mmap(NULL, mPmemOffset * num_buffers, PROT_READ | PROT_WRITE,
-                         MAP_SHARED, mPmemFD, 0);
-        }
+bool OverlayDataChannel::mapRotatorMemory(int num_buffers, bool uiChannel, int requestType)
+{
+    mPmemAddr = MAP_FAILED;
 
-        if (mPmemAddr == MAP_FAILED) {
-            mPmemFD = open("/dev/pmem_adsp", O_RDWR | O_SYNC);
-            if (mPmemFD < 0) {
-                reportError("Cant open pmem_adsp ");
+    if(!uiChannel) {
+        mPmemFD = open("/dev/pmem_smipool", O_RDWR | O_SYNC);
+        if(mPmemFD >= 0)
+            mPmemAddr = (void *) mmap(NULL, mPmemOffset * num_buffers, PROT_READ | PROT_WRITE,
+                                      MAP_SHARED, mPmemFD, 0);
+    }
+
+    if (mPmemAddr == MAP_FAILED) {
+        mPmemFD = open("/dev/pmem_adsp", O_RDWR | O_SYNC);
+        if (mPmemFD < 0) {
+            reportError("Cant open pmem_adsp ");
+            close(mFD);
+            mFD = -1;
+            close(mRotFD);
+            mRotFD = -1;
+            return false;
+        } else {
+            mPmemAddr = (void *) mmap(NULL, mPmemOffset * num_buffers, PROT_READ | PROT_WRITE,
+                                      MAP_SHARED, mPmemFD, 0);
+            if (mPmemAddr == MAP_FAILED) {
+                reportError("Cant map pmem_adsp ");
                 close(mFD);
                 mFD = -1;
+                close(mPmemFD);
+                mPmemFD = -1;
                 close(mRotFD);
                 mRotFD = -1;
                 return false;
-           } else {
-                mPmemAddr = (void *) mmap(NULL, mPmemOffset * num_buffers, PROT_READ | PROT_WRITE,
-                    MAP_SHARED, mPmemFD, 0);
-                if (mPmemAddr == MAP_FAILED) {
-                    reportError("Cant map pmem_adsp ");
-                    close(mFD);
-                    mFD = -1;
-                    close(mPmemFD);
-                    mPmemFD = -1;
-                    close(mRotFD);
-                    mRotFD = -1;
-                    return false;
-                }
             }
         }
-
-        mOvDataRot.data.memory_id = mPmemFD;
-        mRotData.dst.memory_id = mPmemFD;
-        mRotData.dst.offset = 0;
-        mNumBuffers = num_buffers;
-        mCurrentItem = 0;
-        for (int i = 0; i < num_buffers; i++)
-            mRotOffset[i] = i * mPmemOffset;
     }
 
+    mOvDataRot.data.memory_id = mPmemFD;
+    mRotData.dst.memory_id = mPmemFD;
+    mRotData.dst.offset = 0;
+    mNumBuffers = num_buffers;
+    mCurrentItem = 0;
+    for (int i = 0; i < num_buffers; i++)
+        mRotOffset[i] = i * mPmemOffset;
+
+    return true;
+}
+
+bool OverlayDataChannel::updateDataChannel(int updateStatus, int size) {
+    mUpdateDataChannel = updateStatus;
+    mNewPmemOffset = size;
     return true;
 }
 
@@ -1423,6 +1541,7 @@ bool OverlayDataChannel::startDataChannel(int ovid, int rotid, int size,
     mRotData.session_id = rotid;
     mNumBuffers = 0;
     mCurrentItem = 0;
+    mUpdateDataChannel = 0;
 
     return openDevices(fbnum, uichannel, num_buffers);
 }
@@ -1446,6 +1565,7 @@ bool OverlayDataChannel::closeDataChannel() {
 
     mNumBuffers = 0;
     mCurrentItem = 0;
+    mUpdateDataChannel = 0;
 
     return true;
 }
@@ -1461,6 +1581,38 @@ bool OverlayDataChannel::queueBuffer(uint32_t offset) {
         return false;
     }
 
+    int oldPmemFD = -1;
+    void* oldPmemAddr = MAP_FAILED;
+    uint32_t oldPmemOffset = -1;
+    bool result;
+    if (!mNoRot) {
+        if (mUpdateDataChannel) {
+            oldPmemFD = mPmemFD;
+            oldPmemAddr = mPmemAddr;
+            oldPmemOffset = mPmemOffset;
+            mPmemOffset = mNewPmemOffset;
+            mNewPmemOffset = -1;
+            // Map the new PMEM memory
+            result = mapRotatorMemory(mNumBuffers, 0, UPDATE_REQUEST);
+            if (!result) {
+                LOGE("queueBuffer: mapRotatorMemory failed");
+                return false;
+            }
+        }
+    }
+
+    result = queue(offset);
+
+    // Unmap the old PMEM memory after the queueBuffer has returned
+    if (oldPmemFD != -1 && oldPmemAddr != MAP_FAILED) {
+        munmap(oldPmemAddr, oldPmemOffset * mNumBuffers);
+        close(oldPmemFD);
+        oldPmemFD = -1;
+    }
+    return result;
+}
+
+bool OverlayDataChannel::queue(uint32_t offset) {
     msmfb_overlay_data *odPtr;
     mOvData.data.offset = offset;
     odPtr = &mOvData;

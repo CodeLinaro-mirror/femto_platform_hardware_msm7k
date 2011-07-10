@@ -146,6 +146,11 @@ void QComHardwareRenderer::render(
     if (mStatistics) AverageFPSProfiling();
 }
 
+void QComHardwareRenderer::reconfigureBuffers(){
+    mISurface->reconfigureBuffers();
+    return;
+}
+
 bool QComHardwareRenderer::getOffset(void *platformPrivate, size_t *offset) {
     *offset = 0;
 

@@ -53,6 +53,19 @@
 #define NUM_FB_DEVICES 2
 #define FRAMEBUFFER_0 0
 #define FRAMEBUFFER_1 1
+
+// Struct to hold the buffer info: geometry and size
+struct overlay_buffer_info {
+    int width;
+    int height;
+    int format;
+};
+
+enum {
+    NEW_REQUEST,
+    UPDATE_REQUEST
+};
+
 /* ------------------------------- 3D defines ---------------------------------------*/
 // The compound format passed to the overlay is
 // ABCCC where A is the input 3D format,
@@ -154,8 +167,9 @@ namespace overlay {
         msmfb_overlay_3d m3DOVInfo;
         bool openDevices(int fbnum = -1);
         bool setOverlayInformation(int w, int h, int format,
-                int flags, int zorder = 0, bool ignoreFB = false);
-        bool startOVRotatorSessions(int w, int h, int format);
+                int flags, int zorder = 0, int requestType = UPDATE_REQUEST);
+        bool startOVRotatorSessions(int w, int h, int format,
+                int requestType = UPDATE_REQUEST);
         void swapOVRotWidthHeight();
 
         public:
@@ -165,7 +179,7 @@ namespace overlay {
                 int fbnum, bool norot = false,
                 bool uichannel = false,
                 unsigned int format3D = 0, int zorder = 0,
-                bool ignoreFB = false);
+                bool waitVsync = false);
         bool closeControlChannel();
         bool setPosition(int x, int y, uint32_t w, uint32_t h);
         bool setParameter(int param, int value, bool fetch = true);
@@ -179,11 +193,14 @@ namespace overlay {
         int getFormat3D() const { return mFormat3D; }
         bool getOrientation(int& orientation) const;
         bool setSource(uint32_t w, uint32_t h, int format,
-                int orientation, bool ignoreFB);
+                int orientation, bool waitVsync);
         bool getAspectRatioPosition(int w, int h, overlay_rect *rect);
         bool getPositionS3D(int channel, int format, overlay_rect *rect);
-        bool getFormat() const { return mFormat; }
+        bool updateOverlaySource(int w, int h, int format, int orientation,
+                bool waitVsync);
+        int  getFormat() const { return mFormat; }
         bool useVirtualFB ();
+        int  getFlags() const { return mOVInfo.flags; }
     };
 
     class OverlayDataChannel {
@@ -194,14 +211,18 @@ namespace overlay {
         int mPmemFD;
         void* mPmemAddr;
         uint32_t mPmemOffset;
+        uint32_t mNewPmemOffset;
         msmfb_overlay_data mOvData;
         msmfb_overlay_data mOvDataRot;
         msm_rotator_data_info mRotData;
         int mRotOffset[max_num_buffers];
         int mCurrentItem;
         int mNumBuffers;
+        int mUpdateDataChannel;
 
         bool openDevices(int fbnum = -1, bool uichannel = false, int num_buffers = 2);
+        bool mapRotatorMemory(int num_buffers, bool uiChannel, int requestType);
+        bool queue(uint32_t offset);
 
         public:
         OverlayDataChannel();
@@ -218,6 +239,7 @@ namespace overlay {
         bool setCrop(uint32_t x, uint32_t y, uint32_t w, uint32_t h);
         bool getCropS3D(overlay_rect *inRect, int channel, int format, overlay_rect *rect);
         bool isChannelUP() const { return (mFD > 0); }
+        bool updateDataChannel(int updateStatus, int size);
     };
 
     /*
@@ -229,10 +251,11 @@ namespace overlay {
         bool mChannelUP;
         bool mHDMIConnected;
         unsigned int mS3DFormat;
+        int mState;
+        overlay_buffer_info mOVBufferInfo;
         //Actual source width and height of overlay
         int mSrcWidth;
         int mSrcHeight;
-        int mState;
         OverlayControlChannel objOvCtrlChannel[2];
         OverlayDataChannel    objOvDataChannel[2];
 
@@ -242,9 +265,10 @@ namespace overlay {
 
         bool startChannel(int w, int h, int format, int fbnum, bool norot = false,
                 bool uichannel = false, unsigned int format3D = 0,
-                int channel = 0, bool ignoreFB = false,
+                int channel = 0, bool waitVsync = false,
                 int num_buffers = 2);
         bool closeChannel();
+        bool closeHDMIChannel();
         bool setPosition(int x, int y, uint32_t w, uint32_t h);
         bool setParameter(int param, int value);
         bool setOrientation(int value, int channel = 0);
@@ -258,8 +282,10 @@ namespace overlay {
         bool queueBuffer(buffer_handle_t buffer);
         bool setSource(uint32_t w, uint32_t h, int format,
                 int orientation, bool hdmiConnected,
-                bool ignoreFB = false, int numBuffers = 2);
+                bool waitVsync = false, int numBuffers = 2);
         bool setCrop(uint32_t x, uint32_t y, uint32_t w, uint32_t h);
+        bool updateOverlaySource(int w, int h, int format, int orientation,
+                bool waitVsync = true);
 
         private:
         bool setChannelPosition(int x, int y, uint32_t w, uint32_t h, int channel = 0);

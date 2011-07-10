@@ -692,7 +692,7 @@ static int overlay_setParameter(struct overlay_control_device_t *dev,
                     break;
                 }
                 if(!enableBarrier(barrier))
-                    LOGE("%s:failed to enable barriers for 3D video");
+                    LOGE("%s:failed to enable barriers for 3D video", __FUNCTION__);
             }
         }
         if (-1 == setParameterHandleState(ctx, obj, param, value))
