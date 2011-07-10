@@ -43,6 +43,8 @@ public:
     virtual void render(
             const void *data, size_t size, void *platformPrivate);
 
+    virtual void reconfigureBuffers();
+
 private:
     sp<ISurface> mISurface;
     OMX_COLOR_FORMATTYPE mColorFormat;
