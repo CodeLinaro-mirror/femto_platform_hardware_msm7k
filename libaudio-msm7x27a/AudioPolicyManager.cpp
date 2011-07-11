@@ -182,6 +182,8 @@ uint32_t AudioPolicyManager::getDeviceForStrategy(routing_strategy strategy, boo
        }
        if (mAvailableOutputDevices & AudioSystem::DEVICE_OUT_FM) {
            device |= AudioSystem::DEVICE_OUT_FM;
+       }else if (mAvailableOutputDevices & AudioSystem::DEVICE_OUT_ANALOG_FM) {
+           device |= AudioSystem::DEVICE_OUT_ANALOG_FM;
        }
         // Do not play media stream if in call and the requested device would change the hardware
         // output routing
@@ -231,6 +233,26 @@ status_t AudioPolicyManager::setDeviceConnectionState(AudioSystem::audio_devices
         {
         // handle output device connection
         case AudioSystem::DEVICE_STATE_AVAILABLE:
+
+            if(device == AudioSystem::DEVICE_OUT_ANALOG_FM){
+                if(mAvailableOutputDevices & AudioSystem::DEVICE_OUT_FM){
+                    LOGE("Digtl FM already on, analg FM switch in wrong state: Rejecting device connection");
+                    return INVALID_OPERATION;
+                }
+                else
+                    LOGW("FM started in Analog Mode");
+            }
+
+            if(device == AudioSystem::DEVICE_OUT_FM){
+                if(mAvailableOutputDevices & AudioSystem::DEVICE_OUT_ANALOG_FM){
+                    LOGE("Analog FM already on, Dgtl FM switch in wrong state: Rejecting device connection");
+                    return INVALID_OPERATION;
+                }
+                else
+                    LOGW("FM started in Digital Mode");
+            }
+
+
             if (mAvailableOutputDevices & device) {
                 LOGW("setDeviceConnectionState() device already connected: %x", device);
                 return INVALID_OPERATION;
@@ -260,6 +282,10 @@ status_t AudioPolicyManager::setDeviceConnectionState(AudioSystem::audio_devices
             break;
         // handle output device disconnection
         case AudioSystem::DEVICE_STATE_UNAVAILABLE: {
+            if(device == AudioSystem::DEVICE_OUT_ANALOG_FM){
+                LOGD("turning off AnalogFm device");
+            }
+
             if (!(mAvailableOutputDevices & device)) {
                 LOGW("setDeviceConnectionState() device not connected: %x", device);
                 return INVALID_OPERATION;
@@ -294,7 +320,8 @@ status_t AudioPolicyManager::setDeviceConnectionState(AudioSystem::audio_devices
 
         // request routing change if necessary
         uint32_t newDevice = getNewDevice(mHardwareOutput, false);
-        if (device == AudioSystem::DEVICE_OUT_FM) {
+        if ( (device == AudioSystem::DEVICE_OUT_FM) ||
+              (device == AudioSystem::DEVICE_OUT_ANALOG_FM)){
             if (state == AudioSystem::DEVICE_STATE_AVAILABLE) {
                 mOutputs.valueFor(mHardwareOutput)->changeRefCount(AudioSystem::FM, 1);
             }
@@ -522,7 +549,16 @@ status_t AudioPolicyManager::startOutput(audio_io_handle_t output,
     // necassary for a correct control of hardware output routing by startOutput() and stopOutput()
     outputDesc->changeRefCount(stream, 1);
 
-    setOutputDevice(output, AudioPolicyManagerBase::getNewDevice(output), true);
+    uint32_t NewDevice = AudioPolicyManagerBase::getNewDevice(output);
+
+    if(stream == AudioSystem::SYSTEM){
+       if(NewDevice == (AudioSystem::DEVICE_OUT_ANALOG_FM | AudioSystem::DEVICE_OUT_WIRED_HEADSET)){
+            NewDevice = AudioSystem::DEVICE_OUT_ANALOG_FM_CODEC;
+            LOGE("Selecting AnlgFM + CODEC device %x",NewDevice);
+        }
+    }
+
+    setOutputDevice(output, NewDevice, true);
 
     // handle special case for sonification while in call
     if (isInCall()) {
@@ -584,7 +620,7 @@ status_t AudioPolicyManager::stopOutput(audio_io_handle_t output,
 
 void AudioPolicyManager::setOutputDevice(audio_io_handle_t output, uint32_t device, bool force, int delayMs)
 {
-    LOGV("setOutputDevice() output %d device %x delayMs %d", output, device, delayMs);
+    LOGD("setOutputDevice() output %d device %x delayMs %d", output, device, delayMs);
     AudioOutputDescriptor *outputDesc = mOutputs.valueFor(output);
 
 
@@ -689,7 +725,8 @@ status_t AudioPolicyManager::checkAndSetVolume(int stream, int index, audio_io_h
             mpClientInterface->setVoiceVolume(voiceVolume, delayMs);
             mLastVoiceVolume = voiceVolume;
         }
-    } else if ((stream == AudioSystem::FM) && (mAvailableOutputDevices & AudioSystem::DEVICE_OUT_FM)) {
+    } else if ((stream == AudioSystem::FM) && ((mAvailableOutputDevices & AudioSystem::DEVICE_OUT_FM)
+                || (mAvailableOutputDevices & AudioSystem::DEVICE_OUT_ANALOG_FM)) ){
         float fmVolume = -1.0;
         fmVolume = (float)index/(float)mStreams[stream].mIndexMax;
         if (fmVolume >= 0 && output == mHardwareOutput) {
