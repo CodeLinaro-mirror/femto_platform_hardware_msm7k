@@ -156,7 +156,7 @@ static mixer_control_t FMDigitalRadio_controls[] = {
 };
 
 static mixer_control_t FMREC_controls[] = {
-    {"MultMedia1 Mixer INTERNAL_FM_TX", NULL, NULL, 0, 1, 0},
+    {"MultiMedia1 Mixer INTERNAL_FM_TX", NULL, NULL, 0, 1, 0},
 };
 
 static mixer_control_t Speaker_controls[] = {
@@ -280,27 +280,49 @@ static card_mctrl_t snd_soc_msm_ctrl[] = {
     },
     { "HiFi RecBT SCO Tx", 1, HiFiBTSCOTx_controls, "hw:0,0",
     },
-    { "HiFi Low Power", 1, HiFiLP_controls, "hw:0,6",
+    { "HiFi Low Power", 1, HiFiLP_controls, "hw:0,4",
     },
-    { "HiFi Low PowerSpeaker", 1, HiFiLP_controls, "hw:0,6",
+    { "HiFi Low PowerSpeaker", 1, HiFiLP_controls, "hw:0,4",
     },
-    { "HiFi Low PowerHeadphones", 1, HiFiLP_controls, "hw:0,6",
+    { "HiFi Low PowerHeadphones", 1, HiFiLP_controls, "hw:0,4",
     },
-    { "HiFi Low PowerEarpiece", 1, HiFiLP_controls, "hw:0,6",
+    { "HiFi Low PowerEarpiece", 1, HiFiLP_controls, "hw:0,4",
     },
-    { "HiFi Low PowerANC Headset", 1, HiFiLP_controls, "hw:0,6",
+    { "HiFi Low PowerANC Headset", 1, HiFiLP_controls, "hw:0,4",
     },
-    { "HiFi Low PowerSpeaker Headset", 1, HiFiLP_controls, "hw:0,6",
+    { "HiFi Low PowerSpeaker Headset", 1, HiFiLP_controls, "hw:0,4",
     },
-    { "HiFi Low PowerBluetooth", 1, HiFiLP_controls, "hw:0,6",
+    { "HiFi Low PowerBluetooth", 1, HiFiLP_controls, "hw:0,4",
     },
-    { "HiFi Low PowerFM Tx", 1, HiFiLP_controls, "hw:0,6", /*TODO: Is this valid case?? */
+    { "HiFi Low PowerFM Tx", 1, HiFiLP_controls, "hw:0,4", /*TODO: Is this valid case?? */
     },
-    { "HiFi Low PowerHDMI", 1, HiFiLP_controls, "hw:0,6",
+    { "HiFi Low PowerHDMI", 1, HiFiLP_controls, "hw:0,4",
     },
-    { "HiFi Low PowerBT SCO Rx", 1, HiFiBTSCORx_controls, "hw:0,6", /* TODO */
+    { "HiFi Low PowerBT SCO Rx", 1, HiFiBTSCORx_controls, "hw:0,4", /* TODO */
     },
-    { "HiFi Low PowerBT SCO Tx", 1, HiFiBTSCOTx_controls, "hw:0,6", /* TODO */
+    { "HiFi Low PowerBT SCO Tx", 1, HiFiBTSCOTx_controls, "hw:0,4", /* TODO */
+    },
+    { "Play LPA", 1, HiFiLP_controls, "hw:0,4",
+    },
+    { "Play LPASpeaker", 1, HiFiLP_controls, "hw:0,4",
+    },
+    { "Play LPAHeadphones", 1, HiFiLP_controls, "hw:0,4",
+    },
+    { "Play LPAEarpiece", 1, HiFiLP_controls, "hw:0,4",
+    },
+    { "Play LPAANC Headset", 1, HiFiLP_controls, "hw:0,4",
+    },
+    { "Play LPASpeaker Headset", 1, HiFiLP_controls, "hw:0,4",
+    },
+    { "Play LPABluetooth", 1, HiFiLP_controls, "hw:0,4",
+    },
+    { "Play LPAFM Tx", 1, HiFiLP_controls, "hw:0,4", /*TODO: Is this valid case?? */
+    },
+    { "Play LPAHDMI", 1, HiFiLP_controls, "hw:0,4",
+    },
+    { "Play LPABT SCO Rx", 1, HiFiBTSCORx_controls, "hw:0,4", /* TODO */
+    },
+    { "Play LPABT SCO Tx", 1, HiFiBTSCOTx_controls, "hw:0,4", /* TODO */
     },
     { "Voice Call", 2, VoiceCall_controls, "hw:0,2",
     },
@@ -382,15 +404,65 @@ static card_mctrl_t snd_soc_msm_ctrl[] = {
     },
     { "FM Digital RadioHDMI", 1, FMDigitalRadio_controls, NULL,
     },
-    { "FM RECLine", 1, FMREC_controls, "hw:0,1",
+    { "Play FM", 1, FMDigitalRadio_controls, NULL,
     },
-    { "FM RECHeadset", 1, FMREC_controls, "hw:0,1",
+    { "Play FMSpeaker", 1, FMDigitalRadio_controls, NULL,
     },
-    { "FM RECHandset", 1, FMREC_controls, "hw:0,1",
+    { "Play FMHeadphones", 1, FMDigitalRadio_controls, NULL,
     },
-    { "FM RECBT SCO Rx", 0, NULL, "hw:0,1", /* Invalid case? */
+    { "Play FMEarpiece", 1, FMDigitalRadio_controls, NULL,
     },
-    { "FM RECBT SCO Tx", 0, NULL, "hw:0,1", /* Invalid case? */
+    { "Play FMANC Headset", 1, FMDigitalRadio_controls, NULL,
+    },
+    { "Play FMSpeaker Headset", 1, FMDigitalRadio_controls, NULL,
+    },
+    { "Play FMSpeaker FM Tx", 1, FMDigitalRadio_controls, NULL, /* valid case?? */
+    },
+    { "Play FMBluetooth", 1, FMDigitalRadio_controls, NULL,
+    },
+    { "Play FMFM Tx", 1, FMDigitalRadio_controls, NULL,
+    },
+    { "Play FMHDMI", 1, FMDigitalRadio_controls, NULL,
+    },
+    { "FM RECSpeaker", 1, FMREC_controls, "hw:0,0",
+    },
+    { "FM RECHeadphones", 1, FMREC_controls, "hw:0,0",
+    },
+    { "FM RECEarpiece", 1, FMREC_controls, "hw:0,0",
+    },
+    { "FM RECANC Headset", 1, FMREC_controls, "hw:0,0",
+    },
+    { "FM RECSpeaker Headset", 1, FMREC_controls, "hw:0,0",
+    },
+    { "FM RECLine", 1, FMREC_controls, "hw:0,0",
+    },
+    { "FM RECHeadset", 1, FMREC_controls, "hw:0,0",
+    },
+    { "FM RECHandset", 1, FMREC_controls, "hw:0,0",
+    },
+    { "FM RECBT SCO Rx", 1, FMREC_controls, "hw:0,0",
+    },
+    { "FM RECBT SCO Tx", 1, FMREC_controls, "hw:0,0",
+    },
+    { "Capture FMSpeaker", 1, FMREC_controls, "hw:0,0",
+    },
+    { "Capture FMHeadphones", 1, FMREC_controls, "hw:0,0",
+    },
+    { "Capture FMEarpiece", 1, FMREC_controls, "hw:0,0",
+    },
+    { "Capture FMANC Headset", 1, FMREC_controls, "hw:0,0",
+    },
+    { "Capture FMSpeaker Headset", 1, FMREC_controls, "hw:0,0",
+    },
+    { "Capture FMLine", 1, FMREC_controls, "hw:0,0",
+    },
+    { "Capture FMHeadset", 1, FMREC_controls, "hw:0,0",
+    },
+    { "Capture FMHandset", 1, FMREC_controls, "hw:0,0",
+    },
+    { "Capture FMBT SCO Rx", 1, FMREC_controls, "hw:0,0",
+    },
+    { "Capture FMBT SCO Tx", 1, FMREC_controls, "hw:0,0",
     },
     { "FM Tx", 0, NULL, "hw:0,5",
     },
@@ -541,9 +613,9 @@ static const char *card_list[] = {
 #define SND_USE_CASE_DEV_SPEAKER_FM_TX   "Speaker FM Tx"
 #define SND_USE_CASE_DEV_ALL             "all devices"
 
-#define SND_USE_CASE_MOD_PLAY_FM         "FM Digital Radio"
-#define SND_USE_CASE_MOD_CAPTURE_FM      "FM REC"
-#define SND_USE_CASE_MOD_PLAY_LPA        "HiFi Low Power"
+#define SND_USE_CASE_MOD_PLAY_FM         "Play FM"
+#define SND_USE_CASE_MOD_CAPTURE_FM      "Capture FM"
+#define SND_USE_CASE_MOD_PLAY_LPA        "Play LPA"
 #define SND_USE_CASE_MOD_PLAY_VOIP       "Voice Call IP"
 #define SND_USE_CASE_MOD_CAPTURE_VOIP    "Capture VOIP"
 
@@ -684,6 +756,7 @@ static const char *FMREC_modifier_list[] = {
     SND_USE_CASE_MOD_PLAY_MUSIC,
     SND_USE_CASE_MOD_PLAY_VOICE,
     SND_USE_CASE_MOD_PLAY_FM,
+    SND_USE_CASE_MOD_CAPTURE_FM,
     SND_USE_CASE_MOD_PLAY_LPA,
     SND_UCM_END_OF_LIST,
 };
