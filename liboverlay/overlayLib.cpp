@@ -69,11 +69,11 @@ int overlay::get_size(int format, int w, int h) {
         aligned_height = ALIGN(h , 32);
         pitch = ALIGN(w, 128);
         size = pitch * aligned_height;
-        size = ALIGN(w, 8192);
+        size = ALIGN(size, 8192);
 
         aligned_height = ALIGN(h >> 1, 32);
         size += pitch * aligned_height;
-        size = ALIGN(w, 8192);
+        size = ALIGN(size, 8192);
         break;
     default:
         return 0;
