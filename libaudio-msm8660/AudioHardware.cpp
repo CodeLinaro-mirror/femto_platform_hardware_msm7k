@@ -120,6 +120,7 @@ static uint32_t SND_DEVICE_NO_MIC_ANC_HEADSET         = 17;
 static uint32_t SND_DEVICE_HEADPHONE_AND_SPEAKER      = 18;
 static uint32_t SND_DEVICE_FM_TX                      = 19;
 static uint32_t SND_DEVICE_FM_TX_AND_SPEAKER          = 20;
+static uint32_t SND_DEVICE_SPEAKER_TX                 = 21;
 
 static uint32_t DEVICE_HANDSET_RX            = 0; // handset_rx
 static uint32_t DEVICE_HANDSET_TX            = 1;//handset_tx
@@ -1151,10 +1152,7 @@ static status_t do_route_audio_rpc(uint32_t device,
         LOGV("In HANDSET");
     }
     else if(device == SND_DEVICE_SPEAKER) {
-        if(cur_rx == DEVICE_FMRADIO_STEREO_RX)
-            new_rx_device = DEVICE_FMRADIO_STEREO_RX;
-        else
-            new_rx_device = DEVICE_SPEAKER_RX;
+        new_rx_device = DEVICE_SPEAKER_RX;
         new_tx_device = DEVICE_SPEAKER_TX;
         LOGV("In SPEAKER");
     }
@@ -1239,7 +1237,7 @@ static status_t do_route_audio_rpc(uint32_t device,
     else if (device == SND_DEVICE_HDMI) {
         new_rx_device = DEVICE_HDMI_STERO_RX;
         new_tx_device = cur_tx;
-        LOGV("In DEVICE_HDMI_STERO_RX and cur_tx");
+        LOGI("In DEVICE_HDMI_STERO_RX and cur_tx");
     }
     else if(device == SND_DEVICE_ANC_HEADSET) {
         new_rx_device = DEVICE_ANC_HEADSET_STEREO_RX;
@@ -1252,7 +1250,12 @@ static status_t do_route_audio_rpc(uint32_t device,
         LOGI("In ANC HEADPhone");
     }else if(device == SND_DEVICE_FM_TX){
         new_rx_device = DEVICE_FMRADIO_STEREO_RX;
-        LOGV("In DEVICE_FMRADIO_STEREO_RX and cur_tx");
+        LOGI("In DEVICE_FMRADIO_STEREO_RX and cur_tx");
+    }
+    else if(device == SND_DEVICE_SPEAKER_TX) {
+        new_rx_device = cur_rx;
+        new_tx_device = DEVICE_SPEAKER_TX;
+        LOGI("In SPEAKER_TX cur_rx = %d\n", cur_rx);
     }
 
     if(new_rx_device != INVALID_DEVICE)
@@ -1391,7 +1394,7 @@ status_t AudioHardware::doRouting(AudioStreamInMSM72xx *input)
                     sndDevice = SND_DEVICE_NO_MIC_HEADSET;
                 } else if (outputDevices & AudioSystem::DEVICE_OUT_FM_TX) {
                     LOGE("Routing audio_rx to Speaker\n");
-                    sndDevice = SND_DEVICE_SPEAKER;
+                    sndDevice = SND_DEVICE_SPEAKER_TX;
                 } else {
                     LOGI("Routing audio to Handset\n");
                     sndDevice = SND_DEVICE_HANDSET;
