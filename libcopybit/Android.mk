@@ -32,7 +32,7 @@ ifeq ($(TARGET_USES_C2D_COMPOSITION),true)
     include $(BUILD_SHARED_LIBRARY)
 else
     ifneq "$(findstring msm7630,$(TARGET_PRODUCT))" "msm7630"
-        ifeq ($(TARGET_BOARD_PLATFORM),msm7k)
+        ifeq ($(call is-board-platform-in-list,$(MSM7K_BOARD_PLATFORMS)),true)
             include $(CLEAR_VARS)
             ifeq ($(TARGET_GRALLOC_USES_ASHMEM),true)
                 LOCAL_CFLAGS += -DUSE_ASHMEM

@@ -22,7 +22,7 @@ msm8660_dirs := $(common_msm_dirs) libaudio-msm8660 liboverlay libcopybit dspcra
 msm7x27a_dirs := $(common_msm_dirs) boot libaudio-msm7x27a libcopybit
 msm8960_dirs := $(common_msm_dirs) liboverlay libalsa-intf
 
-ifeq ($(TARGET_BOARD_PLATFORM),msm7k)
+ifeq ($(call is-board-platform-in-list,$(MSM7K_BOARD_PLATFORMS)),true)
   ifeq "$(findstring msm7630,$(TARGET_PRODUCT))" "msm7630"
     include $(call all-named-subdir-makefiles,$(msm7x30_dirs))
   else
