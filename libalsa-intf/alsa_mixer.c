@@ -311,11 +311,59 @@ static long long scale_int64(struct snd_ctl_elem_info *ei, unsigned _percent)
     return ei->value.integer.min + (range / percent);
 }
 
+/*
+ * Add support for controls taking more than one parameter as input value
+ * This is useful for volume controls which take two parameters as input value.
+ */
+int mixer_ctl_mulvalues(struct mixer_ctl *ctl, int count, char ** argv)
+{
+    struct snd_ctl_elem_value ev;
+    unsigned n;
+    if (!ctl) {
+        LOGV("can't find control\n");
+        return -1;
+    }
+    if (count < ctl->info->count || count > ctl->info->count)
+        return -EINVAL;
+    memset(&ev, 0, sizeof(ev));
+    ev.id.numid = ctl->info->id.numid;
+    switch (ctl->info->type) {
+    case SNDRV_CTL_ELEM_TYPE_BOOLEAN:
+        for (n = 0; n < ctl->info->count; n++)
+            ev.value.integer.value[n] = !!atoi(argv[n]);
+        break;
+    case SNDRV_CTL_ELEM_TYPE_INTEGER: {
+        for (n = 0; n < ctl->info->count; n++) {
+             fprintf( stderr, "Value: %d idx:%d\n", atoi(argv[n]), n);
+             ev.value.integer.value[n] = atoi(argv[n]);
+        }
+        break;
+    }
+    case SNDRV_CTL_ELEM_TYPE_INTEGER64: {
+        for (n = 0; n < ctl->info->count; n++) {
+             long long value_ll = scale_int64(ctl->info, atoi(argv[n]));
+             fprintf( stderr, "ll_value = %d\n", value_ll);
+             ev.value.integer64.value[n] = value_ll;
+        }
+        break;
+    }
+    default:
+        errno = EINVAL;
+        return errno;
+    }
+
+    return ioctl(ctl->mixer->fd, SNDRV_CTL_IOCTL_ELEM_WRITE, &ev);
+}
+
 int mixer_ctl_set(struct mixer_ctl *ctl, unsigned percent)
 {
     struct snd_ctl_elem_value ev;
     unsigned n;
 
+    if (!ctl) {
+        LOGV("can't find control\n");
+        return -1;
+    }
     memset(&ev, 0, sizeof(ev));
     ev.id.numid = ctl->info->id.numid;
     switch (ctl->info->type) {

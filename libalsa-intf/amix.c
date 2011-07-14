@@ -78,7 +78,7 @@ int main(int argc, char **argv)
 
     if (argc) {
         if (isdigit(argv[0][0]))
-            r = mixer_ctl_set(ctl, atoi(argv[0]));
+            r = mixer_ctl_mulvalues(ctl, argc, argv);
         else
             r = mixer_ctl_select(ctl, argv[0]);
         if (r)
