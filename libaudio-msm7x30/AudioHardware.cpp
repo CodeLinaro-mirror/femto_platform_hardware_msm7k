@@ -1221,7 +1221,7 @@ status_t AudioHardware::doRouting(AudioStreamInMSM72xx *input)
         } else if (outputDevices & AudioSystem::DEVICE_OUT_BLUETOOTH_SCO_CARKIT) {
             LOGI("Routing audio to Bluetooth PCM\n");
             sndDevice = SND_DEVICE_CARKIT;
-        } else if (outputDevices & AudioSystem::DEVICE_OUT_AUX_HDMI) {
+        } else if (outputDevices & AudioSystem::DEVICE_OUT_AUX_DIGITAL) {
             LOGI("Routing audio to HDMI\n");
             sndDevice = SND_DEVICE_HDMI;
         } else if ((outputDevices & AudioSystem::DEVICE_OUT_WIRED_HEADSET) &&
