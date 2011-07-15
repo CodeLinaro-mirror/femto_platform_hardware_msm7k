@@ -58,7 +58,7 @@ int main(int argc, char **argv)
 
     mixer = mixer_open(device);
     if (!mixer){
-        fprintf(stderr,"oops: %s\n", strerror(errno));
+        fprintf(stderr,"oops: %s: %d\n", strerror(errno), __LINE__);
         return -1;
     }
 
@@ -77,14 +77,13 @@ int main(int argc, char **argv)
         mixer_close(mixer);
         return -1;
     }
-
     if (argc) {
         if (isdigit(argv[0][0]))
-            r = mixer_ctl_mulvalues(ctl, argc, argv);
+            r = mixer_ctl_set_value(ctl, argc, argv);
         else
             r = mixer_ctl_select(ctl, argv[0]);
         if (r)
-            fprintf(stderr,"oops: %s\n", strerror(errno));
+            fprintf(stderr,"oops: %s: %d\n", strerror(errno), __LINE__);
     } else {
         mixer_ctl_get(ctl, &value);
     }
