@@ -120,6 +120,24 @@ static void reportError(const char* message) {
 
 using namespace overlay;
 
+ZOrderManager* ZOrderManager::mInstance = 0;
+
+int ZOrderManager::getZ(){
+    for (int pipe = 0; pipe < NUM_CHANNELS; pipe++) {
+        if (!mInUse[pipe]) {
+            mInUse[pipe] = true;
+            return pipe;
+        }
+    }
+    LOGE("No pipes free at this point");
+    return NO_PIPE;
+}
+
+void ZOrderManager::decZ(int channel){
+    LOG_ASSERT(!mInUse[channel],"trying to close a closed channel");
+    mInUse[channel] = false;
+}
+
 bool overlay::isHDMIConnected () {
     char value[PROPERTY_VALUE_MAX];
     property_get("hw.hdmiON", value, "0");
@@ -267,6 +285,7 @@ bool Overlay::closeChannel() {
     for (int i = 0; i < NUM_CHANNELS; i++) {
         objOvCtrlChannel[i].closeControlChannel();
         objOvDataChannel[i].closeDataChannel();
+        ZOrderManager::getInstance()->decZ(i);
     }
     mChannelUP = false;
     mHDMIConnected = false;
@@ -855,10 +874,20 @@ bool OverlayControlChannel::startControlChannel(int w, int h,
     if (!openDevices(fbnum))
         return false;
 
-    if (!setOverlayInformation(w, h, hw_format, flags, zorder, ignoreFB))
+    //get Z order
+    if (!mFormat3D)
+        zorder = ZOrderManager::getInstance()->getZ();
+    if (zorder == NO_PIPE)
         return false;
-
-    return startOVRotatorSessions(w, h, hw_format);
+    bool ret = setOverlayInformation(w, h, hw_format, flags, zorder, ignoreFB);
+    if (ret)
+        ret = startOVRotatorSessions(w, h, hw_format);
+    if (!ret) {
+        if (!mFormat3D)
+            ZOrderManager::getInstance()->decZ(zorder);
+        return false;
+    }
+    return true;
 }
 
 bool OverlayControlChannel::closeControlChannel() {

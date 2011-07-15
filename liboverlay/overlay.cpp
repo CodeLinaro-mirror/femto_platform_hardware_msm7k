@@ -254,6 +254,7 @@ class overlay_object : public overlay_t {
             mHandle.pobjControlChannel[index] = new OverlayControlChannel();
         else {
             mHandle.pobjControlChannel[index]->closeControlChannel();
+            ZOrderManager::getInstance()->decZ(index);
             mHandle.pobjControlChannel[index] = new OverlayControlChannel();
         }
         bool ret = mHandle.pobjControlChannel[index]->startControlChannel(
@@ -302,6 +303,7 @@ class overlay_object : public overlay_t {
             return true;
         bool ret = mHandle.pobjControlChannel[channel]->
             closeControlChannel();
+        ZOrderManager::getInstance()->decZ(channel);
         delete mHandle.pobjControlChannel[channel];
         mHandle.pobjControlChannel[channel] = 0;
         return ret;
