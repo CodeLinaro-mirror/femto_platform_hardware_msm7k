@@ -106,6 +106,8 @@ struct snd_use_case_mgr {
     int modifier_list_count;
     char **current_device_list;
     char **current_modifier_list;
+    int current_tx_device;
+    int current_rx_device;
     card_ctxt_t *card_ctxt_ptr;
 };
 
