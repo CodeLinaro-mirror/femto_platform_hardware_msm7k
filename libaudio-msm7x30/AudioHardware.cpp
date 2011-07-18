@@ -131,6 +131,7 @@ const char ** name = NULL;
 int mixer_cnt = 0;
 static uint32_t cur_tx = INVALID_DEVICE;
 static uint32_t cur_rx = INVALID_DEVICE;
+bool vMicMute = false;
 typedef struct routing_table
 {
     unsigned short dec_id;
@@ -314,6 +315,7 @@ static status_t updateDeviceInfo(int rx_device,int tx_device) {
     LOGD("updateDeviceInfo: E rx_device %d and tx_device %d", rx_device, tx_device);
     bool isRxDeviceEnabled = false,isTxDeviceEnabled = false;
     Routing_table *temp_ptr,*temp_head;
+    int tx_dev_prev = INVALID_DEVICE;
     temp_head = head;
 
     Mutex::Autolock lock(mDeviceSwitchLock);
@@ -385,8 +387,13 @@ static status_t updateDeviceInfo(int rx_device,int tx_device) {
                     LOGE("msm_route_stream(PCM_REC,%d,%d,1) failed",temp_ptr->dec_id,DEV_ID(tx_device));
                 }
                 modifyActiveDeviceOfStream(PCM_REC,tx_device,INVALID_DEVICE);
+                tx_dev_prev = cur_tx;
                 cur_tx = tx_device ;
                 cur_rx = rx_device ;
+                if((vMicMute == true) && (tx_dev_prev != cur_tx)) {
+                    LOGD("REC:device switch with mute enabled :tx_dev_prev %d cur_tx: %d",tx_dev_prev, cur_tx);
+                    msm_device_mute(DEV_ID(cur_tx), true);
+                }
                 break;
             case VOICE_CALL:
 
@@ -700,7 +707,14 @@ status_t AudioHardware::setMicMute_nosync(bool state)
     if (mMicMute != state) {
         mMicMute = state;
         LOGD("setMicMute_nosync calling voice mute with the mMicMute %d", mMicMute);
-        msm_set_voice_tx_mute(mMicMute);
+        if (isStreamOnAndActive(PCM_REC) && (mMode == AudioSystem::MODE_IN_COMMUNICATION)) {
+            vMicMute = state;
+            LOGD("VOIP Active: vMicMute %d\n", vMicMute);
+            msm_device_mute(DEV_ID(cur_tx), vMicMute);
+        } else {
+            LOGD("setMicMute_nosync:voice_mute\n");
+            msm_set_voice_tx_mute(mMicMute);
+        }
     }
     return NO_ERROR;
 }
