@@ -205,6 +205,7 @@ static mixer_control_t Handset_controls[] = {
     {"SLIM TX7 MUX", "DEC6", "ZERO", 1, 0, 0},
     {"DEC6 Volume", NULL, NULL, 2, 0, 0},
     {"DEC6 MUX", "ADC1", "ZERO", 1, 0, 0},
+    {"MICBIAS1 CAPLESS Switch", NULL, NULL, 0, 0, 0},
 };
 
 static mixer_control_t Line_controls[] = {
@@ -222,6 +223,25 @@ static mixer_control_t Headphones_controls[] = {
     {"HPHR Volume", NULL, NULL, 2, 100, 100},
     {"RX1 Digital Volume", NULL, NULL, 2, 0, 0},
     {"RX2 Digital Volume", NULL, NULL, 2, 0, 0},
+};
+
+static mixer_control_t ANCHeadphones_controls[] = {
+    {"RX1 MIX1 INP1", "RX1", "ZERO", 1, 0, 0},
+    {"RX2 MIX1 INP1", "RX2", "ZERO", 1, 0, 0},
+    {"HPHL DAC Switch", NULL, NULL, 0, 1, 0},
+    {"HPHR DAC Switch", NULL, NULL, 0, 1, 0},
+    {"HPHL Volume", NULL, NULL, 2, 100, 100},
+    {"HPHR Volume", NULL, NULL, 2, 100, 100},
+    {"RX1 Digital Volume", NULL, NULL, 2, 0, 0},
+    {"RX2 Digital Volume", NULL, NULL, 2, 0, 0},
+    {"ANC1 MUX", "ADC4", "ZERO", 1, 0, 0},
+    {"ANC2 MUX", "ADC4", "ZERO", 1, 0, 0},
+    {"ANC2 MUX", "ADC3", "ZERO", 1, 0, 0},
+    {"ADC3 Volume", NULL, NULL, 2, 100, 0},
+    {"ADC4 Volume", NULL, NULL, 2, 100, 0},
+    {"MICBIAS3 CAPLESS Switch", NULL, NULL, 0, 1, 0},
+    {"MICBIAS1 CAPLESS Switch", NULL, NULL, 0, 1, 0},
+    {"MICBIAS4 CAPLESS Switch", NULL, NULL, 0, 1, 0},
 };
 
 static mixer_control_t Speaker_Headset_controls[] = {
@@ -274,6 +294,37 @@ static mixer_control_t CaptureMusic_controls[] = {
     {"MultiMedia1 Mixer SLIM_0_TX", NULL, NULL, 0, 1, 0},
 };
 
+static mixer_control_t TTY_Headset_Rx_controls[] = {
+    {"TTY Mode", "VCO", "ZERO", 1, 0, 0},
+};
+
+static mixer_control_t TTY_Headset_Tx_controls[] = {
+    {"TTY Mode", "HCO", "ZERO", 1, 0, 0},
+};
+
+static mixer_control_t TTY_Full_Rx_controls[] = {
+    {"TTY Mode", "FULL", "ZERO", 1, 0, 0},
+};
+
+static mixer_control_t DMIC_Broadside_controls[] = {
+    {"SLIM TX7 MUX", "DEC1", "ZERO", 1, 0, 0},
+    {"DEC1 MUX", "DMIC1", "ZERO", 1, 0, 0},
+    {"SLIM TX8 MUX", "DEC2", "ZERO", 1, 0, 0},
+    {"DEC2 MUX", "DMIC2", "ZERO", 1, 0, 0},
+    {"MICBIAS1 CAPLESS Switch", NULL, NULL, 0, 1, 0},
+    {"SLIM_0_TX Channels", "Two", "Two", 1, 0, 0},
+};
+
+static mixer_control_t DMIC_Endfire_controls[] = {
+    {"SLIM TX7 MUX", "DEC1", "ZERO", 1, 0, 0},
+    {"DEC1 MUX", "DMIC1", "ZERO", 1, 0, 0},
+    {"SLIM TX8 MUX", "DEC3", "ZERO", 1, 0, 0},
+    {"DEC3 MUX", "DMIC3", "ZERO", 1, 0, 0},
+    {"MICBIAS1 CAPLESS Switch", NULL, NULL, 0, 1, 0},
+    {"MICBIAS3 CAPLESS Switch", NULL, NULL, 0, 1, 0},
+    {"SLIM_0_TX Channels", "Two", "Two", 1, 0, 0},
+};
+
 /* Mixer controls mapping per use case/device */
 static card_mctrl_t snd_soc_msm_ctrl[] = {
     { "HiFi", 2, HiFi_controls, "hw:0,0",
@@ -286,6 +337,12 @@ static card_mctrl_t snd_soc_msm_ctrl[] = {
       0, 0,
     },
     { "HiFi RecLine", 1, HiFiTx_controls, "hw:0,0",
+      0, 0,
+    },
+    { "HiFi RecDMIC Broadside", 1, HiFiTx_controls, "hw:0,0",
+      0, 0,
+    },
+    { "HiFi RecDMIC Endfire", 1, HiFiTx_controls, "hw:0,0",
       0, 0,
     },
     { "HiFiHeadphones", 1, HiFiRx_controls, "hw:0,0",
@@ -396,6 +453,12 @@ static card_mctrl_t snd_soc_msm_ctrl[] = {
     { "Voice CallLine", 1, VoiceCallTx_controls, "hw:0,2",
       0, 0,
     },
+    { "Voice CallDMIC Broadside", 1, VoiceCallTx_controls, "hw:0,2",
+      0, 0,
+    },
+    { "Voice CallDMIC Endfire", 1, VoiceCallTx_controls, "hw:0,2",
+      0, 0,
+    },
     { "Voice CallHeadphones", 1, VoiceCallRx_controls, "hw:0,2",
       0, 0,
     },
@@ -430,6 +493,18 @@ static card_mctrl_t snd_soc_msm_ctrl[] = {
       0, 0,
     },
     { "Voice CallHDMI", 1, VoiceCallRx_controls, "hw:0,2", /* Valid case?? */
+      0, 0,
+    },
+    { "Voice CallTTY Headset Rx", 1, VoiceCallRx_controls, "hw:0,2",
+      0, 0,
+    },
+    { "Voice CallTTY Headset Tx", 1, VoiceCallTx_controls, "hw:0,2",
+      0, 0,
+    },
+    { "Voice CallTTY Full Rx", 1, VoiceCallRx_controls, "hw:0,2",
+      0, 0,
+    },
+    { "Voice CallTTY Full Tx", 1, VoiceCallTx_controls, "hw:0,2",
       0, 0,
     },
     { "Voice Call IP", 1, VoipCall_controls, "hw:0,3",
@@ -555,6 +630,12 @@ static card_mctrl_t snd_soc_msm_ctrl[] = {
     { "FM RECLine", 1, FMREC_controls, "hw:0,0",
       0, 0,
     },
+    { "FM RECDMIC Broadside", 1, FMREC_controls, "hw:0,0",
+      0, 0,
+    },
+    { "FM RECDMIC Endfire", 1, FMREC_controls, "hw:0,0",
+      0, 0,
+    },
     { "FM RECHeadset", 1, FMREC_controls, "hw:0,0",
       0, 0,
     },
@@ -585,6 +666,12 @@ static card_mctrl_t snd_soc_msm_ctrl[] = {
     { "Capture FMLine", 1, FMREC_controls, "hw:0,0",
       0, 0,
     },
+    { "Capture FMDMIC Broadside", 1, FMREC_controls, "hw:0,0",
+      0, 0,
+    },
+    { "Capture FMDMIC Endfire", 1, FMREC_controls, "hw:0,0",
+      0, 0,
+    },
     { "Capture FMHeadset", 1, FMREC_controls, "hw:0,0",
       0, 0,
     },
@@ -606,10 +693,10 @@ static card_mctrl_t snd_soc_msm_ctrl[] = {
     { "Headset", 3, Headset_controls, NULL,
       DEVICE_HEADSET_TX_ACDB_ID, CAP_TX,
     },
-    { "ANC Headset", 8, Headphones_controls, NULL,
-      DEVICE_ANC_HEADSET_STEREO_RX_ACDB_ID, CAP_TX,
+    { "ANC Headset", 16, ANCHeadphones_controls, NULL,
+      DEVICE_ANC_HEADSET_STEREO_RX_ACDB_ID, CAP_RX,
     },
-    { "Handset", 3, Handset_controls, NULL,
+    { "Handset", 4, Handset_controls, NULL,
       DEVICE_HANDSET_TX_ACDB_ID, CAP_TX,
     },
     { "Line", 3, Line_controls, NULL,
@@ -639,10 +726,34 @@ static card_mctrl_t snd_soc_msm_ctrl[] = {
     { "HDMI", 0, NULL, "hw:0,6",
       DEVICE_HDMI_STEREO_RX_ACDB_ID, CAP_RX,
     },
+    { "TTY Headset Rx", 1, TTY_Headset_Rx_controls, "hw:0,2",
+      DEVICE_TTY_HEADSET_MONO_RX_ACDB_ID, CAP_RX,
+    },
+    { "TTY Headset Tx", 1, TTY_Headset_Tx_controls, "hw:0,2",
+      DEVICE_TTY_HEADSET_MONO_TX_ACDB_ID, CAP_TX,
+    },
+    { "TTY Full Rx", 1, TTY_Full_Rx_controls, "hw:0,2",
+      DEVICE_TTY_HEADSET_MONO_RX_ACDB_ID, CAP_RX,
+    },
+    { "TTY Full Tx", 0, NULL, "hw:0,2",
+      DEVICE_TTY_HEADSET_MONO_TX_ACDB_ID, CAP_TX,
+    },
+    { "DMIC Broadside", 6, DMIC_Broadside_controls, NULL,
+      DEVICE_DUALMIC_HANDSET_TX_BROADSIDE_ACDB_ID, CAP_TX,
+    },
+    { "DMIC Endfire", 7, DMIC_Endfire_controls, NULL,
+      DEVICE_DUALMIC_HANDSET_TX_ENDFIRE_ACDB_ID, CAP_TX,
+    },
     { "Capture Voice", 1, CaptureVoice_controls, "hw:0,2",
       0, 0,
     },
     { "Capture VoiceLine", 1, CaptureVoice_controls, "hw:0,2",
+      0, 0,
+    },
+    { "Capture VoiceDMIC Broadside", 1, CaptureVoice_controls, "hw:0,2",
+      0, 0,
+    },
+    { "Capture VoiceDMIC Endfire", 1, CaptureVoice_controls, "hw:0,2",
       0, 0,
     },
     { "Capture VoiceHeadset", 1, CaptureVoice_controls, "hw:0,2",
@@ -714,6 +825,12 @@ static card_mctrl_t snd_soc_msm_ctrl[] = {
     { "Capture MusicLine", 1, HiFiTx_controls, "hw:0,0",
       0, 0,
     },
+    { "Capture MusicDMIC Broadside", 1, HiFiTx_controls, "hw:0,0",
+      0, 0,
+    },
+    { "Capture MusicDMIC Endfire", 1, HiFiTx_controls, "hw:0,0",
+      0, 0,
+    },
     { "Capture MusicHeadset", 1, HiFiTx_controls, "hw:0,0",
       0, 0,
     },
@@ -736,6 +853,12 @@ static card_mctrl_t snd_soc_msm_ctrl[] = {
       0, 0,
     },
     { "Play VoiceLine", 1, VoiceCallTx_controls, "hw:0,2",
+      0, 0,
+    },
+    { "Play VoiceDMIC Broadside", 1, VoiceCallTx_controls, "hw:0,2",
+      0, 0,
+    },
+    { "Play VoiceDMIC Endfire", 1, VoiceCallTx_controls, "hw:0,2",
       0, 0,
     },
     { "Play VoiceHeadphones", 1, VoiceCallRx_controls, "hw:0,2",
@@ -774,6 +897,18 @@ static card_mctrl_t snd_soc_msm_ctrl[] = {
     { "Play VoiceHDMI", 1, VoiceCallRx_controls, "hw:0,2",
       0, 0,
     },
+    { "Play VoiceTTY Headset Rx", 1, VoiceCallRx_controls, "hw:0,2",
+      0, 0,
+    },
+    { "Play VoiceTTY Headset Tx", 1, VoiceCallTx_controls, "hw:0,2",
+      0, 0,
+    },
+    { "Play VoiceTTY Full Rx", 1, VoiceCallRx_controls, "hw:0,2",
+      0, 0,
+    },
+    { "Play VoiceTTY Full Tx", 1, VoiceCallTx_controls, "hw:0,2",
+      0, 0,
+    },
     { SND_UCM_END_OF_LIST, 0, NULL, NULL,
       0, 0,
     },
@@ -804,6 +939,12 @@ static const char *card_list[] = {
 #define SND_USE_CASE_DEV_BTSCO_TX        "BT SCO Tx"
 #define SND_USE_CASE_DEV_SPEAKER_HEADSET "Speaker Headset"
 #define SND_USE_CASE_DEV_SPEAKER_FM_TX   "Speaker FM Tx"
+#define SND_USE_CASE_DEV_TTY_HEADSET_RX  "TTY Headset Rx"
+#define SND_USE_CASE_DEV_TTY_HEADSET_TX  "TTY Headset Tx"
+#define SND_USE_CASE_DEV_TTY_FULL_RX  "TTY Full Rx"
+#define SND_USE_CASE_DEV_TTY_FULL_TX  "TTY Full Tx"
+#define SND_USE_CASE_DEV_DUAL_MIC_BROADSIDE "DMIC Broadside"
+#define SND_USE_CASE_DEV_DUAL_MIC_ENDFIRE "DMIC Endfire"
 #define SND_USE_CASE_DEV_ALL             "all devices"
 
 #define SND_USE_CASE_MOD_PLAY_FM         "Play FM"
@@ -842,6 +983,12 @@ static const char *device_list[] = {
     SND_USE_CASE_DEV_FM_TX,       /* FM RX */
     SND_USE_CASE_DEV_BLUETOOTH,  /* BLUETOOTH */
     SND_USE_CASE_DEV_HDMI,       /* HDMI RX */
+    SND_USE_CASE_DEV_TTY_HEADSET_RX,    /*TTY HEADSET MONO RX */
+    SND_USE_CASE_DEV_TTY_HEADSET_TX,    /*TTY HEADSET MONO TX */
+    SND_USE_CASE_DEV_TTY_FULL_RX,    /*TTY FULL RX */
+    SND_USE_CASE_DEV_TTY_FULL_TX,    /*TTY FULL TX */
+    SND_USE_CASE_DEV_DUAL_MIC_BROADSIDE, /* DMIC Broadside */
+    SND_USE_CASE_DEV_DUAL_MIC_ENDFIRE,    /* DMIC Endfire */
     SND_UCM_END_OF_LIST,
 };
 
