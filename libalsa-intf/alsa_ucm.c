@@ -48,6 +48,7 @@
 
 #include <linux/ioctl.h>
 #include "msm8960_use_cases.h"
+#include "acdb-loader.h"
 
 /**
  * Create an identifier
@@ -393,6 +394,16 @@ int snd_use_case_apply_mixer_controls(snd_use_case_mgr_t *uc_mgr,
             ret = -ENODEV;
         } else {
             use_case_index = index; index = 0;
+            LOGV("acdb_id %d cap %d enable %d", uc_mgr->card_ctxt_ptr->card_ctrl[use_case_index].acdb_id,
+                   uc_mgr->card_ctxt_ptr->card_ctrl[use_case_index].capability, enable);
+            if (uc_mgr->card_ctxt_ptr->card_ctrl[use_case_index].acdb_id &&
+                uc_mgr->card_ctxt_ptr->card_ctrl[use_case_index].capability) {
+                /*TODO: Check for voice call use case or modifier and set voice calibration*/
+                if (enable) {
+                    acdb_loader_send_audio_cal(uc_mgr->card_ctxt_ptr->card_ctrl[use_case_index].acdb_id,
+                        uc_mgr->card_ctxt_ptr->card_ctrl[use_case_index].capability);
+                }
+            }
             for(index = 0; index < uc_mgr->card_ctxt_ptr->card_ctrl[use_case_index].mixer_control_count; index++) {
                 if (uc_mgr->card_ctxt_ptr->card_ctrl[use_case_index].mixer_list == NULL) {
                     LOGE("No valid controls available for this case: %s", use_case);
@@ -843,6 +854,7 @@ int snd_use_case_mgr_open(snd_use_case_mgr_t **uc_mgr, const char *card_name)
         LOGV("Open mixer device: %s", uc_mgr_ptr->card_ctxt_ptr->control_device);
         uc_mgr_ptr->card_ctxt_ptr->mixer_handle = mixer_open(uc_mgr_ptr->card_ctxt_ptr->control_device);
         LOGV("Mixer handle %p", uc_mgr_ptr->card_ctxt_ptr->mixer_handle);
+        acdb_loader_init_ACDB();
         *uc_mgr = uc_mgr_ptr;
     }
     LOGV("snd_use_case_open(): returning instance %p", uc_mgr_ptr);
@@ -879,6 +891,7 @@ int snd_use_case_mgr_close(snd_use_case_mgr_t *uc_mgr)
     ret = snd_use_case_mgr_reset(uc_mgr);
     if (ret < 0)
         LOGE("Failed to reset ucm session");
+    acdb_loader_deallocate_ACDB();
     pthread_mutexattr_destroy(&uc_mgr->card_ctxt_ptr->card_lock_attr);
     pthread_mutex_destroy(&uc_mgr->card_ctxt_ptr->card_lock);
     if (uc_mgr->card_ctxt_ptr->mixer_handle) {
