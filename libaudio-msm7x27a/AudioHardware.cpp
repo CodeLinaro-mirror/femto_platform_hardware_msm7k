@@ -106,9 +106,6 @@ static uint32_t SND_DEVICE_NO_MIC_HEADSET=-1;
 static uint32_t SND_DEVICE_FM_DIGITAL_STEREO_HEADSET=-1;
 static uint32_t SND_DEVICE_FM_DIGITAL_SPEAKER_PHONE=-1;
 static uint32_t SND_DEVICE_FM_DIGITAL_BT_A2DP_HEADSET=-1;
-static uint32_t SND_DEVICE_FM_ANALOG_STEREO_HEADSET=-1;
-static uint32_t SND_DEVICE_FM_ANALOG_STEREO_HEADSET_CODEC=-1;
-
 // ----------------------------------------------------------------------------
 
 AudioHardware::AudioHardware() :
@@ -148,12 +145,11 @@ AudioHardware::AudioHardware() :
                 CHECK_FOR(FM_DIGITAL_STEREO_HEADSET);
                 CHECK_FOR(FM_DIGITAL_SPEAKER_PHONE);
                 CHECK_FOR(FM_DIGITAL_BT_A2DP_HEADSET);
-                CHECK_FOR(FM_ANALOG_STEREO_HEADSET);
-                CHECK_FOR(FM_ANALOG_STEREO_HEADSET_CODEC);
 #undef CHECK_FOR
             }
         }
         else LOGE("Could not retrieve number of MSM SND endpoints.");
+
         int AUTO_VOLUME_ENABLED = 1; // setting enabled as default
 
         static const char *const path = "/system/etc/AutoVolumeControl.txt";
@@ -1289,7 +1285,6 @@ status_t AudioHardware::doRouting(AudioStreamInMSM72xx *input)
     status_t ret = NO_ERROR;
     int new_snd_device = -1;
     int new_post_proc_feature_mask = 0;
-    bool enablefm=false;
 
     //int (*msm72xx_enable_audpp)(int);
     //msm72xx_enable_audpp = (int (*)(int))::dlsym(acoustic, "msm72xx_enable_audpp");
@@ -1354,25 +1349,10 @@ status_t AudioHardware::doRouting(AudioStreamInMSM72xx *input)
             LOGI("Routing FM to Wired Headset\n");
             new_snd_device = SND_DEVICE_FM_DIGITAL_STEREO_HEADSET;
             new_post_proc_feature_mask = (ADRC_ENABLE | EQ_ENABLE | RX_IIR_ENABLE | MBADRC_ENABLE);
-        } else if ((outputDevices & AudioSystem::DEVICE_OUT_ANALOG_FM) &&
-                   ((outputDevices & AudioSystem::DEVICE_OUT_WIRED_HEADSET) || (outputDevices & AudioSystem::DEVICE_OUT_WIRED_HEADPHONE)) &&
-                   (outputDevices & AudioSystem::DEVICE_OUT_SPEAKER)) {
-            LOGI("Combo device:muting anlg FM and enabling Speaker\n");
-            new_snd_device = SND_DEVICE_SPEAKER;
-            new_post_proc_feature_mask = (ADRC_ENABLE | EQ_ENABLE | RX_IIR_ENABLE | MBADRC_ENABLE);
-        } else if ((outputDevices & AudioSystem::DEVICE_OUT_WIRED_HEADSET) &&
-                   (outputDevices & AudioSystem::DEVICE_OUT_ANALOG_FM)) {
-            LOGI("Enabling ANALOG FM device\n");
-            new_snd_device = SND_DEVICE_FM_ANALOG_STEREO_HEADSET;
-        } else if (outputDevices & AudioSystem::DEVICE_OUT_ANALOG_FM_CODEC){
-            LOGI("Enabling ANALOG FM + codec device \n");
-            new_snd_device = SND_DEVICE_FM_ANALOG_STEREO_HEADSET_CODEC;
-            new_post_proc_feature_mask = (ADRC_ENABLE | EQ_ENABLE | RX_IIR_ENABLE | MBADRC_ENABLE);
         } else if ((outputDevices & AudioSystem::DEVICE_OUT_SPEAKER) &&
-                   ((outputDevices & AudioSystem::DEVICE_OUT_FM) || (outputDevices & AudioSystem::DEVICE_OUT_ANALOG_FM))) {
-            LOGI("Routing Dgtl FM to Speakerphone\n");
+                   (outputDevices & AudioSystem::DEVICE_OUT_FM)) {
+            LOGI("Routing FM to Speakerphone\n");
             new_snd_device = SND_DEVICE_FM_DIGITAL_SPEAKER_PHONE;
-            enablefm = true;
             new_post_proc_feature_mask = (ADRC_ENABLE | EQ_ENABLE | RX_IIR_ENABLE | MBADRC_ENABLE);
         } else if (outputDevices &
                    (AudioSystem::DEVICE_OUT_BLUETOOTH_SCO | AudioSystem::DEVICE_OUT_BLUETOOTH_SCO_HEADSET)) {
@@ -1422,10 +1402,10 @@ status_t AudioHardware::doRouting(AudioStreamInMSM72xx *input)
         }
     }
 
-    if (((outputDevices & AudioSystem::DEVICE_OUT_FM) || enablefm) && (mFmFd == -1)) {
+    if ((outputDevices & AudioSystem::DEVICE_OUT_FM) && (mFmFd == -1)) {
         enableFM();
     }
-    if ((mFmFd != -1) && !(outputDevices & AudioSystem::DEVICE_OUT_FM) && !enablefm) {
+    if ((mFmFd != -1) && !(outputDevices & AudioSystem::DEVICE_OUT_FM)) {
         disableFM();
     }
 
