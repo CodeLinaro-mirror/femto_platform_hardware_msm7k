@@ -202,6 +202,7 @@ public:
                 int IsFmon() const { return (mFmFd != -1); }
                 int IsFmA2dpOn() const { return FmA2dpStatus; }
                 void SwitchOffFmA2dp() { FmA2dpStatus = false; }
+                bool isFMAnalog();
 protected:
     virtual status_t    dump(int fd, const Vector<String16>& args);
 

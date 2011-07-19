@@ -21,6 +21,7 @@
 #include "AudioPolicyManager.h"
 #include <media/mediarecorder.h>
 #include <fcntl.h>
+#include <cutils/properties.h> // for property_get
 
 namespace android {
 
@@ -139,6 +140,10 @@ uint32_t AudioPolicyManager::getDeviceForStrategy(routing_strategy strategy, boo
         // The second device used for sonification is the same as the device used by media strategy
         // FALL THROUGH
 
+        // for analog FM alerts should be played on the speaker only
+        if(FM_ANALOG == getFMMode())
+            break;
+
     case STRATEGY_MEDIA: {
         switch (mForceUse[AudioSystem::FOR_MEDIA]) {
         default:{
@@ -231,6 +236,30 @@ status_t AudioPolicyManager::setDeviceConnectionState(AudioSystem::audio_devices
         {
         // handle output device connection
         case AudioSystem::DEVICE_STATE_AVAILABLE:
+
+            if(device == AudioSystem::DEVICE_OUT_FM){
+                char value[PROPERTY_VALUE_MAX];
+                fm_modes fmMode = FM_DIGITAL;
+
+                if (property_get("hw.fm.isAnalog", value, NULL)
+                && !strcasecmp(value, "true")){
+                    fmMode = FM_ANALOG ;
+                }
+
+                LOGD("Current FM mode %d, New Fm Mode %d",getFMMode(),fmMode);
+
+                if (fmMode == getFMMode()){
+                    LOGE("FM is already connected in %d Mode",fmMode);
+                    return INVALID_OPERATION;
+                } else if (FM_NONE != getFMMode()){
+                    LOGE("Rejctng dev conction:Anlg FM & Dgtl FM Mutuly xclusve");
+                    return INVALID_OPERATION;
+                }else{
+                    setFmMode(fmMode);
+                    LOGW("FM started in %d Mode",fmMode);
+                }
+            }
+
             if (mAvailableOutputDevices & device) {
                 LOGW("setDeviceConnectionState() device already connected: %x", device);
                 return INVALID_OPERATION;
@@ -260,6 +289,12 @@ status_t AudioPolicyManager::setDeviceConnectionState(AudioSystem::audio_devices
             break;
         // handle output device disconnection
         case AudioSystem::DEVICE_STATE_UNAVAILABLE: {
+
+            if(device == AudioSystem::DEVICE_OUT_FM){
+                LOGD("turning off Fm device in Mode %d",getFMMode());
+                setFmMode(FM_NONE);
+            }
+
             if (!(mAvailableOutputDevices & device)) {
                 LOGW("setDeviceConnectionState() device not connected: %x", device);
                 return INVALID_OPERATION;
@@ -564,7 +599,11 @@ status_t AudioPolicyManager::stopOutput(audio_io_handle_t output,
 
         uint32_t newDevice = AudioPolicyManagerBase::getNewDevice(mHardwareOutput, false);
 
-        setOutputDevice(output, newDevice);
+
+        if(FM_ANALOG == getFMMode())
+            setOutputDevice(output, newDevice,true);
+        else
+            setOutputDevice(output, newDevice);
 
 #ifdef WITH_A2DP
         if (mA2dpOutput != 0 && !a2dpUsedForSonification() && strategy == STRATEGY_SONIFICATION) {

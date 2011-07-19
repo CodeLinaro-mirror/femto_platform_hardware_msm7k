@@ -29,6 +29,7 @@
 #include <sys/stat.h>
 #include <dlfcn.h>
 #include <fcntl.h>
+#include <cutils/properties.h> // for property_get
 
 // hardware specific functions
 
@@ -106,6 +107,8 @@ static uint32_t SND_DEVICE_NO_MIC_HEADSET=-1;
 static uint32_t SND_DEVICE_FM_DIGITAL_STEREO_HEADSET=-1;
 static uint32_t SND_DEVICE_FM_DIGITAL_SPEAKER_PHONE=-1;
 static uint32_t SND_DEVICE_FM_DIGITAL_BT_A2DP_HEADSET=-1;
+static uint32_t SND_DEVICE_FM_ANALOG_STEREO_HEADSET=-1;
+static uint32_t SND_DEVICE_FM_ANALOG_STEREO_HEADSET_CODEC=-1;
 // ----------------------------------------------------------------------------
 
 AudioHardware::AudioHardware() :
@@ -145,6 +148,8 @@ AudioHardware::AudioHardware() :
                 CHECK_FOR(FM_DIGITAL_STEREO_HEADSET);
                 CHECK_FOR(FM_DIGITAL_SPEAKER_PHONE);
                 CHECK_FOR(FM_DIGITAL_BT_A2DP_HEADSET);
+                CHECK_FOR(FM_ANALOG_STEREO_HEADSET);
+                CHECK_FOR(FM_ANALOG_STEREO_HEADSET_CODEC);
 #undef CHECK_FOR
             }
         }
@@ -1276,6 +1281,18 @@ status_t AudioHardware::doAudioRouteOrMute(uint32_t device)
     return rc;
 }
 
+bool AudioHardware::isFMAnalog()
+{
+    char value[PROPERTY_VALUE_MAX];
+    bool isAfm = false;
+
+    if (property_get("hw.fm.isAnalog", value, NULL)
+    && !strcasecmp(value, "true")){
+        isAfm = true;
+    }
+
+    return isAfm;
+}
 status_t AudioHardware::doRouting(AudioStreamInMSM72xx *input)
 {
     /* currently this code doesn't work without the htc libacoustic */
@@ -1285,6 +1302,8 @@ status_t AudioHardware::doRouting(AudioStreamInMSM72xx *input)
     status_t ret = NO_ERROR;
     int new_snd_device = -1;
     int new_post_proc_feature_mask = 0;
+    bool enableDgtlFmDriver = true;
+
 
     //int (*msm72xx_enable_audpp)(int);
     //msm72xx_enable_audpp = (int (*)(int))::dlsym(acoustic, "msm72xx_enable_audpp");
@@ -1346,9 +1365,19 @@ status_t AudioHardware::doRouting(AudioStreamInMSM72xx *input)
             }
         } else if ((outputDevices & AudioSystem::DEVICE_OUT_WIRED_HEADSET) &&
                    (outputDevices & AudioSystem::DEVICE_OUT_FM)) {
-            LOGI("Routing FM to Wired Headset\n");
-            new_snd_device = SND_DEVICE_FM_DIGITAL_STEREO_HEADSET;
-            new_post_proc_feature_mask = (ADRC_ENABLE | EQ_ENABLE | RX_IIR_ENABLE | MBADRC_ENABLE);
+            if( !isFMAnalog() ){
+                LOGI("Routing FM to Wired Headset\n");
+                new_snd_device = SND_DEVICE_FM_DIGITAL_STEREO_HEADSET;
+                new_post_proc_feature_mask = (ADRC_ENABLE | EQ_ENABLE | RX_IIR_ENABLE | MBADRC_ENABLE);
+            } else if(isFMAnalog() && (mCurSndDevice == SND_DEVICE_FM_ANALOG_STEREO_HEADSET)){
+                LOGW("Enabling Anlg FM + codec\n");
+                new_snd_device = SND_DEVICE_FM_ANALOG_STEREO_HEADSET_CODEC;
+                enableDgtlFmDriver = false;
+            } else{
+                LOGW("Enabling Anlg FM on wired headset\n");
+                new_snd_device = SND_DEVICE_FM_ANALOG_STEREO_HEADSET;
+                enableDgtlFmDriver = false;
+            }
         } else if ((outputDevices & AudioSystem::DEVICE_OUT_SPEAKER) &&
                    (outputDevices & AudioSystem::DEVICE_OUT_FM)) {
             LOGI("Routing FM to Speakerphone\n");
@@ -1402,7 +1431,7 @@ status_t AudioHardware::doRouting(AudioStreamInMSM72xx *input)
         }
     }
 
-    if ((outputDevices & AudioSystem::DEVICE_OUT_FM) && (mFmFd == -1)) {
+    if ((outputDevices & AudioSystem::DEVICE_OUT_FM) && (mFmFd == -1) && enableDgtlFmDriver ) {
         enableFM();
     }
     if ((mFmFd != -1) && !(outputDevices & AudioSystem::DEVICE_OUT_FM)) {
