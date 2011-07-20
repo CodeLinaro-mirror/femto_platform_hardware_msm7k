@@ -168,8 +168,6 @@ static mixer_control_t VoiceCallBTSCORx_controls[] = {
 static mixer_control_t VoiceCallBTSCOTx_controls[] = {
     {"INTERNAL_BT_SCO_RX_Voice Mixer CSVoice", NULL, NULL, 0, 1, 0},
     {"Voice_Tx Mixer INTERNAL_BT_SCO_TX_Voice", NULL, NULL, 0, 1, 0},
-    {"SLIM_0_RX_Voice Mixer CSVoice", NULL, NULL, 0, 1, 0},
-    {"Voice_Tx Mixer SLIM_0_TX_Voice", NULL, NULL, 0, 1, 0},
 };
 
 static mixer_control_t VoipCall_controls[] = {
@@ -489,7 +487,7 @@ static card_mctrl_t snd_soc_msm_ctrl[] = {
     { "Voice CallBT SCO Rx", 0, VoiceCallBTSCORx_controls, "hw:0,2",
       0, 0,
     },
-    { "Voice CallBT SCO Tx", 4, VoiceCallBTSCOTx_controls, "hw:0,2",
+    { "Voice CallBT SCO Tx", 2, VoiceCallBTSCOTx_controls, "hw:0,2",
       0, 0,
     },
     { "Voice CallHDMI", 1, VoiceCallRx_controls, "hw:0,2", /* Valid case?? */
@@ -765,7 +763,7 @@ static card_mctrl_t snd_soc_msm_ctrl[] = {
     { "Capture VoiceBT SCO Rx", 0, VoiceCallBTSCORx_controls, "hw:0,2",
       0, 0,
     },
-    { "Capture VoiceBT SCO Tx", 4, VoiceCallBTSCOTx_controls, "hw:0,2",
+    { "Capture VoiceBT SCO Tx", 2, VoiceCallBTSCOTx_controls, "hw:0,2",
       0, 0,
     },
     { "Capture VoiceBluetooth", 1, CaptureVoice_controls, "hw:0,2",
@@ -891,7 +889,7 @@ static card_mctrl_t snd_soc_msm_ctrl[] = {
     { "Play VoiceBT SCO Rx", 0, VoiceCallBTSCORx_controls, "hw:0,2",
       0, 0,
     },
-    { "Play VoiceBT SCO Tx", 4, VoiceCallBTSCOTx_controls, "hw:0,2",
+    { "Play VoiceBT SCO Tx", 2, VoiceCallBTSCOTx_controls, "hw:0,2",
       0, 0,
     },
     { "Play VoiceHDMI", 1, VoiceCallRx_controls, "hw:0,2",
