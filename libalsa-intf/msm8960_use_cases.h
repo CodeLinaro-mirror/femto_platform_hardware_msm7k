@@ -35,7 +35,6 @@ extern "C" {
 
 #include "alsa_ucm.h"
 #include "alsa_audio.h"
-
 #define SND_UCM_END_OF_LIST "end"
 
 /* mixer control structure */
@@ -153,6 +152,7 @@ static mixer_control_t VoipCall_controls[] = {
 
 static mixer_control_t FMDigitalRadio_controls[] = {
     {"SLIMBUS_0_RX Port Mixer INTERNAL_FM_TX", NULL, NULL, 0, 1, 0},
+    {"SLIMBUS_0_RX Switch", NULL, NULL, 0, 1, 0},
 };
 
 static mixer_control_t FMREC_controls[] = {
@@ -384,45 +384,45 @@ static card_mctrl_t snd_soc_msm_ctrl[] = {
     },
     { "Voice Call IPHDMI", 1, VoipCall_controls, "hw:0,3",
     },
-    { "FM Digital Radio", 1, FMDigitalRadio_controls, NULL,
+    { "FM Digital Radio", 2, FMDigitalRadio_controls, NULL,
     },
-    { "FM Digital RadioSpeaker", 1, FMDigitalRadio_controls, NULL,
+    { "FM Digital RadioSpeaker", 2, FMDigitalRadio_controls, NULL,
     },
-    { "FM Digital RadioHeadphones", 1, FMDigitalRadio_controls, NULL,
+    { "FM Digital RadioHeadphones", 2, FMDigitalRadio_controls, NULL,
     },
-    { "FM Digital RadioEarpiece", 1, FMDigitalRadio_controls, NULL,
+    { "FM Digital RadioEarpiece", 2, FMDigitalRadio_controls, NULL,
     },
-    { "FM Digital RadioANC Headset", 1, FMDigitalRadio_controls, NULL,
+    { "FM Digital RadioANC Headset", 2, FMDigitalRadio_controls, NULL,
     },
-    { "FM Digital RadioSpeaker Headset", 1, FMDigitalRadio_controls, NULL,
+    { "FM Digital RadioSpeaker Headset", 2, FMDigitalRadio_controls, NULL,
     },
-    { "FM Digital RadioSpeaker FM Tx", 1, FMDigitalRadio_controls, NULL, /* valid case?? */
+    { "FM Digital RadioSpeaker FM Tx", 2, FMDigitalRadio_controls, NULL, /* valid case?? */
     },
-    { "FM Digital RadioBluetooth", 1, FMDigitalRadio_controls, NULL,
+    { "FM Digital RadioBluetooth", 2, FMDigitalRadio_controls, NULL,
     },
-    { "FM Digital RadioFM Tx", 1, FMDigitalRadio_controls, NULL,
+    { "FM Digital RadioFM Tx", 2, FMDigitalRadio_controls, NULL,
     },
-    { "FM Digital RadioHDMI", 1, FMDigitalRadio_controls, NULL,
+    { "FM Digital RadioHDMI", 2, FMDigitalRadio_controls, NULL,
     },
-    { "Play FM", 1, FMDigitalRadio_controls, NULL,
+    { "Play FM", 2, FMDigitalRadio_controls, NULL,
     },
-    { "Play FMSpeaker", 1, FMDigitalRadio_controls, NULL,
+    { "Play FMSpeaker", 2, FMDigitalRadio_controls, NULL,
     },
-    { "Play FMHeadphones", 1, FMDigitalRadio_controls, NULL,
+    { "Play FMHeadphones", 2, FMDigitalRadio_controls, NULL,
     },
-    { "Play FMEarpiece", 1, FMDigitalRadio_controls, NULL,
+    { "Play FMEarpiece", 2, FMDigitalRadio_controls, NULL,
     },
-    { "Play FMANC Headset", 1, FMDigitalRadio_controls, NULL,
+    { "Play FMANC Headset", 2, FMDigitalRadio_controls, NULL,
     },
-    { "Play FMSpeaker Headset", 1, FMDigitalRadio_controls, NULL,
+    { "Play FMSpeaker Headset", 2, FMDigitalRadio_controls, NULL,
     },
-    { "Play FMSpeaker FM Tx", 1, FMDigitalRadio_controls, NULL, /* valid case?? */
+    { "Play FMSpeaker FM Tx", 2, FMDigitalRadio_controls, NULL, /* valid case?? */
     },
-    { "Play FMBluetooth", 1, FMDigitalRadio_controls, NULL,
+    { "Play FMBluetooth", 2, FMDigitalRadio_controls, NULL,
     },
-    { "Play FMFM Tx", 1, FMDigitalRadio_controls, NULL,
+    { "Play FMFM Tx", 2, FMDigitalRadio_controls, NULL,
     },
-    { "Play FMHDMI", 1, FMDigitalRadio_controls, NULL,
+    { "Play FMHDMI", 2, FMDigitalRadio_controls, NULL,
     },
     { "FM RECSpeaker", 1, FMREC_controls, "hw:0,0",
     },
