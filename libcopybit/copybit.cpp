@@ -36,6 +36,7 @@
 #include <hardware/copybit.h>
 
 #include "gralloc_priv.h"
+#include "software_converter.h"
 
 #define DEBUG_MDP_ERRORS 1
 
@@ -383,6 +384,11 @@ static int stretch_copybit(
 
         if (dst->w > MAX_DIMENSION || dst->h > MAX_DIMENSION)
             return -EINVAL;
+
+        if(src->format ==  HAL_PIXEL_FORMAT_YV12) {
+            if(0 == convertYV12toYCrCb420SP(src))
+                (const_cast<copybit_image_t *>(src))->format = HAL_PIXEL_FORMAT_YCrCb_420_SP;
+        }
 
         const uint32_t maxCount = sizeof(list.req)/sizeof(list.req[0]);
         const struct copybit_rect_t bounds = { 0, 0, dst->w, dst->h };
