@@ -184,6 +184,7 @@ static mixer_control_t FMREC_controls[] = {
 };
 
 static mixer_control_t Speaker_controls[] = {
+    {"SLIM_0_RX Channels", "One", "One", 1, 0, 0},
     {"RX3 MIX1 INP1", "RX1", "ZERO", 1, 0, 0},
     {"RX4 MIX1 INP1", "RX2", "ZERO", 1, 0, 0},
     {"LINEOUT1 DAC Switch", NULL, NULL, 0, 1, 0},
@@ -194,25 +195,31 @@ static mixer_control_t Speaker_controls[] = {
 };
 
 static mixer_control_t Headset_controls[] = {
+    {"SLIM_0_TX Channels", "One", "One", 1, 0, 0},
     {"SLIM TX7 MUX", "DEC5", "ZERO", 1, 0, 0},
     {"DEC5 MUX", "ADC2", "ZERO", 1, 0, 0},
     {"DEC5 Volume", NULL, NULL, 2, 0, 0},
+    {"ADC2 Volume", NULL, NULL, 2, 100, 0},
 };
 
 static mixer_control_t Handset_controls[] = {
+    {"SLIM_0_TX Channels", "One", "One", 1, 0, 0},
     {"SLIM TX7 MUX", "DEC6", "ZERO", 1, 0, 0},
     {"DEC6 Volume", NULL, NULL, 2, 0, 0},
     {"DEC6 MUX", "ADC1", "ZERO", 1, 0, 0},
+    {"ADC1 Volume", NULL, NULL, 2, 100, 0},
     {"MICBIAS1 CAPLESS Switch", NULL, NULL, 0, 0, 0},
 };
 
 static mixer_control_t Line_controls[] = {
+    {"SLIM_0_TX Channels", "One", "One", 1, 0, 0},
     {"SLIM TX7 MUX", "DEC1", "ZERO", 1, 0, 0},
     {"DEC1 MUX", "DMIC1", "ZERO", 1, 0, 0},
     {"MICBIAS1 CAPLESS Switch", NULL, NULL, 0, 1, 0},
 };
 
 static mixer_control_t Headphones_controls[] = {
+    {"SLIM_0_RX Channels", "Two", "Two", 1, 0, 0},
     {"RX1 MIX1 INP1", "RX1", "ZERO", 1, 0, 0},
     {"RX2 MIX1 INP1", "RX2", "ZERO", 1, 0, 0},
     {"HPHL DAC Switch", NULL, NULL, 0, 1, 0},
@@ -224,6 +231,7 @@ static mixer_control_t Headphones_controls[] = {
 };
 
 static mixer_control_t ANCHeadphones_controls[] = {
+    {"SLIM_0_RX Channels", "Two", "Two", 1, 0, 0},
     {"RX1 MIX1 INP1", "RX1", "ZERO", 1, 0, 0},
     {"RX2 MIX1 INP1", "RX2", "ZERO", 1, 0, 0},
     {"HPHL DAC Switch", NULL, NULL, 0, 1, 0},
@@ -243,6 +251,7 @@ static mixer_control_t ANCHeadphones_controls[] = {
 };
 
 static mixer_control_t Speaker_Headset_controls[] = {
+    {"SLIM_0_RX Channels", "Two", "Two", 1, 0, 0},
     {"RX3 MIX1 INP1", "RX1", "ZERO", 1, 0, 0},
     {"RX4 MIX1 INP1", "RX2", "ZERO", 1, 0, 0},
     {"LINEOUT1 DAC Switch", NULL, NULL, 0, 1, 0},
@@ -261,6 +270,7 @@ static mixer_control_t Speaker_Headset_controls[] = {
 };
 
 static mixer_control_t Speaker_FM_Tx_controls[] = {
+    {"SLIM_0_RX Channels", "Two", "Two", 1, 0, 0},
     {"RX3 MIX1 INP1", "RX1", "ZERO", 1, 0, 0},
     {"RX4 MIX1 INP1", "RX2", "ZERO", 1, 0, 0},
     {"LINEOUT1 DAC Switch", NULL, NULL, 0, 1, 0},
@@ -271,6 +281,7 @@ static mixer_control_t Speaker_FM_Tx_controls[] = {
 };
 
 static mixer_control_t Earpiece_controls[] = {
+    {"SLIM_0_RX Channels", "One", "One", 1, 0, 0},
     {"RX1 MIX1 INP1", "RX1", "ZERO", 1, 0, 0},
     {"DAC1 Switch", NULL, NULL, 0, 1, 0},
     {"RX1 Digital Volume", NULL, NULL, 2, 0, 0},
@@ -685,25 +696,25 @@ static card_mctrl_t snd_soc_msm_ctrl[] = {
     { "FM Tx", 0, NULL, "hw:0,5",
       0, 0,
     },
-    { "Speaker", 7, Speaker_controls, NULL,
+    { "Speaker", 8, Speaker_controls, NULL,
       DEVICE_SPEAKER_RX_ACDB_ID, CAP_RX,
     },
-    { "Headset", 3, Headset_controls, NULL,
+    { "Headset", 5, Headset_controls, NULL,
       DEVICE_HEADSET_TX_ACDB_ID, CAP_TX,
     },
-    { "ANC Headset", 16, ANCHeadphones_controls, NULL,
+    { "ANC Headset", 17, ANCHeadphones_controls, NULL,
       DEVICE_ANC_HEADSET_STEREO_RX_ACDB_ID, CAP_RX,
     },
-    { "Handset", 4, Handset_controls, NULL,
+    { "Handset", 6, Handset_controls, NULL,
       DEVICE_HANDSET_TX_ACDB_ID, CAP_TX,
     },
-    { "Line", 3, Line_controls, NULL,
+    { "Line", 4, Line_controls, NULL,
       DEVICE_SPEAKER_TX_ACDB_ID, CAP_TX,
     },
-    { "Headphones", 8, Headphones_controls, NULL,
+    { "Headphones", 9, Headphones_controls, NULL,
       DEVICE_HEADSET_RX_ACDB_ID, CAP_RX,
     },
-    { "Earpiece", 3, Earpiece_controls, NULL,
+    { "Earpiece", 4, Earpiece_controls, NULL,
       DEVICE_HANDSET_RX_ACDB_ID, CAP_RX,
     },
     { "Bluetooth", 1, Bluetooth_controls, NULL,
@@ -715,10 +726,10 @@ static card_mctrl_t snd_soc_msm_ctrl[] = {
     { "BT SCO Tx", 0, NULL, "hw:0,2",
       DEVICE_BT_SCO_TX_ACDB_ID, CAP_TX,
     },
-    { "Speaker Headset", 15, Speaker_Headset_controls, NULL,
+    { "Speaker Headset", 16, Speaker_Headset_controls, NULL,
       DEVICE_SPEAKER_HEADSET_RX_ACDB_ID, CAP_RX,
     },
-    { "Speaker FM Tx", 6, Speaker_FM_Tx_controls, "hw:0,5",
+    { "Speaker FM Tx", 8, Speaker_FM_Tx_controls, "hw:0,5",
       DEVICE_SPEAKER_RX_ACDB_ID, CAP_RX,
     },
     { "HDMI", 0, NULL, "hw:0,6",
