@@ -364,6 +364,76 @@ int snd_use_case_geti(snd_use_case_mgr_t *uc_mgr,
     return ret;
 }
 
+int snd_use_case_apply_voice_acdb(snd_use_case_mgr_t *uc_mgr, int use_case_index)
+{
+    int list_size, index, ret = 0, voice_acdb = 0, rx_id, tx_id;
+    char *ident_value;
+
+    /* Check if voice call use case/modifier exists */
+    if (uc_mgr->card_ctxt_ptr->current_verb != NULL) {
+        if (!strcmp(uc_mgr->card_ctxt_ptr->current_verb, SND_USE_CASE_VERB_VOICECALL)) {
+            voice_acdb = 1;
+        }
+    }
+    if (voice_acdb != 1) {
+        list_size = snd_ucm_get_size_of_list(uc_mgr->card_ctxt_ptr->mod_list_head);
+        for (index = 0; index < list_size; index++) {
+            ident_value = snd_ucm_get_value_at_index(uc_mgr->card_ctxt_ptr->mod_list_head, index);
+            if (!strcmp(ident_value, SND_USE_CASE_MOD_PLAY_VOICE)) {
+                voice_acdb = 1;
+                break;
+            }
+            free(ident_value);
+        }
+    }
+
+    if (voice_acdb == 1) {
+        list_size = snd_ucm_get_size_of_list(uc_mgr->card_ctxt_ptr->dev_list_head);
+        for (index = 0; index < list_size; index++) {
+            ident_value = snd_ucm_get_value_at_index(uc_mgr->card_ctxt_ptr->dev_list_head, index);
+            if (strcmp(ident_value, uc_mgr->card_ctxt_ptr->card_ctrl[use_case_index].case_name)) {
+                break;
+            }
+        }
+        index = 0;
+        while(strcmp(uc_mgr->card_ctxt_ptr->card_ctrl[index].case_name, ident_value)) {
+            if (!strcmp(uc_mgr->card_ctxt_ptr->card_ctrl[index].case_name,
+                 SND_UCM_END_OF_LIST)) {
+                ret = -EINVAL;
+                break;
+            }
+            index++;
+        }
+        if (ret < 0) {
+            LOGE("No valid device found: %s",ident_value);
+        } else {
+            if (uc_mgr->card_ctxt_ptr->card_ctrl[use_case_index].capability == CAP_RX) {
+                rx_id = uc_mgr->card_ctxt_ptr->card_ctrl[use_case_index].acdb_id;
+                tx_id = uc_mgr->card_ctxt_ptr->card_ctrl[index].acdb_id;
+            } else {
+                rx_id = uc_mgr->card_ctxt_ptr->card_ctrl[index].acdb_id;
+                tx_id = uc_mgr->card_ctxt_ptr->card_ctrl[use_case_index].acdb_id;
+            }
+            if ((rx_id != uc_mgr->current_rx_device) ||
+                (tx_id != uc_mgr->current_tx_device)) {
+                uc_mgr->current_rx_device = rx_id; uc_mgr->current_tx_device = tx_id;
+                LOGV("Voice acdb: rx id %d tx id %d", uc_mgr->current_rx_device,
+                      uc_mgr->current_tx_device);
+                acdb_loader_send_voice_cal(uc_mgr->current_rx_device, uc_mgr->current_tx_device);
+            } else {
+                LOGV("Voice acdb: Required acdb already pushed rx id %d tx id %d",
+                     uc_mgr->current_rx_device, uc_mgr->current_tx_device);
+            }
+        }
+        free(ident_value); 
+    } else {
+        LOGV("No voice use case found");
+        uc_mgr->current_rx_device = -1; uc_mgr->current_tx_device = -1;
+        ret = -ENODEV;
+    }
+    return ret;
+}
+
 /* Apply the required mixer controls for specific use case
  * uc_mgr - UCM structure pointer
  * use_case - use case name
@@ -400,8 +470,9 @@ int snd_use_case_apply_mixer_controls(snd_use_case_mgr_t *uc_mgr,
                 uc_mgr->card_ctxt_ptr->card_ctrl[use_case_index].capability) {
                 /*TODO: Check for voice call use case or modifier and set voice calibration*/
                 if (enable) {
-                    acdb_loader_send_audio_cal(uc_mgr->card_ctxt_ptr->card_ctrl[use_case_index].acdb_id,
-                        uc_mgr->card_ctxt_ptr->card_ctrl[use_case_index].capability);
+                    if (snd_use_case_apply_voice_acdb(uc_mgr, use_case_index))
+                        acdb_loader_send_audio_cal(uc_mgr->card_ctxt_ptr->card_ctrl[use_case_index].acdb_id,
+                            uc_mgr->card_ctxt_ptr->card_ctrl[use_case_index].capability);
                 }
             }
             for(index = 0; index < uc_mgr->card_ctxt_ptr->card_ctrl[use_case_index].mixer_control_count; index++) {
@@ -845,6 +916,8 @@ int snd_use_case_mgr_open(snd_use_case_mgr_t **uc_mgr, const char *card_name)
         uc_mgr_ptr->modifier_list_count = 0;
         uc_mgr_ptr->current_device_list = NULL;
         uc_mgr_ptr->current_modifier_list = NULL;
+        uc_mgr_ptr->current_tx_device = -1;
+        uc_mgr_ptr->current_rx_device = -1;
         pthread_mutexattr_init(&uc_mgr_ptr->card_ctxt_ptr->card_lock_attr);
         pthread_mutex_init(&uc_mgr_ptr->card_ctxt_ptr->card_lock,
             &uc_mgr_ptr->card_ctxt_ptr->card_lock_attr);
@@ -900,6 +973,8 @@ int snd_use_case_mgr_close(snd_use_case_mgr_t *uc_mgr)
     }
     uc_mgr->snd_card_index = -1;
     uc_mgr->card_ctxt_ptr = NULL;
+    uc_mgr->current_tx_device = -1;
+    uc_mgr->current_rx_device = -1;
     free(uc_mgr);
     uc_mgr = NULL;
     LOGV("snd_use_case_mgr_close(): card instace closed successfully");
@@ -974,6 +1049,8 @@ int snd_use_case_mgr_reset(snd_use_case_mgr_t *uc_mgr)
         uc_mgr->current_device_list = NULL;
         uc_mgr->device_list_count = 0;
     }
+    uc_mgr->current_tx_device = -1;
+    uc_mgr->current_rx_device = -1;
     pthread_mutex_unlock(&uc_mgr->card_ctxt_ptr->card_lock);
     return ret;
 }
