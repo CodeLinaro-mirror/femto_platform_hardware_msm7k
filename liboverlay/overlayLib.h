@@ -49,6 +49,7 @@
 #define VG0_PIPE 0
 #define VG1_PIPE 1
 #define NUM_CHANNELS 2
+#define NUM_FB_DEVICES 2
 #define FRAMEBUFFER_0 0
 #define FRAMEBUFFER_1 1
 /* ------------------------------- 3D defines ---------------------------------------*/
@@ -100,7 +101,7 @@ namespace overlay {
     bool enableBarrier(unsigned int orientation);
     unsigned int  getOverlayConfig (unsigned int format3D, bool poll = true,
             bool isHDMI = false);
-
+    int initOverlay();
     int get_mdp_format(int format);
     int get_size(int format, int w, int h);
     int get_mdp_orientation(int rotation, int flip);
