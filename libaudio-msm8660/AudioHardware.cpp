@@ -36,15 +36,16 @@
 
 #include <linux/android_pmem.h>
 #include <linux/msm_audio_acdb.h>
+#include <linux/msm_audio_mvs.h>
 #include <sys/mman.h>
 
 #if defined(QC_PROP)
-	#include "control.h"
+    #include "control.h"
 
-	extern "C" {
-	#include "acdb-loader.h"
-	#include "acdb-id-mapper.h"
-	}
+    extern "C" {
+    #include "acdb-loader.h"
+    #include "acdb-id-mapper.h"
+    }
 #else
         #define msm_mixer_count() (-EPERM)
         #define msm_mixer_open(name, card) (-EPERM)
@@ -74,12 +75,14 @@
 #define BTHEADSET_VGS "bt_headset_vgs"
 #define ANC_KEY "anc_enabled"
 #define TTY_MODE_KEY "tty_mode"
+#define ECHO_SUPRESSION "ec_supported"
 
 #define AMRNB_DEVICE_IN "/dev/msm_amrnb_in"
 #define EVRC_DEVICE_IN "/dev/msm_evrc_in"
 #define QCELP_DEVICE_IN "/dev/msm_qcelp_in"
 #define AAC_DEVICE_IN "/dev/msm_aac_in"
 #define FM_DEVICE  "/dev/msm_fm"
+#define MVS_DEVICE "/dev/msm_mvs"
 #define FM_A2DP_REC 1
 #define FM_FILE_REC 2
 
@@ -152,6 +155,10 @@ const char ** name = NULL;
 int mixer_cnt = 0;
 static uint32_t cur_tx = INVALID_DEVICE;
 static uint32_t cur_rx = INVALID_DEVICE;
+int voice_session_id = 0;
+int voip_session_id = 0;
+int voice_session_mute = 0;
+int voip_session_mute = 0;
 static bool dualmic_enabled = false;
 static bool anc_running = false;
 static bool anc_setting = false;
@@ -189,6 +196,7 @@ enum STREAM_TYPES {
     PCM_REC,
     LPA_DECODE,
     VOICE_CALL,
+    VOIP_CALL,
     FM_RADIO,
     FM_REC,
     FM_A2DP,
@@ -516,10 +524,11 @@ static status_t updateDeviceInfo(int rx_device,int tx_device) {
                 }
                 break;
             case VOICE_CALL:
+            case VOIP_CALL:
 
                 if(rx_device == INVALID_DEVICE || tx_device == INVALID_DEVICE)
                     return -1;
-                LOGD("case VOICE_CALL");
+                LOGD("case VOICE_CALL\VOIP CALL %d",temp_ptr->stream_type);
                 acdb_loader_send_voice_cal(ACDB_ID(rx_device),ACDB_ID(tx_device));
                 msm_route_voice(DEV_ID(rx_device),DEV_ID(tx_device),1);
 
@@ -552,7 +561,7 @@ static status_t updateDeviceInfo(int rx_device,int tx_device) {
 
                 cur_rx = rx_device;
                 cur_tx = tx_device;
-                modifyActiveDeviceOfStream(VOICE_CALL,cur_rx,cur_tx);
+                modifyActiveDeviceOfStream(temp_ptr->stream_type,cur_rx,cur_tx);
                 break;
             default:
                 break;
@@ -580,7 +589,8 @@ AudioHardware::AudioHardware() :
     mInit(false), mMicMute(true), mBluetoothNrec(true), mBluetoothId(0),
     mOutput(0),mBluetoothVGS(false),
     mCurSndDevice(-1),
-    mTtyMode(TTY_OFF), mFmFd(-1), mNumPcmRec(0)
+    mTtyMode(TTY_OFF), mFmFd(-1), mNumPcmRec(0),
+    mVoipFd(-1), mNumVoipStreams(0)
 {
 
     int control;
@@ -622,9 +632,9 @@ AudioHardware::AudioHardware() :
               fluence_mode = FLUENCE_MODE_BROADSIDE;
         }
 
-	property_get("persist.audio.vr.enable",value,"Unknown");
-	if (!strcmp("true", value))
-		vr_enable = 1;
+    property_get("persist.audio.vr.enable",value,"Unknown");
+    if (!strcmp("true", value))
+        vr_enable = 1;
 
         for(i = 0;i<MAX_DEVICE_COUNT;i++)
             device_list[i].dev_id = INVALID_DEVICE;
@@ -743,6 +753,7 @@ AudioHardware::~AudioHardware()
         closeInputStream((AudioStreamIn*)mInputs[index]);
     }
     mInputs.clear();
+    mVoipInputs.clear();
     closeOutputStream((AudioStreamOut*)mOutput);
     if (acoustic) {
         ::dlclose(acoustic);
@@ -767,26 +778,57 @@ AudioStreamOut* AudioHardware::openOutputStream(
         Mutex::Autolock lock(mLock);
 
         // only one output stream allowed
-        if (mOutput) {
+        if (mOutput && (devices != AudioSystem::DEVICE_OUT_DIRECTOUTPUT)) {
             if (status) {
                 *status = INVALID_OPERATION;
             }
+            LOGE(" AudioHardware::openOutputStream Only one output stream allowed \n");
             return 0;
         }
-
-        // create new output stream
-        AudioStreamOutMSM72xx* out = new AudioStreamOutMSM72xx();
-        status_t lStatus = out->set(this, devices, format, channels, sampleRate);
-        if (status) {
-            *status = lStatus;
+        status_t lStatus;
+        if(devices == AudioSystem::DEVICE_OUT_DIRECTOUTPUT) {
+            // open direct output stream
+            LOGV(" AudioHardware::openOutputStream Direct output stream \n");
+            AudioStreamOutDirect* out = new AudioStreamOutDirect();
+            lStatus = out->set(this, devices, format, channels, sampleRate);
+            if (status) {
+                *status = lStatus;
+            }
+            if (lStatus == NO_ERROR) {
+                mDirectOutput = out;
+                LOGV(" \n set sucessful for AudioStreamOutDirect");
+            } else {
+                LOGE(" \n set Failed for AudioStreamOutDirect");
+                delete out;
+            }
+            return mDirectOutput;
         }
-        if (lStatus == NO_ERROR) {
-            mOutput = out;
-        } else {
-            delete out;
+        else
+        {
+            LOGV(" AudioHardware::openOutputStream AudioStreamOutMSM72xx output stream \n");
+            // only one output stream allowed
+            if (mOutput) {
+                if (status) {
+                  *status = INVALID_OPERATION;
+                }
+                LOGE(" AudioHardware::openOutputStream Only one output stream allowed \n");
+                return 0;
+            }
+
+            // create new output stream
+            AudioStreamOutMSM72xx* out = new AudioStreamOutMSM72xx();
+            lStatus = out->set(this, devices, format, channels, sampleRate);
+            if (status) {
+                *status = lStatus;
+            }
+            if (lStatus == NO_ERROR) {
+                mOutput = out;
+            } else {
+                delete out;
+            }
+            return mOutput;
         }
     }
-    return mOutput;
 }
 
 AudioStreamOut* AudioHardware::openOutputSession(
@@ -812,12 +854,17 @@ AudioStreamOut* AudioHardware::openOutputSession(
 
 void AudioHardware::closeOutputStream(AudioStreamOut* out) {
     Mutex::Autolock lock(mLock);
-    if (mOutput == 0 || mOutput != out) {
+    if ((mOutput == 0 && mDirectOutput == 0) || ((mOutput != out) && (mDirectOutput != out))) {
         LOGW("Attempt to close invalid output stream");
     }
-    else {
+    else if (mOutput == out) {
         delete mOutput;
         mOutput = 0;
+    }
+    else if (mDirectOutput == out) {
+        LOGV(" deleting  mDirectOutput \n");
+        delete mDirectOutput;
+        mDirectOutput = 0;
     }
 }
 
@@ -832,34 +879,59 @@ AudioStreamIn* AudioHardware::openInputStream(
 
     mLock.lock();
 
-    AudioStreamInMSM72xx* in = new AudioStreamInMSM72xx();
-    status_t lStatus = in->set(this, devices, format, channels, sampleRate, acoustic_flags);
-    if (status) {
-        *status = lStatus;
-    }
-    if (lStatus != NO_ERROR) {
+    if(devices == AudioSystem::DEVICE_IN_COMMUNICATION) {
+        LOGE("Create Audio stream Voip \n");
+        AudioStreamInVoip* inVoip = new AudioStreamInVoip();
+        status_t lStatus = NO_ERROR;
+        lStatus =  inVoip->set(this, devices, format, channels, sampleRate, acoustic_flags);
+        if (status) {
+            *status = lStatus;
+        }
+        if (lStatus != NO_ERROR) {
+            LOGE(" Error creating voip input \n");
+            mLock.unlock();
+            delete inVoip;
+            return 0;
+        }
+        mVoipInputs.add(inVoip);
         mLock.unlock();
-        delete in;
-        return 0;
+        return inVoip;
+    } else {
+        AudioStreamInMSM72xx* in72xx = new AudioStreamInMSM72xx();
+        status_t lStatus = in72xx->set(this, devices, format, channels, sampleRate, acoustic_flags);
+        if (status) {
+            *status = lStatus;
+        }
+        if (lStatus != NO_ERROR) {
+            LOGE("Error creating Audio stream AudioStreamInMSM72xx \n");
+            mLock.unlock();
+            delete in72xx;
+            return 0;
+        }
+        mInputs.add(in72xx); 
+        mLock.unlock();
+        return in72xx;
     }
-
-    mInputs.add(in);
-    mLock.unlock();
-
-    return in;
 }
 
 void AudioHardware::closeInputStream(AudioStreamIn* in) {
     Mutex::Autolock lock(mLock);
 
-    ssize_t index = mInputs.indexOf((AudioStreamInMSM72xx *)in);
-    if (index < 0) {
-        LOGW("Attempt to close invalid input stream");
-    } else {
-        mLock.unlock();
-        delete mInputs[index];
+    ssize_t index = -1;
+    if((index = mInputs.indexOf((AudioStreamInMSM72xx *)in)) >= 0) {
+        LOGV("closeInputStream AudioStreamInMSM72xx");
         mLock.lock();
+        delete mInputs[index];
+        mLock.unlock();
         mInputs.removeAt(index);
+    } else if ((index = mVoipInputs.indexOf((AudioStreamInVoip *)in)) >= 0) {
+        LOGV("closeInputStream mVoipInputs");
+        mLock.lock();
+        delete mVoipInputs[index];
+        mLock.unlock();
+        mInputs.removeAt(index);
+    } else {
+        LOGE("Attempt to close invalid input stream");
     }
 }
 
@@ -892,24 +964,35 @@ status_t AudioHardware::setMicMute(bool state)
 // always call with mutex held
 status_t AudioHardware::setMicMute_nosync(bool state)
 {
+    int session_id = 0;
     if (mMicMute != state) {
         mMicMute = state;
-        LOGD("setMicMute_nosync calling voice mute with the mMicMute %d", mMicMute);
-        if (isStreamOnAndActive(PCM_REC) && (mMode == AudioSystem::MODE_IN_COMMUNICATION)) {
-            vMicMute = state;
-            LOGD("VOIP Active: vMicMute %d\n", vMicMute);
-            msm_device_mute(DEV_ID(cur_tx), vMicMute);
+        if(isStreamOnAndActive(VOICE_CALL)) {
+             session_id = voice_session_id;
+             voice_session_mute = mMicMute;
+        } else if (isStreamOnAndActive(VOIP_CALL)) {
+            session_id = voip_session_id;
+            voip_session_mute = mMicMute;
         } else {
-            LOGD("setMicMute_nosync:voice_mute\n");
-            msm_set_voice_tx_mute(mMicMute);
+            LOGE(" unknown voice stream");
+            return -1;
         }
+        msm_set_voice_tx_mute_ext(mMicMute,session_id);
     }
     return NO_ERROR;
 }
 
 status_t AudioHardware::getMicMute(bool* state)
 {
-    *state = mMicMute;
+    int session_id = 0;
+    if(isStreamOnAndActive(VOICE_CALL)) {
+          session_id = voice_session_id;
+          *state = mMicMute = voice_session_mute;
+    } else if (isStreamOnAndActive(VOIP_CALL)) {
+           session_id = voip_session_id;
+           *state = mMicMute = voip_session_mute;
+    } else
+         *state = mMicMute;
     return NO_ERROR;
 }
 
@@ -1026,6 +1109,11 @@ String8 AudioHardware::getParameters(const String8& keys)
            param.addInt(String8("isVGS"), true);
     }
 
+    key = String8(ECHO_SUPRESSION);
+    if (param.get(key, value) == NO_ERROR) {
+        value = String8("yes");
+        param.add(key, value);
+    }
     LOGV("AudioHardware::getParameters() %s", param.toString().string());
     return param.toString();
 }
@@ -1052,6 +1140,7 @@ size_t AudioHardware::getInputBufferSize(uint32_t sampleRate, int format, int ch
         (format != AudioSystem::AMR_NB)      &&
         (format != AudioSystem::EVRC)      &&
         (format != AudioSystem::QCELP)  &&
+        (format != AudioSystem::VOIP_PCM_INPUT) &&
         (format != AudioSystem::AAC)){
         LOGW("getInputBufferSize bad format: %d", format);
         return 0;
@@ -1069,7 +1158,12 @@ size_t AudioHardware::getInputBufferSize(uint32_t sampleRate, int format, int ch
        return 350*channelCount;
     else if (format == AudioSystem::AAC)
        return 2048;
-    else {
+    else if ((format == AudioSystem::VOIP_PCM_INPUT) && (sampleRate == 8000))
+       return 320*channelCount;
+    else if ((format == AudioSystem::VOIP_PCM_INPUT) && (sampleRate == 16000))
+       return 640*channelCount;
+    else
+    {
         /*
             Return pcm record buffer size based on the sampling rate:
             If sampling rate >= 44.1 Khz, use 512 samples/channel pcm recording and
@@ -1095,6 +1189,7 @@ static status_t set_volume_rpc(uint32_t device,
 
 status_t AudioHardware::setVoiceVolume(float v)
 {
+    int session_id = 0;
     if (v < 0.0) {
         LOGW("setVoiceVolume(%f) under 0.0, assuming 0.0\n", v);
         v = 0.0;
@@ -1103,6 +1198,14 @@ status_t AudioHardware::setVoiceVolume(float v)
         v = 1.0;
     }
 
+    if(isStreamOnAndActive(VOICE_CALL)) {
+        session_id = voice_session_id;
+    } else if (isStreamOnAndActive(VOIP_CALL)) {
+        session_id = voip_session_id;
+    } else {
+        LOGE(" unknown stream ");
+        return -1;
+    }
     int vol = lrint(v * 100.0);
     // Voice volume levels from android are mapped to driver volume levels as follows.
     // 0 -> 5, 20 -> 4, 40 ->3, 60 -> 2, 80 -> 1, 100 -> 0
@@ -1110,11 +1213,11 @@ status_t AudioHardware::setVoiceVolume(float v)
     LOGD("setVoiceVolume(%f)\n", v);
     LOGI("Setting in-call volume to %d (available range is 5(MIN VOLUME)  to 0(MAX VOLUME)\n", vol);
 
-    if(msm_set_voice_rx_vol(vol)) {
+    if(msm_set_voice_rx_vol_ext(vol,session_id)) {
         LOGE("msm_set_voice_rx_vol(%d) failed errno = %d",vol,errno);
         return -1;
     }
-    LOGV("msm_set_voice_rx_vol(%d) succeeded",vol);
+    LOGV("msm_set_voice_rx_vol(%d) succeeded session_id %d",vol,session_id);
     return NO_ERROR;
 }
 
@@ -1314,12 +1417,16 @@ static status_t do_route_audio_rpc(uint32_t device,
             //Enable TX device
            if(new_tx_device !=INVALID_DEVICE && (enableDevice(new_tx_device,1) == -1))
                return -1;
+           voice_session_id = msm_get_voc_session(VOICE_SESSION_NAME);
+           if(voice_session_id <=0) {
+                LOGE("voice session invalid");
+                return 0;
+           }
+           msm_start_voice_ext(voice_session_id);
+           msm_set_voice_tx_mute_ext(voice_session_mute,voice_session_id);
+
            if(!isDeviceListEmpty())
                updateDeviceInfo(new_rx_device,new_tx_device);
-            // start Voice call
-            LOGD("Starting voice call and UnMuting the call");
-            msm_start_voice();
-            msm_set_voice_tx_mute(0);
             cur_rx = new_rx_device;
             cur_tx = new_tx_device;
             addToTable(0,cur_rx,cur_tx,VOICE_CALL,true);
@@ -1332,9 +1439,10 @@ static status_t do_route_audio_rpc(uint32_t device,
 
         // Ending voice call
         LOGD("Ending Voice call");
-        msm_end_voice();
+        msm_end_voice_ext(voice_session_id);
+        voice_session_id = 0;
 
-        if(temp->dev_id != INVALID_DEVICE && temp->dev_id_tx != INVALID_DEVICE) {
+        if((temp->dev_id != INVALID_DEVICE && temp->dev_id_tx != INVALID_DEVICE) && (!isStreamOn(VOIP_CALL))) {
            enableDevice(temp->dev_id,0);
            enableDevice(temp->dev_id_tx,0);
         }
@@ -1730,16 +1838,6 @@ status_t AudioHardware::disableFM()
     return NO_ERROR;
 }
 
-
-status_t AudioHardware::checkMicMute()
-{
-    Mutex::Autolock lock(mLock);
-    if (mMode != AudioSystem::MODE_IN_CALL) {
-        setMicMute_nosync(true);
-    }
-
-    return NO_ERROR;
-}
 
 status_t AudioHardware::dumpInternals(int fd, const Vector<String16>& args)
 {
@@ -2254,7 +2352,310 @@ status_t AudioHardware::AudioStreamOutMSM72xx::getRenderPosition(uint32_t *dspFr
 
 
 // ----------------------------------------------------------------------------
+// Audio Stream from DirectOutput thread
+// ----------------------------------------------------------------------------
 
+AudioHardware::AudioStreamOutDirect::AudioStreamOutDirect() :
+    mHardware(0), mFd(-1), mStartCount(0), mRetryCount(0), mStandby(true), mDevices(0)
+{
+}
+
+status_t AudioHardware::AudioStreamOutDirect::set(
+        AudioHardware* hw, uint32_t devices, int *pFormat, uint32_t *pChannels, uint32_t *pRate)
+{
+    int lFormat = pFormat ? *pFormat : 0;
+    uint32_t lChannels = pChannels ? *pChannels : 0;
+    uint32_t lRate = pRate ? *pRate : 0;
+
+    LOGV("set1  lFormat = %d lChannels= %u lRate = %u\n", lFormat, lChannels, lRate );
+    mHardware = hw;
+
+    // fix up defaults
+    if (lFormat == 0) lFormat = format();
+    if (lChannels == 0) lChannels = channels();
+    if (lRate == 0) lRate = sampleRate();
+
+    // check values
+    if ((lFormat != format()) ||
+        (lChannels != channels()) ||
+        (lRate != sampleRate())) {
+        if (pFormat) *pFormat = format();
+        if (pChannels) *pChannels = channels();
+        if (pRate) *pRate = sampleRate();
+        LOGE("  AudioStreamOutDirect::set return bad values\n");
+        return BAD_VALUE;
+    }
+
+    if (pFormat) *pFormat = lFormat;
+    if (pChannels) *pChannels = lChannels;
+    if (pRate) *pRate = lRate;
+
+    mDevices = devices;
+
+    if((voip_session_id <= 0)) {
+        voip_session_id = msm_get_voc_session(VOIP_SESSION_NAME);
+    }
+    mHardware->mNumVoipStreams++;
+    return NO_ERROR;
+}
+
+AudioHardware::AudioStreamOutDirect::~AudioStreamOutDirect()
+{
+    LOGV("AudioStreamOutDirect destructor");
+    standby();
+    if (mHardware->mNumVoipStreams)
+        mHardware->mNumVoipStreams--;
+}
+
+ssize_t AudioHardware::AudioStreamOutDirect::write(const void* buffer, size_t bytes)
+{
+    status_t status = NO_INIT;
+    size_t count = bytes;
+    const uint8_t* p = static_cast<const uint8_t*>(buffer);
+    unsigned short dec_id = INVALID_DEVICE;
+
+    if (mStandby) {
+        if(mHardware->mVoipFd >= 0) {
+                mFd = mHardware->mVoipFd;
+        }
+        else {
+            // open driver
+            LOGV("open mvs driver");
+            status = ::open(MVS_DEVICE, /*O_WRONLY*/ O_RDWR);
+            if (status < 0) {
+                LOGE("Cannot open %s errno: %d",MVS_DEVICE, errno);
+                goto Error;
+            }
+            mFd = status;
+            mHardware->mVoipFd = mFd;
+            // configuration
+            LOGV("get mvs config");
+            struct msm_audio_mvs_config mvs_config;
+            status = ioctl(mFd, AUDIO_GET_MVS_CONFIG, &mvs_config);
+            if (status < 0) {
+               LOGE("Cannot read mvs config");
+               goto Error;
+            }
+
+            LOGV("set mvs config");
+            mvs_config.mvs_mode = MVS_MODE_PCM;
+            status = ioctl(mFd, AUDIO_SET_MVS_CONFIG, &mvs_config);
+            if (status < 0) {
+                LOGE("Cannot set mvs config");
+                goto Error;
+            }
+
+            LOGV("start mvs config");
+            status = ioctl(mFd, AUDIO_START, 0);
+            if (status < 0) {
+                LOGE("Cannot start mvs driver");
+                goto Error;
+            }
+
+            // fill 2 buffers before AUDIO_START
+            mStartCount = AUDIO_HW_NUM_OUT_BUF;
+            mStandby = false;
+            //Routing Voip
+            if ((cur_rx != INVALID_DEVICE) && (cur_tx != INVALID_DEVICE))
+            {
+                LOGV("Starting voip call on Rx %d and Tx %d device", DEV_ID(cur_rx), DEV_ID(cur_tx));
+                msm_route_voice(DEV_ID(cur_rx),DEV_ID(cur_tx), 1);
+            }
+            else {
+               return -1;
+            }
+
+            //Enable RX device
+            if(cur_rx != INVALID_DEVICE && (enableDevice(cur_rx,1) == -1))
+            {
+               return -1;
+            }
+
+            //Enable TX device
+            if(cur_tx != INVALID_DEVICE&&(enableDevice(cur_tx,1) == -1))
+            {
+               return -1;
+            }
+
+            // voip calibration
+            acdb_loader_send_voice_cal(ACDB_ID(cur_rx),ACDB_ID(cur_tx));
+
+            // start Voip call
+            LOGD("Starting voip call and UnMuting the call");
+            msm_start_voice_ext(voip_session_id);
+            msm_set_voice_tx_mute_ext(voip_session_mute,voip_session_id);
+            if(!isDeviceListEmpty())
+                updateDeviceInfo(cur_rx,cur_tx);
+            addToTable(0,cur_rx,cur_tx,VOIP_CALL,true);
+        }
+    }
+    struct msm_audio_mvs_frame audio_mvs_frame;
+    audio_mvs_frame.frame_type = 0;
+    while (count) {
+        audio_mvs_frame.len = count;
+        memcpy(&audio_mvs_frame.voc_pkt, p, count);
+        size_t written = ::write(mFd, &audio_mvs_frame, sizeof(audio_mvs_frame));
+        LOGV(" mvs bytes count = %d written : %d \n", count, written);
+        if (written == 0) {
+            count -= sizeof(audio_mvs_frame.voc_pkt);
+            p += sizeof(audio_mvs_frame.voc_pkt);
+        } else {
+            if (errno != EAGAIN) return written;
+            mRetryCount++;
+            LOGW("EAGAIN - retry");
+        }
+    }
+
+    // start audio after we fill 2 buffers
+    if (mStartCount) {
+        if (--mStartCount == 0) {
+            if(ioctl(mFd, AUDIO_GET_SESSION_ID, &dec_id)) {
+                LOGE("AUDIO_GET_SESSION_ID failed*********");
+                return 0;
+            }
+            LOGD("write(): dec_id = %d cur_rx = %d\n",dec_id,cur_rx);
+            if(cur_rx == INVALID_DEVICE) {
+                //return 0; //temporary fix until team upmerges code to froyo tip
+                cur_rx = 0;
+                cur_tx = 1;
+            }
+        }
+    }
+    bytes = sizeof(audio_mvs_frame.voc_pkt);
+    return bytes;
+
+Error:
+LOGE("  write Error \n");
+    if (mFd >= 0) {
+        ::close(mFd);
+        mFd = -1;
+    }
+    // Simulate audio output timing in case of error
+    usleep(bytes * 1000000 / frameSize() / sampleRate());
+
+    return status;
+}
+
+status_t AudioHardware::AudioStreamOutDirect::standby()
+{
+    Routing_table* temp = NULL;
+    LOGD("AudioStreamOutDirect::standby()");
+    status_t status = NO_ERROR;
+    int ret = 0;
+
+    LOGV(" AudioStreamOutDirect::standby mHardware->mNumVoipStreams = %d mFd = %d\n", mHardware->mNumVoipStreams, mFd);
+    if (mFd >= 0 && (mHardware->mNumVoipStreams == 1)) {
+        ret = msm_end_voice_ext(voip_session_id);
+        if (ret < 0)
+                LOGE("Error %d ending voip\n", ret);
+
+        temp = getNodeByStreamType(VOIP_CALL);
+        if(temp == NULL)
+        {
+            LOGE("VOIP: Going to disable RX/TX return 0");
+            return 0;
+        }
+
+        if((temp->dev_id != INVALID_DEVICE && temp->dev_id_tx != INVALID_DEVICE)&& (!isStreamOn(VOICE_CALL))) {
+            LOGE(" Streamout: disable VOIP rx tx ");
+           enableDevice(temp->dev_id,0);
+           enableDevice(temp->dev_id_tx,0);
+        }
+        deleteFromTable(VOIP_CALL);
+       if (mFd >= 0) {
+           ret = ioctl(mFd, AUDIO_STOP, NULL);
+           LOGE("MVS stop returned %d \n", ret);
+           ::close(mFd);
+           mFd = mHardware->mVoipFd = -1;
+           LOGV("driver closed");
+           voip_session_id = 0;
+       }
+   }
+    mStandby = true;
+    return status;
+}
+
+status_t AudioHardware::AudioStreamOutDirect::dump(int fd, const Vector<String16>& args)
+{
+    const size_t SIZE = 256;
+    char buffer[SIZE];
+    String8 result;
+    result.append("AudioStreamOutDirect::dump\n");
+    snprintf(buffer, SIZE, "\tsample rate: %d\n", sampleRate());
+    result.append(buffer);
+    snprintf(buffer, SIZE, "\tbuffer size: %d\n", bufferSize());
+    result.append(buffer);
+    snprintf(buffer, SIZE, "\tchannels: %d\n", channels());
+    result.append(buffer);
+    snprintf(buffer, SIZE, "\tformat: %d\n", format());
+    result.append(buffer);
+    snprintf(buffer, SIZE, "\tmHardware: %p\n", mHardware);
+    result.append(buffer);
+    snprintf(buffer, SIZE, "\tmFd: %d\n", mFd);
+    result.append(buffer);
+    snprintf(buffer, SIZE, "\tmStartCount: %d\n", mStartCount);
+    result.append(buffer);
+    snprintf(buffer, SIZE, "\tmRetryCount: %d\n", mRetryCount);
+    result.append(buffer);
+    snprintf(buffer, SIZE, "\tmStandby: %s\n", mStandby? "true": "false");
+    result.append(buffer);
+    ::write(fd, result.string(), result.size());
+    return NO_ERROR;
+}
+
+bool AudioHardware::AudioStreamOutDirect::checkStandby()
+{
+    return mStandby;
+}
+
+
+status_t AudioHardware::AudioStreamOutDirect::setParameters(const String8& keyValuePairs)
+{
+    AudioParameter param = AudioParameter(keyValuePairs);
+    String8 key = String8(AudioParameter::keyRouting);
+    status_t status = NO_ERROR;
+    int device;
+    LOGV("AudioStreamOutDirect::setParameters() %s", keyValuePairs.string());
+
+    if (param.getInt(key, device) == NO_ERROR) {
+        mDevices = device;
+        LOGV("set output routing %x", mDevices);
+        status = mHardware->doRouting(NULL);
+        param.remove(key);
+    }
+
+    if (param.size()) {
+        status = BAD_VALUE;
+    }
+    return status;
+}
+
+String8 AudioHardware::AudioStreamOutDirect::getParameters(const String8& keys)
+{
+    AudioParameter param = AudioParameter(keys);
+    String8 value;
+    String8 key = String8(AudioParameter::keyRouting);
+
+    if (param.get(key, value) == NO_ERROR) {
+        LOGV("get routing %x", mDevices);
+        param.addInt(key, (int)mDevices);
+    }
+
+    LOGV("AudioStreamOutDirect::getParameters() %s", param.toString().string());
+    return param.toString();
+}
+
+status_t AudioHardware::AudioStreamOutDirect::getRenderPosition(uint32_t *dspFrames)
+{
+    //TODO: enable when supported by driver
+    return INVALID_OPERATION;
+}
+
+// End AudioStreamOutDirect
+//.----------------------------------------------------------------------------
+
+
+//.----------------------------------------------------------------------------
 AudioHardware::AudioStreamInMSM72xx::AudioStreamInMSM72xx() :
     mHardware(0), mFd(-1), mState(AUDIO_INPUT_CLOSED), mRetryCount(0),
     mFormat(AUDIO_HW_IN_FORMAT), mChannels(AUDIO_HW_IN_CHANNELS),
@@ -2289,11 +2690,13 @@ status_t AudioHardware::AudioStreamInMSM72xx::set(
     uint32_t rate = hw->getInputSampleRate(*pRate);
     if (rate != *pRate) {
         *pRate = rate;
+        LOGE(" sample rate does not match\n");
         return BAD_VALUE;
     }
 
     if (pChannels == 0 || (*pChannels & (AudioSystem::CHANNEL_IN_MONO | AudioSystem::CHANNEL_IN_STEREO)) == 0) {
         *pChannels = AUDIO_HW_IN_CHANNELS;
+        LOGE(" Channel count does not match\n");
         return BAD_VALUE;
     }
 
@@ -2448,16 +2851,16 @@ status_t AudioHardware::AudioStreamInMSM72xx::set(
             }
         }
 
-	if(vr_enable && dualmic_enabled) {
-		int audpre_mask = 0;
-		audpre_mask = FLUENCE_ENABLE;
+    if(vr_enable && dualmic_enabled) {
+        int audpre_mask = 0;
+        audpre_mask = FLUENCE_ENABLE;
 
-		LOGV("enable fluence");
-		if (ioctl(mFd, AUDIO_ENABLE_AUDPRE, &audpre_mask)) {
-			LOGV("cannot write audio config");
-			goto Error;
-		}
-	}
+        LOGV("enable fluence");
+        if (ioctl(mFd, AUDIO_ENABLE_AUDPRE, &audpre_mask)) {
+            LOGV("cannot write audio config");
+            goto Error;
+        }
+     }
     }
     else if (*pFormat == AudioSystem::EVRC)
     {
@@ -3016,7 +3419,6 @@ status_t AudioHardware::AudioStreamInMSM72xx::standby()
                 mHardware->mNumPcmRec --;
             }
         }
-        //mHardware->checkMicMute();
         mState = AUDIO_INPUT_CLOSED;
     }
     if (mFmRec == FM_A2DP_REC) {
@@ -3152,6 +3554,366 @@ AudioHardware::AudioStreamInMSM72xx *AudioHardware::getActiveInput_l()
     return NULL;
 }
 // ----------------------------------------------------------------------------
+
+
+//  VOIP stream class
+//.----------------------------------------------------------------------------
+AudioHardware::AudioStreamInVoip::AudioStreamInVoip() :
+    mHardware(0), mFd(-1), mState(AUDIO_INPUT_CLOSED), mRetryCount(0),
+    mFormat(AUDIO_HW_IN_FORMAT), mChannels(AUDIO_HW_IN_CHANNELS),
+    mSampleRate(AUDIO_HW_IN_SAMPLERATE), mBufferSize(AUDIO_HW_IN_VOIP_BUFFERSIZE),
+    mAcoustics((AudioSystem::audio_in_acoustics)0), mDevices(0)
+{
+}
+
+status_t AudioHardware::AudioStreamInVoip::set(
+        AudioHardware* hw, uint32_t devices, int *pFormat, uint32_t *pChannels, uint32_t *pRate,
+        AudioSystem::audio_in_acoustics acoustic_flags)
+{
+    LOGV(" AudioHardware::AudioStreamInVoip::set devices = %u format = %d pChannels = %u Rate = %u \n",
+         devices, *pFormat, *pChannels, *pRate);
+    LOGV("AudioStreamInVoip cur_rx %d, cur_tx %d" ,cur_rx,cur_tx);
+    if ((pFormat == 0) ||
+        ((*pFormat != AUDIO_HW_IN_FORMAT) &&
+         (*pFormat != AudioSystem::AMR_NB) &&
+         (*pFormat != AudioSystem::EVRC)))
+    {
+        *pFormat = AUDIO_HW_IN_FORMAT;
+        return BAD_VALUE;
+    }
+
+    if (pRate == 0) {
+        return BAD_VALUE;
+    }
+    uint32_t rate = hw->getInputSampleRate(*pRate);
+    if (rate != *pRate) {
+        *pRate = rate;
+        LOGE(" sample rate does not match\n");
+        return BAD_VALUE;
+    }
+
+    if (pChannels == 0 || (*pChannels & (AudioSystem::CHANNEL_IN_MONO)) == 0) {
+        *pChannels = AUDIO_HW_IN_CHANNELS;
+        LOGE(" Channle count does not match\n");
+        return BAD_VALUE;
+    }
+
+    mHardware = hw;
+
+    LOGV("AudioStreamInVoip::set(%d, %d, %u)", *pFormat, *pChannels, *pRate);
+    if (mFd >= 0) {
+        LOGE("Audio record already open");
+        return -EPERM;
+    }
+
+        status_t status = NO_INIT;
+        // open driver
+        LOGV("Check if driver is open");
+        if(mHardware->mVoipFd >= 0) {
+            mFd = mHardware->mVoipFd;
+        }
+        else {
+            LOGE("open mvs driver");
+            status = ::open(MVS_DEVICE, /*O_WRONLY*/ O_RDWR);
+            if (status < 0) {
+                LOGE("Cannot open %s errno: %d",MVS_DEVICE, errno);
+                goto Error;
+            }
+            mFd = status;
+            LOGE("VOPIstreamin : Save the fd \n");
+            mHardware->mVoipFd = mFd;
+	    // Increment voip stream count
+            mHardware->mNumVoipStreams++;
+            LOGV(" input stream set mHardware->mNumVoipStreams = %d \n", mHardware->mNumVoipStreams);
+
+            // configuration
+            LOGV("get mvs config");
+            struct msm_audio_mvs_config mvs_config;
+            status = ioctl(mFd, AUDIO_GET_MVS_CONFIG, &mvs_config);
+            if (status < 0) {
+               LOGE("Cannot read mvs config");
+               goto Error;
+            }
+
+            LOGV("set mvs config");
+            mvs_config.mvs_mode = MVS_MODE_PCM;
+            status = ioctl(mFd, AUDIO_SET_MVS_CONFIG, &mvs_config);
+            if (status < 0) {
+                LOGE("Cannot set mvs config");
+                goto Error;
+            }
+
+            LOGV("start mvs");
+            status = ioctl(mFd, AUDIO_START, 0);
+            if (status < 0) {
+                LOGE("Cannot start mvs driver");
+                goto Error;
+            }
+
+            LOGV("Going to enable RX/TX device for voice stream");
+            // Routing Voip
+           if ( (cur_rx != INVALID_DEVICE) && (cur_tx != INVALID_DEVICE))
+           {
+               LOGV("Starting voip on Rx %d and Tx %d device", DEV_ID(new_rx_device), DEV_ID(new_tx_device));
+               msm_route_voice(DEV_ID(cur_rx),DEV_ID(cur_tx), 1);
+           }
+           else
+           {
+               return -1;
+           }
+
+           if(cur_rx != INVALID_DEVICE && (enableDevice(cur_rx,1) == -1))
+           {
+               LOGE(" Enable device for cur_rx failed \n");
+               return -1;
+           }
+
+           if(cur_tx != INVALID_DEVICE&&(enableDevice(cur_tx,1) == -1))
+           {
+               LOGE(" Enable device for cur_tx failed \n");
+               return -1;
+           }
+
+           // voice calibration
+           acdb_loader_send_voice_cal(ACDB_ID(cur_rx),ACDB_ID(cur_tx));
+
+           // start Voice call
+           if(voip_session_id <= 0) {
+                voip_session_id = msm_get_voc_session(VOIP_SESSION_NAME);
+           }
+           LOGD("Starting voip call and UnMuting the call");
+           msm_start_voice_ext(voip_session_id);
+           msm_set_voice_tx_mute_ext(voip_session_mute,voip_session_id);
+           if(!isDeviceListEmpty())
+                updateDeviceInfo(cur_rx,cur_tx);
+           addToTable(0,cur_rx,cur_tx,VOIP_CALL,true);
+    }
+    mFormat =  *pFormat;
+    mChannels = *pChannels;
+    mSampleRate = *pRate;
+    if(mSampleRate == 8000)
+       mBufferSize = 320;
+    else if(mSampleRate == 16000)
+       mBufferSize = 640;
+    else
+    {
+       LOGE(" unsupported sample rate");
+       return -1;
+    }
+
+	 LOGV(" AudioHardware::AudioStreamInVoip::set after configuring devices = %u format = %d pChannels = %u Rate = %u \n",
+         devices, mFormat, mChannels, mSampleRate);
+
+    LOGV(" Set state  AUDIO_INPUT_OPENED\n");
+    mState = AUDIO_INPUT_OPENED;
+
+    if (!acoustic)
+        return NO_ERROR;
+
+     return NO_ERROR;
+
+Error:
+    if (mFd >= 0) {
+        ::close(mFd);
+        mFd = -1;
+    }
+    LOGE("Error : ret status \n");
+    return status;
+}
+
+AudioHardware::AudioStreamInVoip::~AudioStreamInVoip()
+{
+    LOGV("AudioStreamInVoip destructor");
+    standby();
+    if (mHardware->mNumVoipStreams)
+        mHardware->mNumVoipStreams--;
+}
+
+ssize_t AudioHardware::AudioStreamInVoip::read( void* buffer, ssize_t bytes)
+{
+    unsigned short dec_id = INVALID_DEVICE;
+    LOGV("AudioStreamInVoip::read(%p, %ld)", buffer, bytes);
+    if (!mHardware) return -1;
+
+    size_t count = bytes;
+    size_t  aac_framesize= bytes;
+    uint8_t* p = static_cast<uint8_t*>(buffer);
+    uint32_t* recogPtr = (uint32_t *)p;
+    uint16_t* frameCountPtr;
+    uint16_t* frameSizePtr;
+    if (mState < AUDIO_INPUT_OPENED) {
+       LOGE(" reopen the device \n");
+        AudioHardware *hw = mHardware;
+        hw->mLock.lock();
+        status_t status = set(hw, mDevices, &mFormat, &mChannels, &mSampleRate, mAcoustics);
+        if (status != NO_ERROR) {
+            hw->mLock.unlock();
+            return -1;
+        }
+        hw->mLock.unlock();
+        mState = AUDIO_INPUT_STARTED;
+        bytes = 0;
+  } else {
+      LOGE("AudioStreamInVoip::read : device is already open \n");
+  }
+
+
+  if(mFormat == AUDIO_HW_IN_FORMAT)
+  {
+      if(count < mBufferSize) {
+          LOGE("read:: read size requested is less than min input buffer size");
+          return 0;
+      }
+
+      struct msm_audio_mvs_frame audio_mvs_frame;
+      audio_mvs_frame.frame_type = 0;
+      while (count >= mBufferSize) {
+          audio_mvs_frame.len = count;
+          LOGV("Calling read count = %u mBufferSize = %u\n",count, mBufferSize );
+          int bytesRead = ::read(mFd, &audio_mvs_frame, sizeof(audio_mvs_frame));
+          LOGV("read_bytes = %d mvs bytes written : %d \n", bytesRead,written);
+          if (bytesRead > 0) {
+              memcpy(buffer,&audio_mvs_frame.voc_pkt, count);
+              count -= sizeof(audio_mvs_frame.voc_pkt);
+              p += sizeof(audio_mvs_frame.voc_pkt);
+              bytes += sizeof(audio_mvs_frame.voc_pkt);
+              if(!mFirstread) {
+                  mFirstread = true;
+                  break;
+              }
+              } else {
+                  LOGE("retry read count = %d buffersize = %d\n", count, mBufferSize);
+                  if (errno != EAGAIN) return bytesRead;
+                  mRetryCount++;
+                  LOGW("EAGAIN - retrying");
+              }
+      }
+  }
+  return bytes;
+}
+
+status_t AudioHardware::AudioStreamInVoip::standby()
+{
+    bool isDriverClosed = false;
+    Routing_table* temp = NULL;
+    if (!mHardware) return -1;
+    LOGV(" AudioStreamInVoip::standby = %d \n", mHardware->mNumVoipStreams);
+    if (mState > AUDIO_INPUT_CLOSED && (mHardware->mNumVoipStreams == 1)) {
+         LOGE(" closing mvs driver\n");
+         //Mute and disable the device.
+         int ret = 0;
+         ret = msm_end_voice_ext(voip_session_id);
+         if (ret < 0)
+                 LOGE("Error %d ending voice\n", ret);
+        temp = getNodeByStreamType(VOIP_CALL);
+        if(temp == NULL)
+        {
+            LOGE("VOIPin: Going to disable RX/TX return 0");
+            return 0;
+        }
+
+        if((temp->dev_id != INVALID_DEVICE && temp->dev_id_tx != INVALID_DEVICE)&& (!isStreamOn(VOICE_CALL))) {
+           enableDevice(temp->dev_id,0);
+           enableDevice(temp->dev_id_tx,0);
+           LOGE("VOIPin: disable voip rx tx");
+        }
+        deleteFromTable(VOIP_CALL);
+         if (mFd >= 0) {
+            ret = ioctl(mFd, AUDIO_STOP, NULL);
+            LOGE("MVS stop returned %d \n", ret);
+            ::close(mFd);
+            mFd = mHardware->mVoipFd = -1;
+            LOGV("driver closed");
+            isDriverClosed = true;
+            voip_session_id = 0;
+        }
+        mState = AUDIO_INPUT_CLOSED;
+    }
+    return NO_ERROR;
+}
+
+status_t AudioHardware::AudioStreamInVoip::dump(int fd, const Vector<String16>& args)
+{
+    const size_t SIZE = 256;
+    char buffer[SIZE];
+    String8 result;
+    result.append("AudioStreamInVoip::dump\n");
+    snprintf(buffer, SIZE, "\tsample rate: %d\n", sampleRate());
+    result.append(buffer);
+    snprintf(buffer, SIZE, "\tbuffer size: %d\n", bufferSize());
+    result.append(buffer);
+    snprintf(buffer, SIZE, "\tchannels: %d\n", channels());
+    result.append(buffer);
+    snprintf(buffer, SIZE, "\tformat: %d\n", format());
+    result.append(buffer);
+    snprintf(buffer, SIZE, "\tmHardware: %p\n", mHardware);
+    result.append(buffer);
+    snprintf(buffer, SIZE, "\tmFd count: %d\n", mFd);
+    result.append(buffer);
+    snprintf(buffer, SIZE, "\tmState: %d\n", mState);
+    result.append(buffer);
+    snprintf(buffer, SIZE, "\tmRetryCount: %d\n", mRetryCount);
+    result.append(buffer);
+    ::write(fd, result.string(), result.size());
+    return NO_ERROR;
+}
+
+status_t AudioHardware::AudioStreamInVoip::setParameters(const String8& keyValuePairs)
+{
+    AudioParameter param = AudioParameter(keyValuePairs);
+    String8 key = String8(AudioParameter::keyRouting);
+    status_t status = NO_ERROR;
+    int device;
+    LOGV("AudioStreamInVoip::setParameters() %s", keyValuePairs.string());
+
+    if (param.getInt(key, device) == NO_ERROR) {
+        LOGV("set input routing %x", device);
+        if (device & (device - 1)) {
+            status = BAD_VALUE;
+        } else {
+            mDevices = device;
+            status = mHardware->doRouting(this);
+        }
+        param.remove(key);
+    }
+
+    if (param.size()) {
+        status = BAD_VALUE;
+    }
+    return status;
+}
+
+String8 AudioHardware::AudioStreamInVoip::getParameters(const String8& keys)
+{
+    AudioParameter param = AudioParameter(keys);
+    String8 value;
+    String8 key = String8(AudioParameter::keyRouting);
+
+    if (param.get(key, value) == NO_ERROR) {
+        LOGV("get routing %x", mDevices);
+        param.addInt(key, (int)mDevices);
+    }
+
+    LOGV("AudioStreamInVoip::getParameters() %s", param.toString().string());
+    return param.toString();
+}
+
+// getActiveInput_l() must be called with mLock held
+AudioHardware::AudioStreamInVoip*AudioHardware::getActiveVoipInput_l()
+{
+    for (size_t i = 0; i < mVoipInputs.size(); i++) {
+        // return first input found not being in standby mode
+        // as only one input can be in this state
+        if (mVoipInputs[i]->state() > AudioStreamInVoip::AUDIO_INPUT_CLOSED) {
+            return mVoipInputs[i];
+        }
+    }
+
+    return NULL;
+}
+// ---------------------------------------------------------------------------
+//  VOIP stream class end
+
 
 extern "C" AudioHardwareInterface* createAudioHardware(void) {
     return new AudioHardware();
