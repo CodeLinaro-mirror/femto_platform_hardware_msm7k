@@ -81,6 +81,7 @@ typedef struct card_mctrl {
 
 /* identifier node structure for identifier list*/
 struct snd_ucm_ident_node {
+    int active;
     char *ident;
     struct snd_ucm_ident_node *next;
 };
@@ -1142,12 +1143,14 @@ static struct use_case_verb use_case_verb_list[] = {
 };
 
 /* List utility functions for maintaining enabled devices and modifiers */
-int snd_ucm_add_ident_to_list(struct snd_ucm_ident_node **head, const char *value);
-char *snd_ucm_get_value_at_index(struct snd_ucm_ident_node *head, int index);
-int snd_ucm_get_size_of_list(struct snd_ucm_ident_node *head);
-int snd_ucm_del_ident_from_list(struct snd_ucm_ident_node **head, const char *value);
-int snd_ucm_free_list(struct snd_ucm_ident_node **head);
-void snd_ucm_print_list(struct snd_ucm_ident_node *head);
+static int snd_ucm_add_ident_to_list(struct snd_ucm_ident_node **head, const char *value);
+static char *snd_ucm_get_value_at_index(struct snd_ucm_ident_node *head, int index);
+static int snd_ucm_get_size_of_list(struct snd_ucm_ident_node *head);
+static int snd_ucm_del_ident_from_list(struct snd_ucm_ident_node **head, const char *value);
+static int snd_ucm_free_list(struct snd_ucm_ident_node **head);
+static void snd_ucm_print_list(struct snd_ucm_ident_node *head);
+static void snd_ucm_set_status_at_index(struct snd_ucm_ident_node *head, const char *ident, int status);
+static int snd_ucm_get_status_at_index(struct snd_ucm_ident_node *head, const char *ident);
 
 #ifdef __cplusplus
 }

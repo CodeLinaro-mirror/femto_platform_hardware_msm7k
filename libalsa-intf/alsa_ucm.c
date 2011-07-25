@@ -372,7 +372,7 @@ int snd_use_case_geti(snd_use_case_mgr_t *uc_mgr,
     return ret;
 }
 
-int snd_use_case_apply_voice_acdb(snd_use_case_mgr_t *uc_mgr, int use_case_index)
+static int snd_use_case_apply_voice_acdb(snd_use_case_mgr_t *uc_mgr, int use_case_index)
 {
     int list_size, index, ret = 0, voice_acdb = 0, rx_id, tx_id;
     char *ident_value;
@@ -447,7 +447,7 @@ int snd_use_case_apply_voice_acdb(snd_use_case_mgr_t *uc_mgr, int use_case_index
  * use_case - use case name
  * return 0 on sucess, otherwise a negative error code
  */
-int snd_use_case_apply_mixer_controls(snd_use_case_mgr_t *uc_mgr,
+static int snd_use_case_apply_mixer_controls(snd_use_case_mgr_t *uc_mgr,
                 const char *use_case, int enable)
 {
     struct mixer_ctl *ctl;
@@ -548,7 +548,7 @@ int snd_use_case_apply_mixer_controls(snd_use_case_mgr_t *uc_mgr,
  * enable - 1 for enable and 0 for disable
  * return 0 on sucess, otherwise a negative error code
  */
-int snd_use_case_ident_set_controls_for_all_devices(snd_use_case_mgr_t *uc_mgr,
+static int snd_use_case_ident_set_controls_for_all_devices(snd_use_case_mgr_t *uc_mgr,
     const char *ident, int enable)
 {
     char *current_device, *use_case;
@@ -569,6 +569,8 @@ int snd_use_case_ident_set_controls_for_all_devices(snd_use_case_mgr_t *uc_mgr,
             }
             if (enable && !ret) {
                 ret = snd_use_case_apply_mixer_controls(uc_mgr, current_device, enable);
+                if (!ret)
+                    snd_ucm_set_status_at_index(uc_mgr->card_ctxt_ptr->dev_list_head, current_device, enable);
             }
             free(current_device);
         }
@@ -582,7 +584,7 @@ int snd_use_case_ident_set_controls_for_all_devices(snd_use_case_mgr_t *uc_mgr,
  * enable - 1 for enable and 0 for disable
  * return 0 on sucess, otherwise a negative error code
  */
-int snd_use_case_set_device_for_all_ident(snd_use_case_mgr_t *uc_mgr,
+static int snd_use_case_set_device_for_all_ident(snd_use_case_mgr_t *uc_mgr,
     const char *device, int enable)
 {
     char *ident_value, *use_case;
@@ -620,8 +622,11 @@ int snd_use_case_set_device_for_all_ident(snd_use_case_mgr_t *uc_mgr,
         free(use_case);
         free(ident_value);
     }
-    if (!enable || (enable && !flag))
+    if (!enable || (enable && !flag)) {
         ret = snd_use_case_apply_mixer_controls(uc_mgr, device, enable);
+        if (!ret)
+            snd_ucm_set_status_at_index(uc_mgr->card_ctxt_ptr->dev_list_head, device, enable);
+    }
     return ret;
 }
 
@@ -630,7 +635,7 @@ int snd_use_case_set_device_for_all_ident(snd_use_case_mgr_t *uc_mgr,
  * device - device name
  * return 1 if valid and 0 if device can be disabled
  */
-int snd_use_case_check_device_for_disable(snd_use_case_mgr_t *uc_mgr, const char *device)
+static int snd_use_case_check_device_for_disable(snd_use_case_mgr_t *uc_mgr, const char *device)
 {
     char *ident_value, *use_case;
     int list_size, index = 0, case_index = 0, ret = 0;
@@ -823,18 +828,23 @@ int snd_use_case_set(snd_use_case_mgr_t *uc_mgr,
                 ret = 0;
             }
         } else {
-            ret = snd_use_case_check_device_for_disable(uc_mgr, value);
-            if (ret == 0) {
-                ret = snd_ucm_del_ident_from_list(&uc_mgr->card_ctxt_ptr->dev_list_head, value);
-                if (ret < 0) {
-                    LOGE("Invalid device: Device not part of enabled device list");
-                } else {
-                    LOGV("disdev: device value to be disabled: %s", value);
-                    /* Apply Mixer controls for corresponding device and modifier */
-                    ret = snd_use_case_apply_mixer_controls(uc_mgr, value, 0);
-                }
+            ret = snd_ucm_get_status_at_index(uc_mgr->card_ctxt_ptr->dev_list_head, value);
+            if ((ret < 0) || (ret == 0)) {
+                LOGV("disdev: device %s not enabled or not active, no need to disable", value);
             } else {
-                LOGV("Valid use cases exists for device %s, ignoring disable command", value);
+                ret = snd_use_case_check_device_for_disable(uc_mgr, value);
+                if (ret == 0) {
+                    ret = snd_ucm_del_ident_from_list(&uc_mgr->card_ctxt_ptr->dev_list_head, value);
+                    if (ret < 0) {
+                        LOGE("Invalid device: Device not part of enabled device list");
+                    } else {
+                        LOGV("disdev: device value to be disabled: %s", value);
+                        /* Apply Mixer controls for corresponding device and modifier */
+                        ret = snd_use_case_apply_mixer_controls(uc_mgr, value, 0);
+                    }
+                } else {
+                    LOGV("Valid use cases exists for device %s, ignoring disable command", value);
+                }
             }
         }
     } else if (!strcmp(identifier, "_enamod")) {
@@ -1070,7 +1080,7 @@ int snd_use_case_mgr_reset(snd_use_case_mgr_t *uc_mgr)
  * value - node value that needs to be added
  * Returns 0 on sucess, negative error code otherwise
  */
-int snd_ucm_add_ident_to_list(struct snd_ucm_ident_node **head, const char *value)
+static int snd_ucm_add_ident_to_list(struct snd_ucm_ident_node **head, const char *value)
 {
     struct snd_ucm_ident_node *temp, *node;
 
@@ -1087,6 +1097,7 @@ int snd_ucm_add_ident_to_list(struct snd_ucm_ident_node **head, const char *valu
             return -ENOMEM;
         } else {
             strcpy(node->ident, value);
+            node->active = 0;
         }
     }
     if (*head == NULL) {
@@ -1102,12 +1113,53 @@ int snd_ucm_add_ident_to_list(struct snd_ucm_ident_node **head, const char *valu
     return 0;
 }
 
+/* Get the status of identifier at particulare index of the list
+ * head - list head
+ * ident - identifier value for which status needs to be get
+ * status - status to be set (1 - active, 0 - inactive)
+ */
+static int snd_ucm_get_status_at_index(struct snd_ucm_ident_node *head, const char *ident)
+{
+    while (head != NULL) {
+        if(!strcmp(ident, head->ident)) {
+            break;
+        }
+        head = head->next;
+    }
+    if (head == NULL) {
+        LOGE("Element not found to get the status");
+    } else {
+        return(head->active);
+    }
+    return -EINVAL;
+}
+
+/* Set the status of identifier at particulare index of the list
+ * head - list head
+ * ident - identifier value for which status needs to be set
+ * status - status to be set (1 - active, 0 - inactive)
+ */
+static void snd_ucm_set_status_at_index(struct snd_ucm_ident_node *head, const char *ident, int status)
+{
+    while (head != NULL) {
+        if(!strcmp(ident, head->ident)) {
+            break;
+        }
+        head = head->next;
+    }
+    if (head == NULL) {
+        LOGE("Element not found to set the status");
+    } else {
+        head->active = status;
+    }
+}
+
 /* Get the identifier value at particulare index of the list
  * head - list head
  * index - node index value
  * Returns node idetifier value at index on sucess, NULL otherwise
  */
-char *snd_ucm_get_value_at_index(struct snd_ucm_ident_node *head, int index)
+static char *snd_ucm_get_value_at_index(struct snd_ucm_ident_node *head, int index)
 {
     if (head == NULL) {
         LOGV("Empty list");
@@ -1131,7 +1183,7 @@ char *snd_ucm_get_value_at_index(struct snd_ucm_ident_node *head, int index)
  * head - list head
  * Returns size of list on sucess, negative error code otherwise
  */
-int snd_ucm_get_size_of_list(struct snd_ucm_ident_node *head)
+static int snd_ucm_get_size_of_list(struct snd_ucm_ident_node *head)
 {
     int index = 0;
 
@@ -1148,7 +1200,7 @@ int snd_ucm_get_size_of_list(struct snd_ucm_ident_node *head)
     return (index+1);
 }
 
-void snd_ucm_print_list(struct snd_ucm_ident_node *head)
+static void snd_ucm_print_list(struct snd_ucm_ident_node *head)
 {
     int index = 0;
 
@@ -1172,7 +1224,7 @@ void snd_ucm_print_list(struct snd_ucm_ident_node *head)
  * Returns 0 on sucess, negative error code otherwise
  *
  */
-int snd_ucm_del_ident_from_list(struct snd_ucm_ident_node **head, const char *value)
+static int snd_ucm_del_ident_from_list(struct snd_ucm_ident_node **head, const char *value)
 {
     struct snd_ucm_ident_node *temp1, *temp2;
     int ret = -EINVAL;
@@ -1203,6 +1255,7 @@ int snd_ucm_del_ident_from_list(struct snd_ucm_ident_node **head, const char *va
         temp2->next = NULL;
         free(temp2->ident);
         temp2->ident = NULL;
+        temp2->active = 0;
         free(temp2);
         temp2 = NULL;
     }
