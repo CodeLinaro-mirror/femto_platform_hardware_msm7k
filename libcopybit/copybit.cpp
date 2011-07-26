@@ -400,7 +400,7 @@ static int stretch_copybit(
             mdp_blit_req* req = &list.req[list.count];
             int flags = 0;
             private_handle_t* src_hnd = (private_handle_t*)src->handle;
-            if(src_hnd->flags & private_handle_t::PRIV_FLAGS_DO_NOT_FLUSH) {
+            if(src_hnd != NULL && src_hnd->flags & private_handle_t::PRIV_FLAGS_DO_NOT_FLUSH) {
                 flags |=  MDP_BLIT_NON_CACHED;
             }
             set_infos(ctx, req, flags);
