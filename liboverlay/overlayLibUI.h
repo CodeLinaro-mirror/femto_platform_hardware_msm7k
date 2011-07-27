@@ -123,6 +123,13 @@ class OverlayUI {
     int mOrientation;
     int mFBNum;
     bool mCopyBufferUsed;
+    /*
+     * queueBuffer status
+     * Q_SUCCESS - queueBuffer was success
+     * Q_FAILURE - queueBuffer failed.
+     */
+    enum queue_status { Q_SUCCESS, Q_FAILURE };
+    queue_status mLastQStatus;
     OVHelper mobjOVHelper;
     Rotator mobjRotator;
     msmfb_overlay_data mOvData;
@@ -137,7 +144,7 @@ public:
     enum fbnum_t { FB0, FB1 };
 
     explicit OverlayUI() : mChannelState(CLOSED), mOrientation(NO_INIT),
-                              mFBNum(NO_INIT), mCopyBufferUsed(false) { };
+                              mFBNum(NO_INIT), mCopyBufferUsed(false), mLastQStatus(Q_FAILURE) { };
     ~OverlayUI() { closeChannel(); };
     status_t setSource(int w, int h, int format, int orientation,
                           bool useVGPipe = false, bool ignoreFB = true,

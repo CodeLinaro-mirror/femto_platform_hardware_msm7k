@@ -403,9 +403,15 @@ status_t Rotator::rotateBuffer(msm_rotator_data_info& rotData) {
 }
 
 status_t OverlayUI::closeChannel() {
+    if (mChannelState == CLOSED)
+        return NO_ERROR;
+
     mobjOVHelper.closeOVSession();
     mobjRotator.closeRotSession();
     mChannelState = CLOSED;
+    mCopyBufferUsed = false;
+    mLastQStatus = Q_FAILURE;
+    mOrientation = -1;
     return NO_ERROR;
 }
 
@@ -433,7 +439,6 @@ status_t OverlayUI::setSource(int w, int h, int format, int orientation,
          *    we dont want it to be on, so change the state.
          */
         if (mCopyBufferUsed || mobjOVHelper.getOVInfo(ov) != NO_ERROR) {
-            mCopyBufferUsed = false;
             mChannelState = PENDING_CLOSE;
             return ret;
         }
@@ -499,6 +504,7 @@ status_t OverlayUI::queueBuffer(buffer_handle_t buffer) {
     if (mChannelState != UP)
         return ret;
 
+    mLastQStatus = Q_FAILURE;
     memset(&mOvData, 0, sizeof(mOvData));
 
     private_handle_t const* hnd = reinterpret_cast
@@ -521,6 +527,8 @@ status_t OverlayUI::queueBuffer(buffer_handle_t buffer) {
     ret = mobjOVHelper.queueBuffer(mOvData);
     if (ret != NO_ERROR)
         LOGE("Queuebuffer failed ");
+    else
+        mLastQStatus = Q_SUCCESS;
 
     return ret;
 }
@@ -528,9 +536,18 @@ status_t OverlayUI::queueBuffer(buffer_handle_t buffer) {
 status_t OverlayUI::copyBuffer() {
     status_t ret = NO_INIT;
 
-    if (mChannelState != UP)
+    /*
+     * if channel state is closed or last queueBuffer has failed
+     * return
+     */
+    if (mChannelState == CLOSED || mLastQStatus != Q_SUCCESS)
         return ret;
 
+    /*
+     * If the orientation is not same as that of FB
+     *         Its already copied using rotator buffer
+     * or we have copied buffer, no need to copy.
+     */
     if (mOrientation || mCopyBufferUsed)
         return NO_ERROR;
 
@@ -552,17 +569,20 @@ status_t OverlayUI::copyBuffer() {
     rotData.src.offset = mOvData.data.offset;
     if (mobjRotator.rotateBuffer(rotData) != NO_ERROR) {
         LOGE("Rotator failed.. ");
+        mobjRotator.closeRotSession();
         return BAD_VALUE;
     }
 
-    mCopyBufferUsed = true;
     mOvData.data.memory_id = rotData.dst.memory_id;
     mOvData.data.offset = rotData.dst.offset;
     ret = mobjOVHelper.queueBuffer(mOvData);
 
-    if (ret != NO_ERROR)
+    if (ret != NO_ERROR) {
         LOGE("copyBuffer::Queuebuffer failed ");
+        mLastQStatus = Q_FAILURE;
+    }
 
+    mCopyBufferUsed = true;
     return ret;
 }
 
