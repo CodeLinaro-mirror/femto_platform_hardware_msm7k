@@ -758,8 +758,8 @@ bool OverlayControlChannel::setOverlayInformation(int w, int h,
     mOVInfo.src_rect.y = 0;
     mOVInfo.dst_rect.x = 0;
     mOVInfo.dst_rect.y = 0;
-    mOVInfo.dst_rect.w = mFBWidth;
-    mOVInfo.dst_rect.h = mFBHeight;
+    mOVInfo.dst_rect.w = w;
+    mOVInfo.dst_rect.h = h;
     if(format == MDP_Y_CRCB_H2V2_TILE) {
         if (mNoRot) {
            mOVInfo.src_rect.w = w - (ALIGN(w, 64) - w);
