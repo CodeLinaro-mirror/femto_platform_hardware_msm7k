@@ -270,6 +270,33 @@ static mixer_control_t Speaker_Headset_controls[] = {
     {"RX2 Digital Volume", NULL, NULL, 2, 0, 0},
 };
 
+static mixer_control_t Speaker_ANC_Headset_controls[] = {
+    {"SLIM_0_RX Channels", "Two", "Two", 1, 0, 0},
+    {"RX1 MIX1 INP1", "RX1", "ZERO", 1, 0, 0},
+    {"RX2 MIX1 INP1", "RX2", "ZERO", 1, 0, 0},
+    {"HPHL DAC Switch", NULL, NULL, 0, 1, 0},
+    {"HPHR DAC Switch", NULL, NULL, 0, 1, 0},
+    {"HPHL Volume", NULL, NULL, 2, 100, 100},
+    {"HPHR Volume", NULL, NULL, 2, 100, 100},
+    {"RX1 Digital Volume", NULL, NULL, 2, 0, 0},
+    {"RX2 Digital Volume", NULL, NULL, 2, 0, 0},
+    {"ANC1 MUX", "ADC4", "ZERO", 1, 0, 0},
+    {"ANC2 MUX", "ADC4", "ZERO", 1, 0, 0},
+    {"ANC2 MUX", "ADC3", "ZERO", 1, 0, 0},
+    {"ADC3 Volume", NULL, NULL, 2, 100, 0},
+    {"ADC4 Volume", NULL, NULL, 2, 100, 0},
+    {"MICBIAS3 CAPLESS Switch", NULL, NULL, 0, 1, 0},
+    {"MICBIAS1 CAPLESS Switch", NULL, NULL, 0, 1, 0},
+    {"MICBIAS4 CAPLESS Switch", NULL, NULL, 0, 1, 0},
+    {"RX3 MIX1 INP1", "RX1", "ZERO", 1, 0, 0},
+    {"RX4 MIX1 INP1", "RX2", "ZERO", 1, 0, 0},
+    {"LINEOUT1 DAC Switch", NULL, NULL, 0, 1, 0},
+    {"LINEOUT3 DAC Switch", NULL, NULL, 0, 1, 0},
+    {"Speaker Function", "On", "Off", 1, 0, 0},
+    {"LINEOUT1 Volume", NULL, NULL, 2, 100, 0},
+    {"LINEOUT3 Volume", NULL, NULL, 2, 100, 0},
+};
+
 static mixer_control_t Speaker_FM_Tx_controls[] = {
     {"SLIM_0_RX Channels", "Two", "Two", 1, 0, 0},
     {"RX3 MIX1 INP1", "RX1", "ZERO", 1, 0, 0},
@@ -373,6 +400,9 @@ static card_mctrl_t snd_soc_msm_ctrl[] = {
     { "HiFiSpeaker Headset", 1, HiFiRx_controls, "hw:0,0",
       0, 0,
     },
+    { "HiFiSpeaker ANC Headset", 1, HiFiRx_controls, "hw:0,0",
+      0, 0,
+    },
     { "HiFiSpeaker FM Tx", 0, NULL, "hw:0,0", /*TODO*/
       0, 0,
     },
@@ -406,6 +436,9 @@ static card_mctrl_t snd_soc_msm_ctrl[] = {
     { "HiFi Low PowerSpeaker Headset", 1, HiFiLP_controls, "hw:0,4",
       0, 0,
     },
+    { "HiFi Low PowerSpeaker ANC Headset", 1, HiFiLP_controls, "hw:0,4",
+      0, 0,
+    },
     { "HiFi Low PowerBluetooth", 1, HiFiLP_controls, "hw:0,4",
       0, 0,
     },
@@ -437,6 +470,9 @@ static card_mctrl_t snd_soc_msm_ctrl[] = {
       0, 0,
     },
     { "Play LPASpeaker Headset", 1, HiFiLP_controls, "hw:0,4",
+      0, 0,
+    },
+    { "Play LPASpeaker ANC Headset", 1, HiFiLP_controls, "hw:0,4",
       0, 0,
     },
     { "Play LPABluetooth", 1, HiFiLP_controls, "hw:0,4",
@@ -485,6 +521,9 @@ static card_mctrl_t snd_soc_msm_ctrl[] = {
       0, 0,
     },
     { "Voice CallSpeaker Headset", 1, VoiceCallRx_controls, "hw:0,2",
+      0, 0,
+    },
+    { "Voice CallSpeaker ANC Headset", 1, VoiceCallRx_controls, "hw:0,2",
       0, 0,
     },
     { "Voice CallSpeaker FM Tx", 1, VoiceCallRx_controls, "hw:0,2",
@@ -580,6 +619,9 @@ static card_mctrl_t snd_soc_msm_ctrl[] = {
     { "FM Digital RadioSpeaker Headset", 2, FMDigitalRadio_controls, NULL,
       0, 0,
     },
+    { "FM Digital RadioSpeaker ANC Headset", 2, FMDigitalRadio_controls, NULL,
+      0, 0,
+    },
     { "FM Digital RadioSpeaker FM Tx", 2, FMDigitalRadio_controls, NULL, /* valid case?? */
       0, 0,
     },
@@ -610,6 +652,9 @@ static card_mctrl_t snd_soc_msm_ctrl[] = {
     { "Play FMSpeaker Headset", 2, FMDigitalRadio_controls, NULL,
       0, 0,
     },
+    { "Play FMSpeaker ANC Headset", 2, FMDigitalRadio_controls, NULL,
+      0, 0,
+    },
     { "Play FMSpeaker FM Tx", 2, FMDigitalRadio_controls, NULL, /* valid case?? */
       0, 0,
     },
@@ -635,6 +680,9 @@ static card_mctrl_t snd_soc_msm_ctrl[] = {
       0, 0,
     },
     { "FM RECSpeaker Headset", 1, FMREC_controls, "hw:0,0",
+      0, 0,
+    },
+    { "FM RECSpeaker ANC Headset", 1, FMREC_controls, "hw:0,0",
       0, 0,
     },
     { "FM RECLine", 1, FMREC_controls, "hw:0,0",
@@ -671,6 +719,9 @@ static card_mctrl_t snd_soc_msm_ctrl[] = {
       0, 0,
     },
     { "Capture FMSpeaker Headset", 1, FMREC_controls, "hw:0,0",
+      0, 0,
+    },
+    { "Capture FMSpeaker ANC Headset", 1, FMREC_controls, "hw:0,0",
       0, 0,
     },
     { "Capture FMLine", 1, FMREC_controls, "hw:0,0",
@@ -729,6 +780,9 @@ static card_mctrl_t snd_soc_msm_ctrl[] = {
     },
     { "Speaker Headset", 16, Speaker_Headset_controls, NULL,
       DEVICE_SPEAKER_HEADSET_RX_ACDB_ID, CAP_RX,
+    },
+    { "Speaker ANC Headset", 24, Speaker_ANC_Headset_controls, NULL,
+      DEVICE_ANC_HEADSET_STEREO_RX_ACDB_ID, CAP_RX,
     },
     { "Speaker FM Tx", 8, Speaker_FM_Tx_controls, "hw:0,5",
       DEVICE_SPEAKER_RX_ACDB_ID, CAP_RX,
@@ -820,6 +874,9 @@ static card_mctrl_t snd_soc_msm_ctrl[] = {
     { "Play MusicSpeaker Headset", 1, HiFiRx_controls, "hw:0,0",
       0, 0,
     },
+    { "Play MusicSpeaker ANC Headset", 1, HiFiRx_controls, "hw:0,0",
+      0, 0,
+    },
     { "Play MusicSpeaker FM Tx", 1, HiFiRx_controls, "hw:0,0",
       0, 0,
     },
@@ -886,6 +943,9 @@ static card_mctrl_t snd_soc_msm_ctrl[] = {
     { "Play VoiceSpeaker Headset", 1, VoiceCallRx_controls, "hw:0,2",
       0, 0,
     },
+    { "Play VoiceSpeaker ANC Headset", 1, VoiceCallRx_controls, "hw:0,2",
+      0, 0,
+    },
     { "Play VoiceSpeaker FM Tx", 1, VoiceCallRx_controls, "hw:0,2",
       0, 0,
     },
@@ -948,6 +1008,7 @@ static const char *card_list[] = {
 #define SND_USE_CASE_DEV_BTSCO_RX        "BT SCO Rx"
 #define SND_USE_CASE_DEV_BTSCO_TX        "BT SCO Tx"
 #define SND_USE_CASE_DEV_SPEAKER_HEADSET "Speaker Headset"
+#define SND_USE_CASE_DEV_SPEAKER_ANC_HEADSET "Speaker ANC Headset"
 #define SND_USE_CASE_DEV_SPEAKER_FM_TX   "Speaker FM Tx"
 #define SND_USE_CASE_DEV_TTY_HEADSET_RX  "TTY Headset Rx"
 #define SND_USE_CASE_DEV_TTY_HEADSET_TX  "TTY Headset Tx"
@@ -987,6 +1048,7 @@ static const char *device_list[] = {
     SND_USE_CASE_DEV_EARPIECE,   /* HANDSET RX */
     SND_USE_CASE_DEV_ANC_HEADSET, /* ANC HEADSET RX */
     SND_USE_CASE_DEV_SPEAKER_HEADSET, /* COMBO SPEAKER+HEADSET RX */
+    SND_USE_CASE_DEV_SPEAKER_ANC_HEADSET, /* COMBO SPEAKER+ANC HEADSET RX */
     SND_USE_CASE_DEV_SPEAKER_FM_TX, /* COMBO SPEAKER+FM_TX RX */
     SND_USE_CASE_DEV_BTSCO_RX,      /* BTSCO RX*/
     SND_USE_CASE_DEV_BTSCO_TX,      /* BTSCO TX*/
