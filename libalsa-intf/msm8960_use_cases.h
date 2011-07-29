@@ -333,14 +333,44 @@ static mixer_control_t CaptureMusic_controls[] = {
 
 static mixer_control_t TTY_Headset_Rx_controls[] = {
     {"TTY Mode", "VCO", "ZERO", 1, 0, 0},
+    {"SLIM_0_RX Channels", "Two", "Two", 1, 0, 0},
+    {"RX1 MIX1 INP1", "RX1", "ZERO", 1, 0, 0},
+    {"RX2 MIX1 INP1", "RX2", "ZERO", 1, 0, 0},
+    {"HPHL DAC Switch", NULL, NULL, 0, 1, 0},
+    {"HPHR DAC Switch", NULL, NULL, 0, 1, 0},
+    {"HPHL Volume", NULL, NULL, 2, 100, 100},
+    {"HPHR Volume", NULL, NULL, 2, 100, 100},
+    {"RX1 Digital Volume", NULL, NULL, 2, 0, 0},
+    {"RX2 Digital Volume", NULL, NULL, 2, 0, 0},
 };
 
 static mixer_control_t TTY_Headset_Tx_controls[] = {
     {"TTY Mode", "HCO", "ZERO", 1, 0, 0},
+    {"SLIM_0_TX Channels", "One", "One", 1, 0, 0},
+    {"SLIM TX7 MUX", "DEC5", "ZERO", 1, 0, 0},
+    {"DEC5 MUX", "ADC2", "ZERO", 1, 0, 0},
+    {"DEC5 Volume", NULL, NULL, 2, 0, 0},
+    {"ADC2 Volume", NULL, NULL, 2, 100, 0},
 };
 
 static mixer_control_t TTY_Full_Rx_controls[] = {
     {"TTY Mode", "FULL", "ZERO", 1, 0, 0},
+    {"SLIM_0_RX Channels", "Two", "Two", 1, 0, 0},
+    {"RX1 MIX1 INP1", "RX1", "ZERO", 1, 0, 0},
+    {"RX2 MIX1 INP1", "RX2", "ZERO", 1, 0, 0},
+    {"HPHL DAC Switch", NULL, NULL, 0, 1, 0},
+    {"HPHR DAC Switch", NULL, NULL, 0, 1, 0},
+    {"HPHL Volume", NULL, NULL, 2, 100, 100},
+    {"HPHR Volume", NULL, NULL, 2, 100, 100},
+    {"RX1 Digital Volume", NULL, NULL, 2, 0, 0},
+    {"RX2 Digital Volume", NULL, NULL, 2, 0, 0},
+};
+
+static mixer_control_t TTY_Full_Tx_controls[] = {
+    {"SLIM TX7 MUX", "DEC5", "ZERO", 1, 0, 0},
+    {"DEC5 MUX", "ADC2", "ZERO", 1, 0, 0},
+    {"DEC5 Volume", NULL, NULL, 2, 0, 0},
+    {"ADC2 Volume", NULL, NULL, 2, 100, 0},
 };
 
 static mixer_control_t DMIC_Broadside_controls[] = {
@@ -790,16 +820,16 @@ static card_mctrl_t snd_soc_msm_ctrl[] = {
     { "HDMI", 0, NULL, "hw:0,6",
       DEVICE_HDMI_STEREO_RX_ACDB_ID, CAP_RX,
     },
-    { "TTY Headset Rx", 1, TTY_Headset_Rx_controls, "hw:0,2",
+    { "TTY Headset Rx", 10, TTY_Headset_Rx_controls, "hw:0,2",
       DEVICE_TTY_HEADSET_MONO_RX_ACDB_ID, CAP_RX,
     },
-    { "TTY Headset Tx", 1, TTY_Headset_Tx_controls, "hw:0,2",
+    { "TTY Headset Tx", 6, TTY_Headset_Tx_controls, "hw:0,2",
       DEVICE_TTY_HEADSET_MONO_TX_ACDB_ID, CAP_TX,
     },
-    { "TTY Full Rx", 1, TTY_Full_Rx_controls, "hw:0,2",
+    { "TTY Full Rx", 10, TTY_Full_Rx_controls, "hw:0,2",
       DEVICE_TTY_HEADSET_MONO_RX_ACDB_ID, CAP_RX,
     },
-    { "TTY Full Tx", 0, NULL, "hw:0,2",
+    { "TTY Full Tx", 4, TTY_Full_Tx_controls, "hw:0,2",
       DEVICE_TTY_HEADSET_MONO_TX_ACDB_ID, CAP_TX,
     },
     { "DMIC Broadside", 6, DMIC_Broadside_controls, NULL,
