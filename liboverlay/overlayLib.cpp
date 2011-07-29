@@ -169,6 +169,7 @@ bool overlay::isPanel3D() {
         fd = -1;
         return false;
     }
+    close(fd);
     return (FB_TYPE_3D_PANEL == finfo.type) ? true : false;
 }
 
@@ -223,12 +224,13 @@ unsigned int overlay::getOverlayConfig (unsigned int format3D, bool poll,
             curState = OV_2D_VIDEO_ON_TV;
     } else {
         LOGD("%s: HDMI not connected...", __func__);
-        bool use3DPanel = usePanel3D();
-        if(format3D)
+        if(format3D) {
+            bool use3DPanel = usePanel3D();
             if (use3DPanel)
                 curState = OV_3D_VIDEO_3D_PANEL;
             else
                 curState = OV_3D_VIDEO_2D_PANEL;
+        }
         else
             curState = OV_2D_VIDEO_ON_PANEL;
     }
