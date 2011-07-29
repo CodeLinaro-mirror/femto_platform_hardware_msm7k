@@ -450,8 +450,9 @@ static int snd_use_case_apply_voice_acdb(snd_use_case_mgr_t *uc_mgr, int use_cas
 static int snd_use_case_apply_mixer_controls(snd_use_case_mgr_t *uc_mgr,
                 const char *use_case, int enable)
 {
+    mixer_control_t *mixer_list;
     struct mixer_ctl *ctl;
-    int i, ret = 0, index = 0, use_case_index;
+    int i, ret = 0, index = 0, use_case_index, mixer_count;
 
     while(strcmp(uc_mgr->card_ctxt_ptr->card_ctrl[index].case_name,
                 use_case)) {
@@ -483,58 +484,48 @@ static int snd_use_case_apply_mixer_controls(snd_use_case_mgr_t *uc_mgr,
                             uc_mgr->card_ctxt_ptr->card_ctrl[use_case_index].capability);
                 }
             }
-            for(index = 0; index < uc_mgr->card_ctxt_ptr->card_ctrl[use_case_index].mixer_control_count; index++) {
-                if (uc_mgr->card_ctxt_ptr->card_ctrl[use_case_index].mixer_list == NULL) {
+            if (enable) {
+                mixer_list = uc_mgr->card_ctxt_ptr->card_ctrl[use_case_index].ena_mixer_list;
+                mixer_count = uc_mgr->card_ctxt_ptr->card_ctrl[use_case_index].ena_mixer_count;
+            } else {
+                mixer_list = uc_mgr->card_ctxt_ptr->card_ctrl[use_case_index].dis_mixer_list;
+                mixer_count = uc_mgr->card_ctxt_ptr->card_ctrl[use_case_index].dis_mixer_count;
+            }
+            for(index = 0; index < mixer_count; index++) {
+                if (mixer_list == NULL) {
                     LOGE("No valid controls available for this case: %s", use_case);
                     break;
                 }
                 ctl = mixer_get_control(uc_mgr->card_ctxt_ptr->mixer_handle,
-                        uc_mgr->card_ctxt_ptr->card_ctrl[use_case_index].mixer_list[index].control_name, 0);
+                          mixer_list[index].control_name, 0);
                 if (ctl) {
-                if (enable) {
-                    if ((uc_mgr->card_ctxt_ptr->card_ctrl[use_case_index].mixer_list[index].type == 0) ||
-                        (uc_mgr->card_ctxt_ptr->card_ctrl[use_case_index].mixer_list[index].type == 2)) {
+                    if (mixer_list[index].type == TYPE_INT) {
                         LOGV("Setting mixer control: %s, value: %d",
-                                  uc_mgr->card_ctxt_ptr->card_ctrl[use_case_index].mixer_list[index].control_name,
-                                  uc_mgr->card_ctxt_ptr->card_ctrl[use_case_index].mixer_list[index].ena_value);
-                        ret = mixer_ctl_set(ctl, uc_mgr->card_ctxt_ptr->card_ctrl[use_case_index].mixer_list[index].ena_value);
+                             mixer_list[index].control_name, mixer_list[index].value);
+                        ret = mixer_ctl_set(ctl, mixer_list[index].value);
                     } else {
                         LOGV("Setting mixer control: %s, value: %s",
-                            uc_mgr->card_ctxt_ptr->card_ctrl[use_case_index].mixer_list[index].control_name,
-                            uc_mgr->card_ctxt_ptr->card_ctrl[use_case_index].mixer_list[index].ena_string);
-                        ret = mixer_ctl_select(ctl, uc_mgr->card_ctxt_ptr->card_ctrl[use_case_index].mixer_list[index].ena_string);
+                            mixer_list[index].control_name, mixer_list[index].string);
+                        ret = mixer_ctl_select(ctl, mixer_list[index].string);
                     }
-                    if (ret != 0) {
-                        /* Disable all the mixer controls which are already enabled before failure */
-                        for(i = index; i >= 0; i--) {
-                                ctl = mixer_get_control(uc_mgr->card_ctxt_ptr->mixer_handle,
-                                    uc_mgr->card_ctxt_ptr->card_ctrl[use_case_index].mixer_list[i].control_name, 0);
-                                if (uc_mgr->card_ctxt_ptr->card_ctrl[use_case_index].mixer_list[index].type == 0) {
-                                    ret = mixer_ctl_set(ctl, uc_mgr->card_ctxt_ptr->card_ctrl[use_case_index].mixer_list[index].dis_value);
-                                } else {
-                                    ret = mixer_ctl_select(ctl, uc_mgr->card_ctxt_ptr->card_ctrl[use_case_index].mixer_list[index].dis_string);
-                                }
-                        }
-                        LOGE("Failed to enable the mixer controls for %s", use_case);
-                        break;
+                    if ((ret != 0) && enable) {
+                       /* Disable all the mixer controls which are already enabled before failure */
+                       mixer_list = uc_mgr->card_ctxt_ptr->card_ctrl[use_case_index].dis_mixer_list;
+                       mixer_count = uc_mgr->card_ctxt_ptr->card_ctrl[use_case_index].dis_mixer_count;
+                       for(i = 0; i < mixer_count; i++) {
+                           ctl = mixer_get_control(uc_mgr->card_ctxt_ptr->mixer_handle,
+                                mixer_list[i].control_name, 0);
+                           if (ctl) {
+                               if (mixer_list[i].type == TYPE_INT) {
+                                   ret = mixer_ctl_set(ctl, mixer_list[i].value);
+                               } else {
+                                   ret = mixer_ctl_select(ctl, mixer_list[i].string);
+                               }
+                           }
+                       }
+                       LOGE("Failed to enable the mixer controls for %s", use_case);
+                       break;
                     }
-                } else {
-                    if (uc_mgr->card_ctxt_ptr->card_ctrl[use_case_index].mixer_list[index].type == 0) {
-                        LOGV("Setting mixer control: %s, value: %d",
-                              uc_mgr->card_ctxt_ptr->card_ctrl[use_case_index].mixer_list[index].control_name,
-                              uc_mgr->card_ctxt_ptr->card_ctrl[use_case_index].mixer_list[index].dis_value);
-                        ret = mixer_ctl_set(ctl, uc_mgr->card_ctxt_ptr->card_ctrl[use_case_index].mixer_list[index].dis_value);
-                    } else if (uc_mgr->card_ctxt_ptr->card_ctrl[use_case_index].mixer_list[index].type == 1) {
-                        LOGV("Setting mixer control: %s, value: %s",
-                              uc_mgr->card_ctxt_ptr->card_ctrl[use_case_index].mixer_list[index].control_name,
-                              uc_mgr->card_ctxt_ptr->card_ctrl[use_case_index].mixer_list[index].dis_string);
-                        ret = mixer_ctl_select(ctl, uc_mgr->card_ctxt_ptr->card_ctrl[use_case_index].mixer_list[index].dis_string);
-                    }
-                    if (ret != 0) {
-                        LOGE("Failed to disable the mixer controls for %s", use_case);
-                        break;
-                    }
-                }
                 }
             }
         }
@@ -599,7 +590,7 @@ static int snd_use_case_set_device_for_all_ident(snd_use_case_mgr_t *uc_mgr,
         LOGV("set %d for use case value: %s", enable, use_case);
         ret = snd_use_case_apply_mixer_controls(uc_mgr, use_case, enable);
         if (ret != 0) {
-            LOGE("Setting mixer controls for usecase %s and device %s failed, enable: %d", use_case, device, enable);
+            LOGE("No valid controls exists for usecase %s and device %s, enable: %d", use_case, device, enable);
         } else {
             flag = 0;
         }
@@ -615,7 +606,7 @@ static int snd_use_case_set_device_for_all_ident(snd_use_case_mgr_t *uc_mgr,
         LOGV("set %d for use case value: %s", enable, use_case);
         ret = snd_use_case_apply_mixer_controls(uc_mgr, use_case, enable);
         if (ret != 0) {
-            LOGE("Setting mixer controls for usecase %s and device %s failed, enable: %d", use_case, device, enable);
+            LOGE("No valid controls exists for usecase %s and device %s, enable: %d", use_case, device, enable);
         } else {
             flag = 0;
         }
