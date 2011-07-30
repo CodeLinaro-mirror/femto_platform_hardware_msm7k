@@ -252,24 +252,28 @@ static mixer_control_t VoipCall_disable[] = {
 };
 
 static mixer_control_t Speaker_enable[] = {
-    {"SLIM_0_RX Channels", TYPE_STR, 0, "One"},
+    {"SLIM_0_RX Channels", TYPE_STR, 0, "Two"},
     {"RX3 MIX1 INP1", TYPE_STR, 0, "RX1"},
     {"RX4 MIX1 INP1", TYPE_STR, 0, "RX2"},
     {"LINEOUT1 DAC Switch", TYPE_INT, 1, NULL},
+    {"LINEOUT2 DAC Switch", TYPE_INT, 1, NULL},
     {"LINEOUT3 DAC Switch", TYPE_INT, 1, NULL},
+    {"LINEOUT4 DAC Switch", TYPE_INT, 1, NULL},
     {"Speaker Function", TYPE_STR, 0, "On"},
     {"LINEOUT1 Volume", TYPE_INT, 100, NULL},
-    {"LINEOUT3 Volume", TYPE_INT, 100, NULL},
+    {"LINEOUT2 Volume", TYPE_INT, 100, NULL},
 };
 
 static mixer_control_t Speaker_disable[] = {
     {"RX3 MIX1 INP1", TYPE_STR, 0, "ZERO"},
     {"RX4 MIX1 INP1", TYPE_STR, 0, "ZERO"},
     {"LINEOUT1 DAC Switch", TYPE_INT, 0, NULL},
+    {"LINEOUT2 DAC Switch", TYPE_INT, 0, NULL},
     {"LINEOUT3 DAC Switch", TYPE_INT, 0, NULL},
+    {"LINEOUT4 DAC Switch", TYPE_INT, 0, NULL},
     {"Speaker Function", TYPE_STR, 0, "Off"},
     {"LINEOUT1 Volume", TYPE_INT, 0, NULL},
-    {"LINEOUT3 Volume", TYPE_INT, 0, NULL},
+    {"LINEOUT2 Volume", TYPE_INT, 0, NULL},
 };
 
 static mixer_control_t Headset_enable[] = {
@@ -984,7 +988,7 @@ static card_mctrl_t snd_soc_msm_ctrl[] = {
     { "FM Tx", 0, NULL, 0, NULL, "hw:0,5",
       0, 0,
     },
-    { "Speaker", 8, Speaker_enable, 7, Speaker_disable, NULL,
+    { "Speaker", 10, Speaker_enable, 9, Speaker_disable, NULL,
       DEVICE_SPEAKER_RX_ACDB_ID, CAP_RX,
     },
     { "Headset", 5, Headset_enable, 3, Headset_disable, NULL,
