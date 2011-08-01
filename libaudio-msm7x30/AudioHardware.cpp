@@ -162,6 +162,8 @@ typedef struct device_table
 }Device_table;
 Device_table* device_list;
 
+static unsigned char build_id[20];
+
 static void amr_transcode(unsigned char *src, unsigned char *dst);
 
 enum STREAM_TYPES {
@@ -496,6 +498,13 @@ AudioHardware::AudioHardware() :
         if(control< 0)
                 LOGE("ERROR opening the device");
 
+        if((fp = fopen("/sys/devices/system/soc/soc0/build_id","r")) == NULL) {
+            LOGE("Cannot open build_id file.");
+        }
+        else {
+            (void)fgets((char *)build_id,sizeof(build_id),fp);
+        }
+
         if(msm_reset_all_device() < 0)
             LOGE("msm_reset_all_device() failed");
 
@@ -589,7 +598,7 @@ AudioHardware::~AudioHardware()
     msm_mixer_close();
     audcal_deinitialize();
     freeMemory();
-
+    fclose(fp);
     mInit = false;
 }
 
@@ -894,15 +903,20 @@ size_t AudioHardware::getInputBufferSize(uint32_t sampleRate, int format, int ch
        return 2048;
     else
     {
-     /*
-       Return pcm record buffer size based on the sampling rate:
-       If sampling rate >= 44.1 Khz, use 512 samples/channel pcm recording and
-       If sampling rate < 44.1 Khz, use 256 samples/channel pcm recording
-     */
-       if(sampleRate>=44100)
-           return 1024*channelCount;
-       else
-           return 512*channelCount;
+        if (build_id[17] == '1') {
+            /*
+            Return pcm record buffer size based on the sampling rate:
+            If sampling rate >= 44.1 Khz, use 512 samples/channel pcm recording and
+            If sampling rate < 44.1 Khz, use 256 samples/channel pcm recording
+            */
+           if(sampleRate>=44100)
+               return 1024*channelCount;
+           else
+               return 512*channelCount;
+        }
+        else {
+           return 2048*channelCount;
+        }
     }
 }
 static status_t set_volume_rpc(uint32_t device,
@@ -2109,15 +2123,17 @@ status_t AudioHardware::AudioStreamInMSM72xx::set(
         config.buffer_size = bufferSize();
         config.buffer_count = 2;
         config.codec_type = CODEC_TYPE_PCM;
-       /*
-         Configure pcm record buffer size based on the sampling rate:
-         If sampling rate >= 44.1 Khz, use 512 samples/channel pcm recording and
-         If sampling rate < 44.1 Khz, use 256 samples/channel pcm recording
-       */
-        if(*pRate>=44100)
-            config.buffer_size = 1024 * config.channel_count;
-        else
-            config.buffer_size = 512 * config.channel_count;
+        if (build_id[17] == '1') {//build 4.1
+           /*
+             Configure pcm record buffer size based on the sampling rate:
+             If sampling rate >= 44.1 Khz, use 512 samples/channel pcm recording and
+             If sampling rate < 44.1 Khz, use 256 samples/channel pcm recording
+           */
+            if(*pRate>=44100)
+                config.buffer_size = 1024 * config.channel_count;
+            else
+                config.buffer_size = 512 * config.channel_count;
+        }
         status = ioctl(mFd, AUDIO_SET_CONFIG, &config);
         if (status < 0) {
             LOGE("Cannot set config");

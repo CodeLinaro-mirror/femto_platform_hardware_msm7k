@@ -331,6 +331,7 @@ private:
     status_t enableComboDevice(uint32_t sndDevice, bool enableOrDisable);
     status_t    disableFM();
     AudioStreamInMSM72xx*   getActiveInput_l();
+    FILE *fp;
 
     class AudioStreamOutMSM72xx : public AudioStreamOut {
     public:
