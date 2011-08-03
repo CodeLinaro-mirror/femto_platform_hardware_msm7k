@@ -454,6 +454,14 @@ String8 AudioHardware::getParameters(const String8& keys)
             param.addInt(String8("EVRC"), true );
         }
     }
+
+    key = String8("Fm-radio");
+    if ( param.get(key,value) == NO_ERROR ) {
+        if (IsFmon()||(mCurSndDevice == SND_DEVICE_FM_ANALOG_STEREO_HEADSET)){
+            param.addInt(String8("isFMON"), true );
+        }
+    }
+
     LOGV("AudioHardware::getParameters() %s", param.toString().string());
     return param.toString();
 }
@@ -1202,7 +1210,7 @@ static status_t do_route_audio_rpc(uint32_t device,
     if (device == -1UL)
         return NO_ERROR;
 
-    LOGD("rpc_snd_set_device(%d, %d, %d)\n", device, ear_mute, mic_mute);
+    LOGW("rpc_snd_set_device(%d, %d, %d)\n", device, ear_mute, mic_mute);
 
     if (m7xsnddriverfd < 0) {
         LOGE("Can not open snd device");
@@ -1369,13 +1377,9 @@ status_t AudioHardware::doRouting(AudioStreamInMSM72xx *input)
                 LOGI("Routing FM to Wired Headset\n");
                 new_snd_device = SND_DEVICE_FM_DIGITAL_STEREO_HEADSET;
                 new_post_proc_feature_mask = (ADRC_ENABLE | EQ_ENABLE | RX_IIR_ENABLE | MBADRC_ENABLE);
-            } else if(isFMAnalog() && (mCurSndDevice == SND_DEVICE_FM_ANALOG_STEREO_HEADSET)){
-                LOGW("Enabling Anlg FM + codec\n");
-                new_snd_device = SND_DEVICE_FM_ANALOG_STEREO_HEADSET_CODEC;
-                enableDgtlFmDriver = false;
             } else{
-                LOGW("Enabling Anlg FM on wired headset\n");
-                new_snd_device = SND_DEVICE_FM_ANALOG_STEREO_HEADSET;
+                LOGW("Enabling Anlg FM + codec device\n");
+                new_snd_device = SND_DEVICE_FM_ANALOG_STEREO_HEADSET_CODEC;
                 enableDgtlFmDriver = false;
             }
         } else if ((outputDevices & AudioSystem::DEVICE_OUT_SPEAKER) &&
@@ -1383,6 +1387,10 @@ status_t AudioHardware::doRouting(AudioStreamInMSM72xx *input)
             LOGI("Routing FM to Speakerphone\n");
             new_snd_device = SND_DEVICE_FM_DIGITAL_SPEAKER_PHONE;
             new_post_proc_feature_mask = (ADRC_ENABLE | EQ_ENABLE | RX_IIR_ENABLE | MBADRC_ENABLE);
+        } else if ( (outputDevices & AudioSystem::DEVICE_OUT_FM) && isFMAnalog()) {
+            LOGW("Enabling Anlg FM on wired headset\n");
+            new_snd_device = SND_DEVICE_FM_ANALOG_STEREO_HEADSET;
+            enableDgtlFmDriver = false;
         } else if (outputDevices &
                    (AudioSystem::DEVICE_OUT_BLUETOOTH_SCO | AudioSystem::DEVICE_OUT_BLUETOOTH_SCO_HEADSET)) {
             LOGI("Routing audio to Bluetooth PCM\n");
