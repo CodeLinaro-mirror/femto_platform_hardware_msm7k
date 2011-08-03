@@ -149,7 +149,8 @@ uint32_t AudioPolicyManager::getDeviceForStrategy(routing_strategy strategy, boo
         default:{
             uint32_t device2 = mAvailableOutputDevices & AudioSystem::DEVICE_OUT_AUX_DIGITAL;
 #ifdef WITH_A2DP
-            if (mA2dpOutput != 0) {
+            if ((mA2dpOutput != 0) && !(FM_ANALOG == getFMMode())) {
+                /* analog fm over a2dp not supported */
                 if (strategy == STRATEGY_SONIFICATION && !a2dpUsedForSonification()) {
                     break;
                 }
@@ -187,6 +188,8 @@ uint32_t AudioPolicyManager::getDeviceForStrategy(routing_strategy strategy, boo
        }
        if (mAvailableOutputDevices & AudioSystem::DEVICE_OUT_FM) {
            device |= AudioSystem::DEVICE_OUT_FM;
+           if(FM_ANALOG == getFMMode() && (device & AudioSystem::DEVICE_OUT_WIRED_HEADSET))
+               device &= ~(device & AudioSystem::DEVICE_OUT_WIRED_HEADSET);
        }
         // Do not play media stream if in call and the requested device would change the hardware
         // output routing
@@ -557,7 +560,14 @@ status_t AudioPolicyManager::startOutput(audio_io_handle_t output,
     // necassary for a correct control of hardware output routing by startOutput() and stopOutput()
     outputDesc->changeRefCount(stream, 1);
 
-    setOutputDevice(output, AudioPolicyManagerBase::getNewDevice(output), true);
+    uint32_t NewDevice = AudioPolicyManagerBase::getNewDevice(output);
+
+    if((stream == AudioSystem::SYSTEM) && (FM_ANALOG == getFMMode())
+    && (NewDevice == AudioSystem::DEVICE_OUT_FM)){
+        NewDevice |= AudioSystem::DEVICE_OUT_WIRED_HEADSET;
+        LOGE("Selecting AnlgFM + CODEC device %x",NewDevice);
+    }
+    setOutputDevice(output, NewDevice, true);
 
     // handle special case for sonification while in call
     if (isInCall()) {
