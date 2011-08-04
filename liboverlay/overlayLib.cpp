@@ -79,7 +79,7 @@ int overlay::get_size(int format, int w, int h) {
     default:
         return 0;
     }
-    return size;
+    return ALIGN(size, 4096);
 }
 
 int overlay::get_mdp_orientation(int rotation, int flip) {
