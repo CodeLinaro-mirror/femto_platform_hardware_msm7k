@@ -18,7 +18,13 @@ common_msm_dirs := liblights librpc libgralloc-qsd8k libstagefrighthw
 msm7k_dirs := $(common_msm_dirs) boot libaudio libcopybit dspcrashd
 qsd8k_dirs := $(common_msm_dirs) libaudio-qsd8k dspcrashd libcopybit
 msm7x30_dirs := $(common_msm_dirs) libaudio-msm7x30 liboverlay libcopybit libsensors
-msm8660_dirs := $(common_msm_dirs) libaudio-msm8660 liboverlay libcopybit dspcrashd
+
+#For Dragon Board APQ8060, ALSA ADUIO is used for WOLFSON CODEC
+ifeq ($(strip $(BOARD_USES_ALSA_AUDIO)),true)
+  msm8660_dirs := $(common_msm_dirs) libalsa-intf liboverlay libcopybit dspcrashd
+else
+  msm8660_dirs := $(common_msm_dirs) libaudio-msm8660 liboverlay libcopybit dspcrashd
+endif
 msm7x27a_dirs := $(common_msm_dirs) boot libaudio-msm7x27a libcopybit dspcrashd
 msm8960_dirs := $(common_msm_dirs) liboverlay libalsa-intf libcopybit
 
