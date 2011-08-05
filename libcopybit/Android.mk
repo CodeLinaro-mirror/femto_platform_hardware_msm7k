@@ -52,7 +52,7 @@ else
             LOCAL_MODULE_PATH := $(TARGET_OUT_SHARED_LIBRARIES)/hw
             LOCAL_SHARED_LIBRARIES := liblog
             LOCAL_SRC_FILES := copybit.cpp software_converter.cpp
-            LOCAL_MODULE := copybit.msm7k
+            LOCAL_MODULE := copybit.$(TARGET_BOARD_PLATFORM)
             LOCAL_MODULE_TAGS := optional
             LOCAL_C_INCLUDES += $(TARGET_OUT_INTERMEDIATES)/KERNEL_OBJ/usr/include
             LOCAL_ADDITIONAL_DEPENDENCIES += $(TARGET_OUT_INTERMEDIATES)/KERNEL_OBJ/usr
