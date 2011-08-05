@@ -1001,7 +1001,7 @@ static card_mctrl_t snd_soc_msm_ctrl[] = {
       DEVICE_HANDSET_TX_ACDB_ID, CAP_TX,
     },
     { "Line", 4, Line_enable, 3, Line_disable, NULL,
-      DEVICE_SPEAKER_TX_ACDB_ID, CAP_TX,
+      DEVICE_HANDSET_TX_ACDB_ID, CAP_TX,
     },
     { "Headphones", 9, Headphones_enable, 6, Headphones_disable, NULL,
       DEVICE_HEADSET_RX_ACDB_ID, CAP_RX,
