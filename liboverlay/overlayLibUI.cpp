@@ -342,12 +342,13 @@ status_t Rotator::startRotSession(msm_rotator_img_info& rotInfo,
         if (int check = ioctl(mFD, MSM_ROTATOR_IOCTL_START, &rotInfo)) {
             close(mFD);
             mFD = NO_INIT;
+            LOGE("Rotator::startRotSession MSM_ROTATOR_IOCTL_START failed");
             return NO_INIT;
         }
-
         mSessionID = rotInfo.session_id;
         mPmemFD = open("/dev/pmem_adsp", O_RDWR | O_SYNC);
         if (mPmemFD < 0) {
+            LOGE("Rotator::startRotSession open adsp failed");
             closeRotSession();
             return NO_INIT;
         }
@@ -357,6 +358,7 @@ status_t Rotator::startRotSession(msm_rotator_img_info& rotInfo,
                                                      MAP_SHARED, mPmemFD, 0);
         if (mPmemAddr == MAP_FAILED) {
             closeRotSession();
+            LOGE("Rotator::startRotSession mmap failed");
             return NO_INIT;
         }
 
@@ -367,6 +369,55 @@ status_t Rotator::startRotSession(msm_rotator_img_info& rotInfo,
     }
 
     return ret;
+}
+
+status_t Rotator::updateRotSession(msm_rotator_img_info& rotInfo,
+                                   int size)
+{
+    if (mSessionID == NO_INIT && mFD == NO_INIT) {
+        return startRotSession(rotInfo, 1);
+    }
+
+	rotInfo.session_id = mSessionID;
+
+    if (int check = ioctl(mFD, MSM_ROTATOR_IOCTL_START, &rotInfo)) {
+        close(mFD);
+        mFD = NO_INIT;
+	LOGE("updateRotSession: MSM_ROTATOR_IOCTL_START ioctl failed");
+        return NO_INIT;
+    }
+
+    // unmap the old rotator memory
+    int oldPmemFD = mPmemFD;
+    void *oldPmemAddr = mPmemAddr;
+    int oldSize = mSize;
+
+    mPmemFD = open("/dev/pmem_adsp", O_RDWR | O_SYNC);
+    if (mPmemFD < 0) {
+        ioctl(mFD, MSM_ROTATOR_IOCTL_FINISH, &mSessionID);
+        close(mFD);
+	LOGE("updateRotSession: opening pmem_adsp failed");
+        return NO_INIT;
+    }
+
+    mSize = size;
+    mCurrentItem = 0;
+    mPmemAddr = (void *) mmap(NULL, mSize* mNumBuffers, PROT_READ | PROT_WRITE,
+                                               MAP_SHARED, mPmemFD, 0);
+    if (mPmemAddr == MAP_FAILED) {
+        closeRotSession();
+        return NO_INIT;
+    }
+
+    for (int i = 0; i < mNumBuffers; i++)
+            mRotOffset[i] = i * mSize;
+
+    if (oldPmemFD) {
+        munmap(oldPmemAddr, oldSize * mNumBuffers);
+        close(oldPmemFD);
+    }
+
+    return NO_ERROR;
 }
 
 status_t Rotator::closeRotSession() {
