@@ -634,6 +634,12 @@ static card_mctrl_t snd_soc_msm_ctrl[] = {
     { "HiFi RecDMIC Endfire", 1, HiFiRec_enable, 1, HiFiRec_disable, "hw:0,0",
       0, 0,
     },
+    { "HiFi RecSpeaker DMIC Broadside", 1, HiFiRec_enable, 1, HiFiRec_disable, "hw:0,0",
+      0, 0,
+    },
+    { "HiFi RecSpeaker DMIC Endfire", 1, HiFiRec_enable, 1, HiFiRec_disable, "hw:0,0",
+      0, 0,
+    },
     { "HiFiHeadphones", 1, HiFi_enable, 1, HiFi_disable, "hw:0,0",
       0, 0,
     },
@@ -752,6 +758,12 @@ static card_mctrl_t snd_soc_msm_ctrl[] = {
       0, 0,
     },
     { "Voice CallDMIC Endfire", 1, VoiceCallTx_enable, 1, VoiceCallTx_disable, "hw:0,2",
+      0, 0,
+    },
+    { "Voice CallSpeaker DMIC Broadside", 1, VoiceCallTx_enable, 1, VoiceCallTx_disable, "hw:0,2",
+      0, 0,
+    },
+    { "Voice CallSpeaker DMIC Endfire", 1, VoiceCallTx_enable, 1, VoiceCallTx_disable, "hw:0,2",
       0, 0,
     },
     { "Voice CallHeadphones", 1, VoiceCallRx_enable, 1, VoiceCallRx_disable, "hw:0,2",
@@ -934,6 +946,12 @@ static card_mctrl_t snd_soc_msm_ctrl[] = {
     { "FM RECDMIC Endfire", 1, FMREC_enable, 1, FMREC_disable, "hw:0,0",
       0, 0,
     },
+    { "FM RECSpeaker DMIC Broadside", 1, FMREC_enable, 1, FMREC_disable, "hw:0,0",
+      0, 0,
+    },
+    { "FM RECSpeaker DMIC Endfire", 1, FMREC_enable, 1, FMREC_disable, "hw:0,0",
+      0, 0,
+    },
     { "FM RECHeadset", 1, FMREC_enable, 1, FMREC_disable, "hw:0,0",
       0, 0,
     },
@@ -971,6 +989,12 @@ static card_mctrl_t snd_soc_msm_ctrl[] = {
       0, 0,
     },
     { "Capture FMDMIC Endfire", 1, FMREC_enable, 1, FMREC_disable, "hw:0,0",
+      0, 0,
+    },
+    { "Capture FMSpeaker DMIC Broadside", 1, FMREC_enable, 1, FMREC_disable, "hw:0,0",
+      0, 0,
+    },
+    { "Capture FMSpeaker DMIC Endfire", 1, FMREC_enable, 1, FMREC_disable, "hw:0,0",
       0, 0,
     },
     { "Capture FMHeadset", 1, FMREC_enable, 1, FMREC_disable, "hw:0,0",
@@ -1048,6 +1072,12 @@ static card_mctrl_t snd_soc_msm_ctrl[] = {
     { "DMIC Endfire", 7, DMIC_Endfire_enable, 6, DMIC_Endfire_disable, NULL,
       DEVICE_DUALMIC_HANDSET_TX_ENDFIRE_ACDB_ID, CAP_TX,
     },
+    { "Speaker DMIC Broadside", 6, DMIC_Broadside_enable, 5, DMIC_Broadside_disable, NULL,
+      DEVICE_DUALMIC_SPEAKER_TX_BROADSIDE_ACDB_ID, CAP_TX,
+    },
+    { "Speaker DMIC Endfire", 7, DMIC_Endfire_enable, 6, DMIC_Endfire_disable, NULL,
+      DEVICE_DUALMIC_SPEAKER_TX_ENDFIRE_ACDB_ID, CAP_TX,
+    },
     { "Capture Voice", 1, CaptureVoice_enable, 1, CaptureVoice_disable, "hw:0,2",
       0, 0,
     },
@@ -1058,6 +1088,12 @@ static card_mctrl_t snd_soc_msm_ctrl[] = {
       0, 0,
     },
     { "Capture VoiceDMIC Endfire", 1, CaptureVoice_enable, 1, CaptureVoice_disable, "hw:0,2",
+      0, 0,
+    },
+    { "Capture VoiceSpeaker DMIC Broadside", 1, CaptureVoice_enable, 1, CaptureVoice_disable, "hw:0,2",
+      0, 0,
+    },
+    { "Capture VoiceSpeaker DMIC Endfire", 1, CaptureVoice_enable, 1, CaptureVoice_disable, "hw:0,2",
       0, 0,
     },
     { "Capture VoiceHeadset", 1, CaptureVoice_enable, 1, CaptureVoice_disable, "hw:0,2",
@@ -1114,6 +1150,12 @@ static card_mctrl_t snd_soc_msm_ctrl[] = {
     { "Capture MusicDMIC Endfire", 1, HiFiRec_enable, 1, HiFiRec_disable, "hw:0,0",
       0, 0,
     },
+    { "Capture MusicSpeaker DMIC Broadside", 1, HiFiRec_enable, 1, HiFiRec_disable, "hw:0,0",
+      0, 0,
+    },
+    { "Capture MusicSpeaker DMIC Endfire", 1, HiFiRec_enable, 1, HiFiRec_disable, "hw:0,0",
+      0, 0,
+    },
     { "Capture MusicHeadset", 1, HiFiRec_enable, 1, HiFiRec_disable, "hw:0,0",
       0, 0,
     },
@@ -1139,6 +1181,12 @@ static card_mctrl_t snd_soc_msm_ctrl[] = {
       0, 0,
     },
     { "Play VoiceDMIC Endfire", 1, VoiceCallTx_enable, 1, VoiceCallTx_disable, "hw:0,2",
+      0, 0,
+    },
+    { "Play VoiceSpeaker DMIC Broadside", 1, VoiceCallTx_enable, 1, VoiceCallTx_disable, "hw:0,2",
+      0, 0,
+    },
+    { "Play VoiceSpeaker DMIC Endfire", 1, VoiceCallTx_enable, 1, VoiceCallTx_disable, "hw:0,2",
       0, 0,
     },
     { "Play VoiceHeadphones", 1, VoiceCallRx_enable, 1, VoiceCallRx_disable, "hw:0,2",
@@ -1226,6 +1274,8 @@ static const char *card_list[] = {
 #define SND_USE_CASE_DEV_TTY_FULL_TX  "TTY Full Tx"
 #define SND_USE_CASE_DEV_DUAL_MIC_BROADSIDE "DMIC Broadside"
 #define SND_USE_CASE_DEV_DUAL_MIC_ENDFIRE "DMIC Endfire"
+#define SND_USE_CASE_DEV_SPEAKER_DUAL_MIC_BROADSIDE "Speaker DMIC Broadside"
+#define SND_USE_CASE_DEV_SPEAKER_DUAL_MIC_ENDFIRE "Speaker DMIC Endfire"
 #define SND_USE_CASE_DEV_ALL             "all devices"
 
 #define SND_USE_CASE_MOD_PLAY_FM         "Play FM"
@@ -1271,6 +1321,8 @@ static const char *device_list[] = {
     SND_USE_CASE_DEV_TTY_FULL_TX,    /*TTY FULL TX */
     SND_USE_CASE_DEV_DUAL_MIC_BROADSIDE, /* DMIC Broadside */
     SND_USE_CASE_DEV_DUAL_MIC_ENDFIRE,    /* DMIC Endfire */
+    SND_USE_CASE_DEV_SPEAKER_DUAL_MIC_BROADSIDE, /* DMIC Broadside */
+    SND_USE_CASE_DEV_SPEAKER_DUAL_MIC_ENDFIRE,    /* DMIC Endfire */
     SND_UCM_END_OF_LIST,
 };
 
