@@ -260,6 +260,7 @@ namespace overlay {
         int getFBHeight(int channel = 0) const;
         bool getOrientation(int& orientation, int channel = 0) const;
         bool queueBuffer(buffer_handle_t buffer);
+        bool queueBuffer(buffer_handle_t buffer, int channel);
         bool setSource(uint32_t w, uint32_t h, int format,
                 int orientation, bool hdmiConnected,
                 bool ignoreFB = false, int numBuffers = 2);

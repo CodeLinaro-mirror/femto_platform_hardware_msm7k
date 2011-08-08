@@ -519,8 +519,10 @@ bool Overlay::setSource(uint32_t w, uint32_t h, int format, int orientation,
         case OV_2D_VIDEO_ON_TV:
         case OV_3D_VIDEO_2D_TV:
             for (int i=0; i<NUM_CHANNELS; i++) {
-                if (FRAMEBUFFER_1 == i)
+                if (FRAMEBUFFER_1 == i) {
                     noRot = true;
+                    ignoreFB = true;
+                }
                 if(!startChannel(w, h, colorFormat, i, noRot, false, mS3DFormat,
                                  i, ignoreFB, num_buffers)) {
                     LOGE("%s:failed to open channel %d", __func__, i);
@@ -648,6 +650,29 @@ bool Overlay::setFd(int fd, int channel) {
 
 bool Overlay::queueBuffer(uint32_t offset, int channel) {
     return objOvDataChannel[channel].queueBuffer(offset);
+}
+
+// queueBuffer to a particular channel
+// used when only HDMI needs to updated when there is a overlay
+// failure for the primary panel.
+bool Overlay::queueBuffer(buffer_handle_t buffer, int channel) {
+    private_handle_t const* hnd = reinterpret_cast
+                                   <private_handle_t const*>(buffer);
+    const size_t offset = hnd->offset;
+    const int fd = hnd->fd;
+    switch (mState) {
+    case OV_2D_VIDEO_ON_TV:
+    case OV_3D_VIDEO_2D_TV:
+        if(!queueBuffer(fd, offset, channel)) {
+            LOGE("%s:failed for channel %d", __func__, channel);
+            return false;
+        }
+        break;
+    default:
+        LOGE("queueBuffer: invalid state");
+        break;
+    }
+    return true;
 }
 
 bool Overlay::queueBuffer(buffer_handle_t buffer) {
