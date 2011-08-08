@@ -25,13 +25,6 @@
 namespace overlay {
 
 enum channel_state_t { UP, CLOSED, PENDING_CLOSE };
-enum status_t {
-                  NO_ERROR,
-                  INVALID_OPERATION = -ENOSYS,
-                  BAD_VALUE = -EINVAL,
-                  NO_INIT = -ENODEV,
-                  ALREADY_EXISTS = -EEXIST
-              };
 
 /*
  * Display class provides following services
@@ -84,33 +77,6 @@ public:
     int getFBBpp() const { return mobjDisplay.getFBBpp(); };
     status_t setPosition(int x, int y, int w, int h);
     status_t getOVInfo(mdp_overlay& ovInfo);
-};
-
-/*
- * Rotator class, manages rotation of the buffers
- * It communicates with Rotator driver, provides following services
- * Start rotator session
- * Rotate buffer
- */
-
-class Rotator {
-    int mFD;
-    int mSessionID;
-    int mPmemFD;
-    void* mPmemAddr;
-    int mRotOffset[max_num_buffers];
-    int mCurrentItem;
-    int mNumBuffers;
-    int mSize;
-    Rotator(const Rotator& objROtator);
-    Rotator& operator=(const Rotator& objRotator);
-
-public:
-    explicit Rotator() : mFD(NO_INIT), mSessionID(NO_INIT), mPmemFD(-1) { };
-    ~Rotator() { closeRotSession(); }
-    status_t startRotSession(msm_rotator_img_info& rotInfo, int numBuffers = max_num_buffers);
-    status_t closeRotSession();
-    status_t rotateBuffer(msm_rotator_data_info& rotData);
 };
 
 /*

@@ -377,6 +377,56 @@ Overlay::~Overlay() {
     closeChannel();
 }
 
+bool Overlay::setReconfigurationInfo(eReconfigStatus reconfigStatus,
+                              int w, int h, int format,
+                              const overlay_rect crop, const overlay_rect destination,
+                              const overlay_play_info& playInfo, int orientation)
+{
+    LOGD("setReconfigurationInfo E");
+    if (!mChannelUP) {
+        LOGE("%s: cannot reconfigure on a close overlay channel", __func__);
+        return false;
+    }
+
+    format = COLOR_FORMAT(format);
+    if (mReconfiguration.setupReconfigBuffer(reconfigStatus, w, h, format,
+                                                playInfo) != NO_ERROR) {
+        LOGE("%s: setReconfigurationStatus failed", __func__);
+        return false;
+    }
+
+    if (RECONFIG_OFF == reconfigStatus) {
+        return true;
+    }
+
+    // Update the overlay source
+    if (!updateOverlaySource(w, h, format, orientation, true, UPDATE_RECONFIG_REQUEST)) {
+        LOGE("%s: updateOverlaySource failed", __func__);
+        return false;
+    }
+
+    // Set the parameter
+    if (!setParameter(OVERLAY_TRANSFORM, orientation)) {
+        LOGE("%s: setParameter failed", __func__);
+        return false;
+    }
+
+    // Set the crop
+    if (!setCrop(crop.x, crop.y, crop.w, crop.h)) {
+        LOGE("%s: setCrop failed", __func__);
+        return false;
+    }
+
+    // Set the position
+    if (!setPosition(destination.x, destination.y, destination.w, destination.h)) {
+        LOGE("%s: setPosition failed", __func__);
+        return false;
+    }
+
+    LOGD("setReconfigurationInfo X with no error");
+    return true;
+}
+
 int Overlay::getFBWidth(int channel) const {
     return objOvCtrlChannel[channel].getFBWidth();
 }
@@ -420,6 +470,9 @@ bool Overlay::closeChannel() {
         objOvCtrlChannel[i].closeControlChannel();
         objOvDataChannel[i].closeDataChannel();
     }
+    mReconfiguration.resetReconfigurationStatus();
+    mReconfiguration.closeRotator();
+
     mChannelUP = false;
     mHDMIConnected = false;
     mS3DFormat = 0;
@@ -437,16 +490,16 @@ bool Overlay::closeHDMIChannel() {
         case OV_3D_VIDEO_3D_PANEL:
             break;
         case OV_3D_VIDEO_3D_TV:
-            if (!objOvCtrlChannel[0].isChannelUP())
+            if (!objOvCtrlChannel[VG0_PIPE].isChannelUP())
                 return true;
-            objOvCtrlChannel[0].closeControlChannel();
-            objOvDataChannel[0].closeDataChannel();
+            objOvCtrlChannel[VG0_PIPE].closeControlChannel();
+            objOvDataChannel[VG0_PIPE].closeDataChannel();
         case OV_2D_VIDEO_ON_TV:
         case OV_3D_VIDEO_2D_TV:
-            if (!objOvCtrlChannel[1].isChannelUP())
+            if (!objOvCtrlChannel[VG1_PIPE].isChannelUP())
                 return true;
-            objOvCtrlChannel[1].closeControlChannel();
-            objOvDataChannel[1].closeDataChannel();
+            objOvCtrlChannel[VG1_PIPE].closeControlChannel();
+            objOvDataChannel[VG1_PIPE].closeDataChannel();
             break;
         default:
             LOGE("%s: Unknown State", __func__);
@@ -519,7 +572,7 @@ bool Overlay::setChannelPosition(int x, int y, uint32_t w, uint32_t h, int chann
 }
 
 bool Overlay::updateOverlaySource(int w, int h, int format, int orientation,
-                                  bool waitVsync) {
+                                  bool waitVsync, int requestType) {
     bool ret = false, geometryChange = true, flagsChange = true;
     int flags = objOvCtrlChannel[VG0_PIPE].getFlags();
 
@@ -532,7 +585,12 @@ bool Overlay::updateOverlaySource(int w, int h, int format, int orientation,
     if (waitVsync == ovWaitVsync)
         flagsChange = false;
 
-    if(!geometryChange && !flagsChange) {
+    // Don't return from the reconfig update, because we need to update
+    //  the overlay and/or rotator for reconfiguration even if the geometery
+    // is the same.
+    bool reconfigStateChange = mReconfiguration.getIsStatusChanged();
+
+    if(!geometryChange && !flagsChange && !reconfigStateChange) {
         objOvDataChannel[0].updateDataChannel(0, 0);
         return true;
     }
@@ -549,7 +607,7 @@ bool Overlay::updateOverlaySource(int w, int h, int format, int orientation,
         default:
             break;
     }
-    if (flagsChange && !geometryChange) {
+    if (flagsChange && !geometryChange && !reconfigStateChange) {
         if(objOvCtrlChannel[0].isChannelUP()) {
             objOvCtrlChannel[0].setSource(w, h, format, orientation, waitVsync);
             objOvDataChannel[0].updateDataChannel(0, 0);
@@ -561,7 +619,7 @@ bool Overlay::updateOverlaySource(int w, int h, int format, int orientation,
    // Set the overlay source info
     for (int i = 0; i < NUM_CHANNELS; i++) {
         if (objOvCtrlChannel[i].isChannelUP()) {
-            ret = objOvCtrlChannel[i].updateOverlaySource(w, h, format, orient[i], waitVsync);
+            ret = objOvCtrlChannel[i].updateOverlaySource(w, h, format, orient[i], waitVsync, requestType);
             if (!ret) {
                 LOGE("objOvCtrlChannel[%d].updateOverlaySource failed", i);
                 return false;
@@ -604,7 +662,7 @@ bool Overlay::setSource(uint32_t w, uint32_t h, int format, int orientation,
         stateChange = (mState == newState) ? false : true;
     }
     if (mChannelUP && !stateChange)
-        ret = updateOverlaySource(w, h, colorFormat, orientation, waitVsync);
+        ret = updateOverlaySource(w, h, colorFormat, orientation, waitVsync, UPDATE_REQUEST);
     if (stateChange || !ret) {
         closeChannel();
         mHDMIConnected = hdmiConnected;
@@ -799,8 +857,23 @@ bool Overlay::queueBuffer(buffer_handle_t buffer, int channel) {
 bool Overlay::queueBuffer(buffer_handle_t buffer) {
     private_handle_t const* hnd = reinterpret_cast
                                    <private_handle_t const*>(buffer);
-    const size_t offset = hnd->offset;
-    const int fd = hnd->fd;
+    if (!hnd) {
+        LOGE("Overlay::queueBuffer invalid handle");
+        return false;
+    }
+    size_t offset = hnd->offset;
+    int fd = hnd->fd;
+
+    // If the reconfiguration status is ON, queue the buffer held
+    // in the reconfiguration object.
+    if (RECONFIG_ON == mReconfiguration.getReconfigStatus()) {
+        overlay_play_info info;
+        mReconfiguration.getReconfigBuffer(&info);
+        fd = info.fd;
+        offset = info.offset;
+        LOGD("queueBuffer for reconfig fd = %d offset = 0x%x", fd, offset);
+    }
+
     switch (mState) {
     case OV_UI_MIRROR_TV:
     case OV_2D_VIDEO_ON_PANEL:
@@ -998,6 +1071,83 @@ bool OverlayControlChannel::openDevices(int fbnum) {
     return true;
 }
 
+bool OverlayControlChannel::setupOverlayRotatorForReconfig(int w, int h,
+                                                 int format, int orientation)
+{
+    bool ret = true;
+
+    LOGD("OverlayControlChannel::setupOverlayRotatorForReconfig E");
+    // No orientation, but we have a reconfiguration. Since we store the last
+    // buffer in the rotator memory, the input to the overlay is non tiled.
+    if (format == MDP_Y_CRCB_H2V2_TILE) {
+        mOVInfo.src.width  = (((w-1)/64 +1)*64);
+        mOVInfo.src.height = (((h-1)/32 +1)*32);
+        mOVInfo.src_rect.x = mOVInfo.src.width - w;
+        mOVInfo.src_rect.y = mOVInfo.src.height - h;
+        mOVInfo.src.format = MDP_Y_CRCB_H2V2;
+    } else {
+        mOVInfo.src.width  = w;
+        mOVInfo.src.height = h;
+        mOVInfo.src_rect.x = 0;
+        mOVInfo.src_rect.y = 0;
+        mOVInfo.src.format = format;
+    }
+    mOVInfo.src_rect.w = w;
+    mOVInfo.src_rect.h = h;
+    mOVInfo.dst_rect.x = 0;
+    mOVInfo.dst_rect.y = 0;
+    mOVInfo.dst_rect.w = w;
+    mOVInfo.dst_rect.h = h;
+    mOVInfo.user_data[0] = 0;
+    if (w > mFBWidth)
+        mOVInfo.dst_rect.w = mFBWidth;
+    if (h > mFBHeight)
+        mOVInfo.dst_rect.h = mFBHeight;
+    mOVInfo.flags &= ~MDP_OV_PLAY_NOWAIT;
+
+    if (orientation != 0) {
+        // Rotation case. We need to configure both the rotator and overlay.
+        if(format == MDP_Y_CRCB_H2V2_TILE) {
+            mRotInfo.src.width =  ALIGN(w, 64);
+            mRotInfo.src.height = ALIGN(h, 32);
+            mRotInfo.src_rect.w = ALIGN(w, 64);
+            mRotInfo.src_rect.h = ALIGN(h, 32);
+            mRotInfo.dst.width = ALIGN(w, 64);
+            mRotInfo.dst.height = ALIGN(h, 32);
+            // The rotator is reading from the reconfiguration buffer whose
+            // output format is non-tiled.
+            mRotInfo.dst.format = MDP_Y_CRCB_H2V2;
+            mRotInfo.src.format = MDP_Y_CRCB_H2V2;
+        } else {
+            mRotInfo.src.width = w;
+            mRotInfo.src.height = h;
+            mRotInfo.src_rect.w = w;
+            mRotInfo.src_rect.h = h;
+            mRotInfo.dst.width = w;
+            mRotInfo.dst.height = h;
+            mRotInfo.src.format = format;
+            mRotInfo.dst.format = format;
+        }
+        mRotInfo.dst_x = 0;
+        mRotInfo.dst_y = 0;
+        mRotInfo.src_rect.x = 0;
+        mRotInfo.src_rect.y = 0;
+        mRotInfo.rotations = 0;
+        mRotInfo.enable = 1;
+        if (ioctl(mRotFD, MSM_ROTATOR_IOCTL_START, &mRotInfo)) {
+            LOGE("setupOverlayRotatorForReconfig, MSM_ROTATOR_IOCTL_START failed ");
+            ret = false;
+        }
+    }
+
+    if (ret && ioctl(mFD, MSMFB_OVERLAY_SET, &mOVInfo)) {
+        LOGE("setupOverlayRotatorForReconfig, Overlay set failed");
+        ret = false;
+    }
+    LOGD("OverlayControlChannel::setupOverlayRotatorForReconfig X");
+    return ret;
+}
+
 bool OverlayControlChannel::setOverlayInformation(int w, int h,
                                   int format, int flags, int zorder,
                                   int requestType) {
@@ -1105,8 +1255,13 @@ bool OverlayControlChannel::startOVRotatorSessions(int w, int h,
 }
 
 bool OverlayControlChannel::updateOverlaySource(int w, int h, int format,
-                                            int orientation, bool waitVsync) {
+                        int orientation, bool waitVsync, int requestType) {
     int hw_format = get_mdp_format(format);
+
+    if (UPDATE_RECONFIG_REQUEST == requestType) {
+        return setupOverlayRotatorForReconfig(w, h, hw_format, orientation);
+    }
+
     int flags = mOVInfo.flags;
     if (!waitVsync)
         flags |= MDP_OV_PLAY_NOWAIT;
@@ -1117,6 +1272,7 @@ bool OverlayControlChannel::updateOverlaySource(int w, int h, int format,
 
     return startOVRotatorSessions(w, h, hw_format, UPDATE_REQUEST);
 }
+
 bool OverlayControlChannel::startControlChannel(int w, int h,
                                            int format, int fbnum, bool norot,
                                            bool uichannel,
@@ -1862,6 +2018,161 @@ bool OverlayDataChannel::setCrop(uint32_t x, uint32_t y, uint32_t w, uint32_t h)
 
     return true;
 }
+
+/**************** Class Reconfig *************************************/
+Reconfiguration::Reconfiguration()
+{
+    LOGD("%s", __func__);
+    init();
+}
+
+void Reconfiguration::init()
+{
+   mReconfigurationStateChanged = false;
+    mReconfigStatus = RECONFIG_OFF;
+}
+
+void Reconfiguration::closeRotator() {
+    if (mRotator.isSessionInUse()) {
+        mRotator.closeRotSession();
+    }
+}
+
+Reconfiguration::~Reconfiguration()
+{
+    mReconfigStatus = RECONFIG_OFF;
+    closeRotator();
+}
+
+int get_rotator_info(int w, int h, int format, msm_rotator_img_info *rotInfo)
+{
+    format = get_mdp_format(format);
+
+    rotInfo->src.format = format;
+    rotInfo->src.width = w;
+    rotInfo->src.height = h;
+    rotInfo->src_rect.w = w;
+    rotInfo->src_rect.h = h;
+    rotInfo->dst.width = w;
+    rotInfo->dst.height = h;
+    if(format == MDP_Y_CRCB_H2V2_TILE) {
+        rotInfo->src.width =  ALIGN(w, 64);
+        rotInfo->src.height = ALIGN(h, 32);
+        rotInfo->src_rect.w = ALIGN(w, 64);
+        rotInfo->src_rect.h = ALIGN(h, 32);
+        rotInfo->dst.width =  ALIGN(w, 64);
+        rotInfo->dst.height = ALIGN(h, 32);
+        rotInfo->dst.format = MDP_Y_CRCB_H2V2;
+    } else {
+        rotInfo->dst.format = format;
+    }
+    rotInfo->dst_x = 0;
+    rotInfo->dst_y = 0;
+    rotInfo->src_rect.x = 0;
+    rotInfo->src_rect.y = 0;
+    rotInfo->rotations = 0;
+    rotInfo->session_id = 0;
+    rotInfo->enable = 1;
+    return 0;
+}
+
+int Reconfiguration::setupReconfigBuffer(const eReconfigStatus reconfigStatus,
+                                         int w, int h, int format,
+                                         const overlay_play_info& playInfo)
+{
+    int ret = 0;
+    format = COLOR_FORMAT(format);
+    int size = get_size(get_mdp_format(format), w, h);
+    LOGD("setupReconfigBuffer E");
+
+    updateStatusChangeEvent(reconfigStatus);
+
+    switch (reconfigStatus) {
+    case RECONFIG_ON: {
+        // Start the rotator if not started
+        msm_rotator_img_info rotInfo;
+        mReconfigStatus = reconfigStatus;
+        if (!getIsStatusChanged() &&
+            mBufferInfo.width == w &&
+            mBufferInfo.height == h &&
+            mBufferInfo.format == format) {
+            return 0;
+        }
+        get_rotator_info (w, h, format, &rotInfo);
+        if (!mRotator.isSessionInUse())
+            ret = mRotator.startRotSession(rotInfo, 1);
+        else
+            ret = mRotator.updateRotSession(rotInfo, size);
+        if (ret) {
+            LOGE("%s: startRotSession failed", __func__);
+            return -1;
+        }
+
+        // Rotate
+        msm_rotator_data_info rotData;
+        memset(&rotData, 0, sizeof(rotData));
+        rotData.src.memory_id = playInfo.fd;
+        rotData.src.offset = playInfo.offset;
+        LOGD("call rotate: input: fd = %d offset= 0x%x", rotData.src.memory_id, rotData.src.offset);
+        ret = mRotator.rotateBuffer(rotData);
+        if (ret) {
+            LOGE("Reconfiguration::setupReconfigBuffer rotateBuffer failed");
+            return -1;
+        }
+
+        // Store destination params
+        mPlayInfo.fd = rotData.dst.memory_id;
+        mPlayInfo.offset = rotData.dst.offset;
+        mBufferInfo.width = w;
+        mBufferInfo.height = h;
+        mBufferInfo.format = format;
+    } break;
+    case RECONFIG_OFF: {
+        mReconfigStatus = reconfigStatus;
+    } break;
+    default: {
+      LOGE("%s: invalid case reconfigStatus = %d", __func__, reconfigStatus);
+    }
+    }
+
+    LOGD("setupReconfigBuffer X");
+    return ret;
+}
+
+int Reconfiguration::getReconfigBuffer(overlay_play_info *info)
+{
+    int ret = 0;
+    if (!info) {
+        LOGE("Reconfiguration::getReconfigBuffer invalid parameter");
+        return -1;
+    }
+
+    switch(mReconfigStatus) {
+        case RECONFIG_OFF: {
+            info->fd = -1;
+            info->offset = 0;
+            ret = -1;
+        } break;
+        case RECONFIG_ON: {
+            info->fd = mPlayInfo.fd;
+            info->offset = mPlayInfo.offset;
+        } break;
+        default: {
+            LOGE("%s: invalid case mReconfigStatus = %d", __func__, mReconfigStatus);
+        } break;
+    }
+
+    return ret;
+}
+
+void Reconfiguration::resetReconfigurationStatus()
+{
+    updateStatusChangeEvent(RECONFIG_OFF);
+    mReconfigStatus = RECONFIG_OFF;
+    mBufferInfo.width = mBufferInfo.height = 0;
+    mBufferInfo.format = 0;
+}
+
 
 float ActionSafe::widthRatio = 0.0f;
 float ActionSafe::heightRatio = 0.0f;

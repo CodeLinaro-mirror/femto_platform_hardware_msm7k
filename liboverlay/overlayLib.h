@@ -63,7 +63,8 @@ struct overlay_buffer_info {
 
 enum {
     NEW_REQUEST,
-    UPDATE_REQUEST
+    UPDATE_REQUEST,
+    UPDATE_RECONFIG_REQUEST
 };
 
 /* ------------------------------- 3D defines ---------------------------------------*/
@@ -96,6 +97,21 @@ enum {
 #define BARRIER_FILE          "/sys/devices/platform/mipi_novatek.0/enable_3d_barrier"
 /* -------------------------- end 3D defines ----------------------------------------*/
 
+struct overlay_play_info {
+    int fd;
+    int offset;
+
+    overlay_play_info() : fd(-1), offset(0) {}
+    overlay_play_info(int fd, int offset) : fd(fd), offset(offset) {}
+};
+
+enum eReconfigStatus{
+    RECONFIG_ON,
+    RECONFIG_OFF
+};
+
+typedef struct mdp_rect overlay_rect;
+
 using android::Mutex;
 namespace overlay {
 
@@ -108,6 +124,15 @@ namespace overlay {
         OV_3D_VIDEO_3D_PANEL,
         OV_3D_VIDEO_3D_TV
     };
+
+    enum status_t {
+        NO_ERROR,
+        INVALID_OPERATION = -ENOSYS,
+        BAD_VALUE = -EINVAL,
+        NO_INIT = -ENODEV,
+        ALREADY_EXISTS = -EEXIST
+    };
+
     bool isHDMIConnected();
     bool is3DTV();
     bool isPanel3D();
@@ -123,7 +148,6 @@ namespace overlay {
     void normalize_crop(uint32_t& xy, uint32_t& wh);
 
     const int max_num_buffers = 3;
-    typedef struct mdp_rect overlay_rect;
 
     /* Print values being sent to driver in case of ioctl failures
        These logs are enabled only if DEBUG_OVERLAY is true       */
@@ -153,6 +177,60 @@ namespace overlay {
         bool peekZ(int channel) const;
     };
 
+    /*
+     * Rotator class, manages rotation of the buffers
+     * It communicates with Rotator driver, provides following services
+     * Start rotator session
+     * Rotate buffer
+     */
+
+    class Rotator {
+        int mFD;
+        int mSessionID;
+        int mPmemFD;
+        void* mPmemAddr;
+        int mRotOffset[max_num_buffers];
+        int mCurrentItem;
+        int mNumBuffers;
+        int mSize;
+        Rotator(const Rotator& objROtator);
+        Rotator& operator=(const Rotator& objRotator);
+
+        public:
+        explicit Rotator() : mFD(NO_INIT), mSessionID(NO_INIT), mPmemFD(-1) { };
+        ~Rotator() { closeRotSession(); }
+        status_t startRotSession(msm_rotator_img_info& rotInfo,
+                int numBuffers = max_num_buffers);
+        status_t updateRotSession(msm_rotator_img_info& rotInfo, int size);
+        status_t closeRotSession();
+        bool isSessionInUse() { return (mSessionID == NO_INIT) ? false : true; }
+        status_t rotateBuffer(msm_rotator_data_info& rotData);
+    };
+
+    class Reconfiguration {
+        public:
+        Reconfiguration();
+        ~Reconfiguration();
+        void closeRotator();
+        int setupReconfigBuffer(const eReconfigStatus reconfigStatus,
+                int w, int h, int format,
+                const overlay_play_info& playInfo);
+        eReconfigStatus getReconfigStatus() const { return mReconfigStatus; }
+        int getReconfigBuffer(overlay_play_info *info);
+        void resetReconfigurationStatus();
+        bool getIsStatusChanged() const { return mReconfigurationStateChanged; }
+
+        private:
+        void init();
+        void updateStatusChangeEvent(int newStatus) { mReconfigurationStateChanged =
+                (newStatus != mReconfigStatus); }
+        eReconfigStatus mReconfigStatus;
+        overlay_buffer_info mBufferInfo;
+        overlay_play_info mPlayInfo;
+        Rotator mRotator;
+        bool mReconfigurationStateChanged;
+    };
+
     class OverlayControlChannel {
 
         bool mNoRot;
@@ -177,6 +255,8 @@ namespace overlay {
         bool startOVRotatorSessions(int w, int h, int format,
                 int requestType = UPDATE_REQUEST);
         void swapOVRotWidthHeight();
+        bool setupOverlayRotatorForReconfig(int w, int h, int format,
+                int orientation);
 
         public:
         OverlayControlChannel();
@@ -203,7 +283,7 @@ namespace overlay {
         bool getAspectRatioPosition(int w, int h, overlay_rect *rect);
         bool getPositionS3D(int channel, int format, overlay_rect *rect);
         bool updateOverlaySource(int w, int h, int format, int orientation,
-                bool waitVsync);
+                bool waitVsync, int requestType = UPDATE_REQUEST);
         int  getFormat() const { return mFormat; }
         bool useVirtualFB ();
         int  getFlags() const { return mOVInfo.flags; }
@@ -264,7 +344,7 @@ namespace overlay {
         int mSrcHeight;
         OverlayControlChannel objOvCtrlChannel[2];
         OverlayDataChannel    objOvDataChannel[2];
-
+        Reconfiguration       mReconfiguration;
         public:
         Overlay();
         ~Overlay();
@@ -292,7 +372,12 @@ namespace overlay {
                 bool waitVsync = false, int numBuffers = 2);
         bool setCrop(uint32_t x, uint32_t y, uint32_t w, uint32_t h);
         bool updateOverlaySource(int w, int h, int format, int orientation,
-                bool waitVsync = true);
+                bool waitVsync = true, int requestType = UPDATE_REQUEST);
+        bool setReconfigurationInfo(eReconfigStatus reconfigStatus, int w,
+                int h, int format, const overlay_rect crop,
+                const overlay_rect destination,
+                const overlay_play_info& playInfo, int orientation);
+        void resetReconfigStatus() { mReconfiguration.resetReconfigurationStatus(); }
 
         private:
         bool setChannelPosition(int x, int y, uint32_t w, uint32_t h, int channel = 0);
