@@ -293,13 +293,14 @@ static mixer_control_t Handset_enable[] = {
     {"DEC6 Volume", TYPE_INT, 0, NULL},
     {"DEC6 MUX", TYPE_STR, 0, "ADC1"},
     {"ADC1 Volume", TYPE_INT, 100, NULL},
-    {"MICBIAS1 CAPLESS Switch", TYPE_INT, 0, NULL},
+    {"MICBIAS1 CAPLESS Switch", TYPE_INT, 1, NULL},
 };
 
 static mixer_control_t Handset_disable[] = {
     {"SLIM TX7 MUX", TYPE_STR, 0, "ZERO"},
     {"DEC6 MUX", TYPE_STR, 0, "ZERO"},
     {"ADC1 Volume", TYPE_INT, 0, NULL},
+    {"MICBIAS1 CAPLESS Switch", TYPE_INT, 0, NULL},
 };
 
 static mixer_control_t Line_enable[] = {
