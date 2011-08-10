@@ -191,11 +191,11 @@ static mixer_control_t HiFiBTSCORx_disable[] = {
 };
 
 static mixer_control_t HiFiBTSCOTx_enable[] = {
-    {"INTERNAL_BT_SCO_RX Audio Mixer MultiMedia1", TYPE_INT, 1, NULL},
+    {"MultiMedia1 Mixer INTERNAL_BT_SCO_TX", TYPE_INT, 1, NULL},
 };
 
 static mixer_control_t HiFiBTSCOTx_disable[] = {
-    {"INTERNAL_BT_SCO_RX Audio Mixer MultiMedia1", TYPE_INT, 0, NULL},
+    {"MultiMedia1 Mixer INTERNAL_BT_SCO_TX", TYPE_INT, 0, NULL},
 };
 
 static mixer_control_t HiFiLPBTSCORx_enable[] = {
