@@ -124,6 +124,7 @@ struct pcm *pcm_open(unsigned flags, char *device);
 int pcm_close(struct pcm *pcm);
 int pcm_ready(struct pcm *pcm);
 int mmap_buffer(struct pcm *pcm);
+u_int8_t *dst_address(struct pcm *pcm);
 int sync_ptr(struct pcm *pcm);
 
 void param_init(struct snd_pcm_hw_params *p);
