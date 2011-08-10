@@ -40,13 +40,14 @@
 #include <sys/mman.h>
 #include <sys/ioctl.h>
 #include <hardware/overlay.h>
+#include <utils/threads.h>
 
 #define HW_OVERLAY_MAGNIFICATION_LIMIT 8
 #define HW_OVERLAY_MINIFICATION_LIMIT HW_OVERLAY_MAGNIFICATION_LIMIT
 
 #define EVEN_OUT(x) if (x & 0x0001) {x--;}
 #define NO_PIPE -1
-#define NUM_CHANNELS 2
+#define NUM_CHANNELS 2 
 /* ------------------------------- 3D defines ---------------------------------------*/
 // The compound format passed to the overlay is
 // ABCCC where A is the input 3D format,
@@ -68,7 +69,7 @@
 #define HAL_3D_OUT_INTERLEAVE_MASK              (HAL_3D_OUT_INTERLEAVE >> 12)
 #define FORMAT_3D_FILE        "/sys/class/graphics/fb1/format_3d"
 /* -------------------------- end 3D defines ----------------------------------------*/
-
+using android::Mutex; 
 namespace overlay {
 
 const int max_num_buffers = 3;
@@ -82,9 +83,11 @@ struct overlay_rect {
     class ZOrderManager {
         bool mInUse[NUM_CHANNELS];
         static ZOrderManager *mInstance;
+        Mutex *mObjMutex; 	
         ZOrderManager(){
             for (int i = 0;i < NUM_CHANNELS;i++)
                 mInUse[i] = false;
+            mObjMutex = new Mutex(); 	    
         }
         public:
         static ZOrderManager* getInstance(){

@@ -146,6 +146,7 @@ using namespace overlay;
 ZOrderManager* ZOrderManager::mInstance = 0;
 
 int ZOrderManager::getZ(){
+    Mutex::Autolock objLock(mObjMutex); 
     for (int pipe = 0; pipe < NUM_CHANNELS; pipe++) {
         if (!mInUse[pipe]) {
             mInUse[pipe] = true;
@@ -157,6 +158,7 @@ int ZOrderManager::getZ(){
 }
 
 void ZOrderManager::decZ(int channel){
+    Mutex::Autolock objLock(mObjMutex); 
     LOG_ASSERT(!mInUse[channel],"trying to close a closed channel");
     mInUse[channel] = false;
 }
@@ -231,11 +233,9 @@ bool Overlay::closeChannel() {
 
     objOvCtrlChannel[0].closeControlChannel();
     objOvDataChannel[0].closeDataChannel();
-    ZOrderManager::getInstance()->decZ(0);
 
     objOvCtrlChannel[1].closeControlChannel();
     objOvDataChannel[1].closeDataChannel();
-    ZOrderManager::getInstance()->decZ(1);
 
 
     mChannelUP = false;
@@ -330,6 +330,7 @@ bool Overlay::queueBuffer(buffer_handle_t buffer) {
 OverlayControlChannel::OverlayControlChannel() : mNoRot(false), mFD(-1), mRotFD(-1), mFormat3D(0) {
     memset(&mOVInfo, 0, sizeof(mOVInfo));
     memset(&mRotInfo, 0, sizeof(mRotInfo));
+    mOVInfo.z_order = NO_PIPE; 
 }
 
 
@@ -599,8 +600,14 @@ bool OverlayControlChannel::closeControlChannel() {
     int ovid = mOVInfo.id;
     int ret = ioctl(mFD, MSMFB_OVERLAY_UNSET, &ovid);
     close(mFD);
+    if(NO_PIPE != mOVInfo.z_order){  
+        ZOrderManager::getInstance()->decZ(mOVInfo.z_order);  
+    }  
+    
     memset(&mOVInfo, 0, sizeof(mOVInfo));
     memset(&mRotInfo, 0, sizeof(mRotInfo));
+    
+    mOVInfo.z_order = NO_PIPE; 
     mFD = -1;
 
     return true;
