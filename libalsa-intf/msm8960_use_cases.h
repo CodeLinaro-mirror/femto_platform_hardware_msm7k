@@ -55,6 +55,8 @@ extern "C" {
 #define DEVICE_TTY_HEADSET_MONO_TX_ACDB_ID              16// TTY_HEADSET_MIC
 #define DEVICE_BT_SCO_RX_ACDB_ID                        22// BT_SCO_SPKR
 #define DEVICE_BT_SCO_TX_ACDB_ID                        21// BT_SCO_SPKR
+#define DEVICE_BT_SCO_RX_WB_ACDB_ID                     39// BT_SCO_WB_SPKR
+#define DEVICE_BT_SCO_TX_WB_ACDB_ID                     38// BT_SCO_WB_MIC
 #define DEVICE_SPEAKER_HEADSET_RX_ACDB_ID               DEVICE_HEADSET_RX_ACDB_ID // Use headset calibration
 #define DEVICE_HDMI_STEREO_RX_ACDB_ID                   18// HDMI_SPKR
 #define DEVICE_ANC_HEADSET_STEREO_RX_ACDB_ID            26//ANC RX, same as regular headset
@@ -215,13 +217,21 @@ static mixer_control_t HiFiLPBTSCOTx_disable[] = {
 };
 
 static mixer_control_t VoiceCallBTSCOTx_enable[] = {
+    {"Internal BTSCO SampleRate", TYPE_STR, 0, "8000"},
     {"INTERNAL_BT_SCO_RX_Voice Mixer CSVoice", TYPE_INT, 1, NULL},
     {"Voice_Tx Mixer INTERNAL_BT_SCO_TX_Voice", TYPE_INT, 1, NULL},
 };
 
 static mixer_control_t VoiceCallBTSCOTx_disable[] = {
+    {"Internal BTSCO SampleRate", TYPE_STR, 0, "8000"},
     {"INTERNAL_BT_SCO_RX_Voice Mixer CSVoice", TYPE_INT, 0, NULL},
     {"Voice_Tx Mixer INTERNAL_BT_SCO_TX_Voice", TYPE_INT, 0, NULL},
+};
+
+static mixer_control_t VoiceCallBTSCOWBTx_enable[] = {
+    {"Internal BTSCO SampleRate", TYPE_STR, 0, "16000"},
+    {"INTERNAL_BT_SCO_RX_Voice Mixer CSVoice", TYPE_INT, 1, NULL},
+    {"Voice_Tx Mixer INTERNAL_BT_SCO_TX_Voice", TYPE_INT, 1, NULL},
 };
 
 static mixer_control_t HiFiHDMI_enable[] = {
@@ -651,7 +661,7 @@ static card_mctrl_t snd_soc_msm_ctrl[] = {
     { "HiFiSpeaker ANC Headset", NO_OF_CONTROLS(HiFi_enable), HiFi_enable, NO_OF_CONTROLS(HiFi_disable), HiFi_disable, "hw:0,0",
       0, 0,
     },
-    { "HiFiSpeaker FM Tx", 0, NULL, 0, NULL, "hw:0,0", /*TODO*/
+    { "HiFiSpeaker FM Tx", 0, NULL, 0, NULL, "hw:0,0", 
       0, 0,
     },
     { "HiFiHDMI", NO_OF_CONTROLS(HiFiHDMI_enable), HiFiHDMI_enable, NO_OF_CONTROLS(HiFiHDMI_disable), HiFiHDMI_disable, "hw:0,0",
@@ -661,6 +671,12 @@ static card_mctrl_t snd_soc_msm_ctrl[] = {
       0, 0,
     },
     { "HiFi RecBT SCO Tx", NO_OF_CONTROLS(HiFiBTSCOTx_enable), HiFiBTSCOTx_enable, NO_OF_CONTROLS(HiFiBTSCOTx_disable), HiFiBTSCOTx_disable, "hw:0,0",
+      0, 0,
+    },
+    { "HiFiBT SCO WB Rx", NO_OF_CONTROLS(HiFiBTSCORx_enable), HiFiBTSCORx_enable, NO_OF_CONTROLS(HiFiBTSCORx_disable), HiFiBTSCORx_disable, "hw:0,0",
+      0, 0,
+    },
+    { "HiFi RecBT SCO WB Tx", NO_OF_CONTROLS(HiFiBTSCOTx_enable), HiFiBTSCOTx_enable, NO_OF_CONTROLS(HiFiBTSCOTx_disable), HiFiBTSCOTx_disable, "hw:0,0",
       0, 0,
     },
     { "HiFi Low Power", NO_OF_CONTROLS(HiFiLP_enable), HiFiLP_enable, NO_OF_CONTROLS(HiFiLP_disable), HiFiLP_disable, "hw:0,4",
@@ -687,18 +703,26 @@ static card_mctrl_t snd_soc_msm_ctrl[] = {
     { "HiFi Low PowerSpeaker FM Tx", NO_OF_CONTROLS(HiFiLP_enable), HiFiLP_enable, NO_OF_CONTROLS(HiFiLP_disable), HiFiLP_disable, "hw:0,4",
       0, 0,
     },
-    { "HiFi Low PowerFM Tx", 0, NULL, 0, NULL, "hw:0,4", /* TODO */
+    { "HiFi Low PowerFM Tx", 0, NULL, 0, NULL, "hw:0,4", 
       0, 0,
     },
     { "HiFi Low PowerHDMI", NO_OF_CONTROLS(HiFiLPHDMI_enable), HiFiLPHDMI_enable, NO_OF_CONTROLS(HiFiLPHDMI_disable), HiFiLPHDMI_disable, "hw:0,4",
       0, 0,
     },
     { "HiFi Low PowerBT SCO Rx", NO_OF_CONTROLS(HiFiLPBTSCORx_enable), HiFiLPBTSCORx_enable,
-      NO_OF_CONTROLS(HiFiLPBTSCORx_disable), HiFiLPBTSCORx_disable, "hw:0,4", /* TODO */
+      NO_OF_CONTROLS(HiFiLPBTSCORx_disable), HiFiLPBTSCORx_disable, "hw:0,4", 
       0, 0,
     },
     { "HiFi Low PowerBT SCO Tx", NO_OF_CONTROLS(HiFiLPBTSCOTx_enable), HiFiLPBTSCOTx_enable,
-      NO_OF_CONTROLS(HiFiLPBTSCOTx_disable), HiFiLPBTSCOTx_disable, "hw:0,4", /* TODO */
+      NO_OF_CONTROLS(HiFiLPBTSCOTx_disable), HiFiLPBTSCOTx_disable, "hw:0,4", 
+      0, 0,
+    },
+    { "HiFi Low PowerBT SCO WB Rx", NO_OF_CONTROLS(HiFiLPBTSCORx_enable), HiFiLPBTSCORx_enable,
+      NO_OF_CONTROLS(HiFiLPBTSCORx_disable), HiFiLPBTSCORx_disable, "hw:0,4",
+      0, 0,
+    },
+    { "HiFi Low PowerBT SCO WB Tx", NO_OF_CONTROLS(HiFiLPBTSCOTx_enable), HiFiLPBTSCOTx_enable,
+      NO_OF_CONTROLS(HiFiLPBTSCOTx_disable), HiFiLPBTSCOTx_disable, "hw:0,4",
       0, 0,
     },
     { "Play LPA", NO_OF_CONTROLS(HiFiLP_enable), HiFiLP_enable, NO_OF_CONTROLS(HiFiLP_disable), HiFiLP_disable, "hw:0,4",
@@ -725,18 +749,26 @@ static card_mctrl_t snd_soc_msm_ctrl[] = {
     { "Play LPASpeaker FM Tx", NO_OF_CONTROLS(HiFiLP_enable), HiFiLP_enable, NO_OF_CONTROLS(HiFiLP_disable), HiFiLP_disable, "hw:0,4",
       0, 0,
     },
-    { "Play LPAFM Tx", 0, NULL, 0, NULL, "hw:0,4", /* TODO */
+    { "Play LPAFM Tx", 0, NULL, 0, NULL, "hw:0,4",
       0, 0,
     },
     { "Play LPAHDMI", NO_OF_CONTROLS(HiFiLPHDMI_enable), HiFiLPHDMI_enable, NO_OF_CONTROLS(HiFiLPHDMI_disable), HiFiLPHDMI_disable, "hw:0,4",
       0, 0,
     },
     { "Play LPABT SCO Rx", NO_OF_CONTROLS(HiFiLPBTSCORx_enable), HiFiLPBTSCORx_enable,
-      NO_OF_CONTROLS(HiFiLPBTSCORx_disable), HiFiLPBTSCORx_disable, "hw:0,4", /* TODO */
+      NO_OF_CONTROLS(HiFiLPBTSCORx_disable), HiFiLPBTSCORx_disable, "hw:0,4",
       0, 0,
     },
     { "Play LPABT SCO Tx", NO_OF_CONTROLS(HiFiLPBTSCOTx_enable), HiFiLPBTSCOTx_enable,
-      NO_OF_CONTROLS(HiFiLPBTSCOTx_disable), HiFiLPBTSCOTx_disable, "hw:0,4", /* TODO */
+      NO_OF_CONTROLS(HiFiLPBTSCOTx_disable), HiFiLPBTSCOTx_disable, "hw:0,4",
+      0, 0,
+    },
+    { "Play LPABT SCO WB Rx", NO_OF_CONTROLS(HiFiLPBTSCORx_enable), HiFiLPBTSCORx_enable,
+      NO_OF_CONTROLS(HiFiLPBTSCORx_disable), HiFiLPBTSCORx_disable, "hw:0,4",
+      0, 0,
+    },
+    { "Play LPABT SCO WB Tx", NO_OF_CONTROLS(HiFiLPBTSCOTx_enable), HiFiLPBTSCOTx_enable,
+      NO_OF_CONTROLS(HiFiLPBTSCOTx_disable), HiFiLPBTSCOTx_disable, "hw:0,4",
       0, 0,
     },
     { "Voice Call", NO_OF_CONTROLS(VoiceCall_enable), VoiceCall_enable, NO_OF_CONTROLS(VoiceCall_disable), VoiceCall_disable, "hw:0,2",
@@ -793,6 +825,13 @@ static card_mctrl_t snd_soc_msm_ctrl[] = {
       0, 0,
     },
     { "Voice CallBT SCO Tx", NO_OF_CONTROLS(VoiceCallBTSCOTx_enable), VoiceCallBTSCOTx_enable,
+      NO_OF_CONTROLS(VoiceCallBTSCOTx_disable), VoiceCallBTSCOTx_disable, "hw:0,2",
+      0, 0,
+    },
+    { "Voice CallBT SCO WB Rx", 0, NULL, 0, NULL, "hw:0,2",
+      0, 0,
+    },
+    { "Voice CallBT SCO WB Tx",  NO_OF_CONTROLS(VoiceCallBTSCOWBTx_enable), VoiceCallBTSCOWBTx_enable,
       NO_OF_CONTROLS(VoiceCallBTSCOTx_disable), VoiceCallBTSCOTx_disable, "hw:0,2",
       0, 0,
     },
@@ -887,10 +926,10 @@ static card_mctrl_t snd_soc_msm_ctrl[] = {
       NO_OF_CONTROLS(FMDigitalRadio_disable), FMDigitalRadio_disable, NULL,
       0, 0,
     },
-    { "FM Digital RadioFM Tx", 0, NULL, 0, NULL, NULL, /* TODO */
+    { "FM Digital RadioFM Tx", 0, NULL, 0, NULL, NULL,
       0, 0,
     },
-    { "FM Digital RadioHDMI", 0, NULL, 0, NULL, NULL, /* TODO */
+    { "FM Digital RadioHDMI", 0, NULL, 0, NULL, NULL,
       0, 0,
     },
     { "Play FM", NO_OF_CONTROLS(FMDigitalRadio_enable), FMDigitalRadio_enable, NO_OF_CONTROLS(FMDigitalRadio_disable), FMDigitalRadio_disable, NULL,
@@ -974,6 +1013,30 @@ static card_mctrl_t snd_soc_msm_ctrl[] = {
     { "FM RECBT SCO Tx", NO_OF_CONTROLS(FMREC_enable), FMREC_enable, NO_OF_CONTROLS(FMREC_disable), FMREC_disable, "hw:0,0",
       0, 0,
     },
+    { "FM RECBT SCO WB Rx", NO_OF_CONTROLS(FMREC_enable), FMREC_enable, NO_OF_CONTROLS(FMREC_disable), FMREC_disable, "hw:0,0",
+      0, 0,
+    },
+    { "FM RECBT SCO WB Tx", NO_OF_CONTROLS(FMREC_enable), FMREC_enable, NO_OF_CONTROLS(FMREC_disable), FMREC_disable, "hw:0,0",
+      0, 0,
+    },
+    { "Capture FMSpeaker", NO_OF_CONTROLS(FMREC_enable), FMREC_enable, NO_OF_CONTROLS(FMREC_disable), FMREC_disable, "hw:0,0",
+      0, 0,
+    },
+    { "Capture FMHeadphones", NO_OF_CONTROLS(FMREC_enable), FMREC_enable, NO_OF_CONTROLS(FMREC_disable), FMREC_disable, "hw:0,0",
+      0, 0,
+    },
+    { "Capture FMEarpiece", NO_OF_CONTROLS(FMREC_enable), FMREC_enable, NO_OF_CONTROLS(FMREC_disable), FMREC_disable, "hw:0,0",
+      0, 0,
+    },
+    { "Capture FMANC Headset", NO_OF_CONTROLS(FMREC_enable), FMREC_enable, NO_OF_CONTROLS(FMREC_disable), FMREC_disable, "hw:0,0",
+      0, 0,
+    },
+    { "Capture FMSpeaker Headset", NO_OF_CONTROLS(FMREC_enable), FMREC_enable, NO_OF_CONTROLS(FMREC_disable), FMREC_disable, "hw:0,0",
+      0, 0,
+    },
+    { "Capture FMSpeaker ANC Headset", NO_OF_CONTROLS(FMREC_enable), FMREC_enable, NO_OF_CONTROLS(FMREC_disable), FMREC_disable, "hw:0,0",
+      0, 0,
+    },
     { "Capture FMSpeaker", NO_OF_CONTROLS(FMREC_enable), FMREC_enable, NO_OF_CONTROLS(FMREC_disable), FMREC_disable, "hw:0,0",
       0, 0,
     },
@@ -1019,6 +1082,12 @@ static card_mctrl_t snd_soc_msm_ctrl[] = {
     { "Capture FMBT SCO Tx", NO_OF_CONTROLS(FMREC_enable), FMREC_enable, NO_OF_CONTROLS(FMREC_disable), FMREC_disable, "hw:0,0",
       0, 0,
     },
+    { "Capture FMBT SCO WB Rx", NO_OF_CONTROLS(FMREC_enable), FMREC_enable, NO_OF_CONTROLS(FMREC_disable), FMREC_disable, "hw:0,0",
+      0, 0,
+    },
+    { "Capture FMBT SCO WB Tx", NO_OF_CONTROLS(FMREC_enable), FMREC_enable, NO_OF_CONTROLS(FMREC_disable), FMREC_disable, "hw:0,0",
+      0, 0,
+    },
     { "FM Tx", 0, NULL, 0, NULL, "hw:0,5",
       0, 0,
     },
@@ -1051,6 +1120,12 @@ static card_mctrl_t snd_soc_msm_ctrl[] = {
     },
     { "BT SCO Tx", 0, NULL, 0, NULL, "hw:0,2",
       DEVICE_BT_SCO_TX_ACDB_ID, CAP_TX,
+    },
+    { "BT SCO WB Rx", 0, NULL, 0, NULL, "hw:0,2",
+      DEVICE_BT_SCO_RX_WB_ACDB_ID, CAP_RX,
+    },
+    { "BT SCO WB Tx", 0, NULL, 0, NULL, "hw:0,2",
+      DEVICE_BT_SCO_TX_WB_ACDB_ID, CAP_TX,
     },
     { "Speaker Headset", NO_OF_CONTROLS(Speaker_Headset_enable), Speaker_Headset_enable,
       NO_OF_CONTROLS(Speaker_Headset_disable), Speaker_Headset_disable, NULL,
@@ -1155,7 +1230,7 @@ static card_mctrl_t snd_soc_msm_ctrl[] = {
     { "Play MusicSpeaker FM Tx", NO_OF_CONTROLS(HiFi_enable), HiFi_enable, NO_OF_CONTROLS(HiFi_disable), HiFi_disable, "hw:0,0",
       0, 0,
     },
-    { "Play MusicFM Tx", 0, NULL, 0, NULL, "hw:0,0", /* TODO */
+    { "Play MusicFM Tx", 0, NULL, 0, NULL, "hw:0,0",
       0, 0,
     },
     { "Play MusicHDMI", NO_OF_CONTROLS(HiFiHDMI_enable), HiFiHDMI_enable, NO_OF_CONTROLS(HiFiHDMI_disable), HiFiHDMI_disable, "hw:0,0",
@@ -1245,6 +1320,13 @@ static card_mctrl_t snd_soc_msm_ctrl[] = {
       NO_OF_CONTROLS(VoiceCallBTSCOTx_disable), VoiceCallBTSCOTx_disable, "hw:0,2",
       0, 0,
     },
+    { "Play VoiceBT SCO WB Rx", 0, NULL, 0, NULL, "hw:0,2",
+      0, 0,
+    },
+    { "Play VoiceBT SCO WB Tx", NO_OF_CONTROLS(VoiceCallBTSCOWBTx_enable), VoiceCallBTSCOWBTx_enable,
+      NO_OF_CONTROLS(VoiceCallBTSCOTx_disable), VoiceCallBTSCOTx_disable, "hw:0,2",
+      0, 0,
+    },
     { "Play VoiceHDMI", 0, NULL, 0, NULL, "hw:0,2", /* Valid case?? */
       0, 0,
     },
@@ -1286,8 +1368,10 @@ static const char *card_list[] = {
 
 #define SND_USE_CASE_DEV_FM_TX           "FM Tx"
 #define SND_USE_CASE_DEV_ANC_HEADSET     "ANC Headset"
-#define SND_USE_CASE_DEV_BTSCO_RX        "BT SCO Rx"
-#define SND_USE_CASE_DEV_BTSCO_TX        "BT SCO Tx"
+#define SND_USE_CASE_DEV_BTSCO_NB_RX        "BT SCO Rx"
+#define SND_USE_CASE_DEV_BTSCO_NB_TX        "BT SCO Tx"
+#define SND_USE_CASE_DEV_BTSCO_WB_RX        "BT SCO WB Rx"
+#define SND_USE_CASE_DEV_BTSCO_WB_TX        "BT SCO WB Tx"
 #define SND_USE_CASE_DEV_SPEAKER_HEADSET "Speaker Headset"
 #define SND_USE_CASE_DEV_SPEAKER_ANC_HEADSET "Speaker ANC Headset"
 #define SND_USE_CASE_DEV_SPEAKER_FM_TX   "Speaker FM Tx"
@@ -1333,8 +1417,10 @@ static const char *device_list[] = {
     SND_USE_CASE_DEV_SPEAKER_HEADSET, /* COMBO SPEAKER+HEADSET RX */
     SND_USE_CASE_DEV_SPEAKER_ANC_HEADSET, /* COMBO SPEAKER+ANC HEADSET RX */
     SND_USE_CASE_DEV_SPEAKER_FM_TX, /* COMBO SPEAKER+FM_TX RX */
-    SND_USE_CASE_DEV_BTSCO_RX,      /* BTSCO RX*/
-    SND_USE_CASE_DEV_BTSCO_TX,      /* BTSCO TX*/
+    SND_USE_CASE_DEV_BTSCO_NB_RX,      /* BTSCO RX*/
+    SND_USE_CASE_DEV_BTSCO_NB_TX,      /* BTSCO TX*/
+    SND_USE_CASE_DEV_BTSCO_WB_RX,      /* BTSCO RX*/
+    SND_USE_CASE_DEV_BTSCO_WB_TX,      /* BTSCO TX*/
     SND_USE_CASE_DEV_FM_TX,       /* FM RX */
     SND_USE_CASE_DEV_BLUETOOTH,  /* BLUETOOTH */
     SND_USE_CASE_DEV_HDMI,       /* HDMI RX */
@@ -1381,8 +1467,10 @@ static const char *HiFi_device_list[] = {
     SND_USE_CASE_DEV_BLUETOOTH,
     SND_USE_CASE_DEV_EARPIECE,
     SND_USE_CASE_DEV_HDMI,
-    SND_USE_CASE_DEV_BTSCO_RX,
-    SND_USE_CASE_DEV_BTSCO_TX,
+    SND_USE_CASE_DEV_BTSCO_NB_RX,
+    SND_USE_CASE_DEV_BTSCO_NB_TX,
+    SND_USE_CASE_DEV_BTSCO_WB_RX,
+    SND_USE_CASE_DEV_BTSCO_WB_TX,
     SND_UCM_END_OF_LIST,
 };
 
@@ -1395,8 +1483,10 @@ static const char *VoiceCall_device_list[] = {
     SND_USE_CASE_DEV_BLUETOOTH,
     SND_USE_CASE_DEV_EARPIECE,
     SND_USE_CASE_DEV_HDMI,
-    SND_USE_CASE_DEV_BTSCO_RX,
-    SND_USE_CASE_DEV_BTSCO_TX,
+    SND_USE_CASE_DEV_BTSCO_NB_RX,
+    SND_USE_CASE_DEV_BTSCO_NB_TX,
+    SND_USE_CASE_DEV_BTSCO_WB_RX,
+    SND_USE_CASE_DEV_BTSCO_WB_TX,
     SND_UCM_END_OF_LIST,
 };
 
