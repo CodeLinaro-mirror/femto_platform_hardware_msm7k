@@ -256,7 +256,6 @@ static mixer_control_t Speaker_enable[] = {
     {"LINEOUT2 DAC Switch", TYPE_INT, 1, NULL},
     {"LINEOUT3 DAC Switch", TYPE_INT, 1, NULL},
     {"LINEOUT4 DAC Switch", TYPE_INT, 1, NULL},
-    {"Speaker Function", TYPE_STR, 0, "On"},
     {"LINEOUT1 Volume", TYPE_INT, 100, NULL},
     {"LINEOUT2 Volume", TYPE_INT, 100, NULL},
 };
@@ -268,7 +267,6 @@ static mixer_control_t Speaker_disable[] = {
     {"LINEOUT2 DAC Switch", TYPE_INT, 0, NULL},
     {"LINEOUT3 DAC Switch", TYPE_INT, 0, NULL},
     {"LINEOUT4 DAC Switch", TYPE_INT, 0, NULL},
-    {"Speaker Function", TYPE_STR, 0, "Off"},
     {"LINEOUT1 Volume", TYPE_INT, 0, NULL},
     {"LINEOUT2 Volume", TYPE_INT, 0, NULL},
 };
@@ -388,7 +386,6 @@ static mixer_control_t Speaker_Headset_enable[] = {
     {"RX4 MIX1 INP1", TYPE_STR, 0, "RX2"},
     {"LINEOUT1 DAC Switch", TYPE_INT, 1, NULL},
     {"LINEOUT3 DAC Switch", TYPE_INT, 1, NULL},
-    {"Speaker Function", TYPE_STR, 0, "On"},
     {"LINEOUT1 Volume", TYPE_INT, 100, NULL},
     {"LINEOUT3 Volume", TYPE_INT, 100, NULL},
 };
@@ -404,7 +401,6 @@ static mixer_control_t Speaker_Headset_disable[] = {
     {"RX4 MIX1 INP1", TYPE_STR, 0, "ZERO"},
     {"LINEOUT1 DAC Switch", TYPE_INT, 0, NULL},
     {"LINEOUT3 DAC Switch", TYPE_INT, 0, NULL},
-    {"Speaker Function", TYPE_STR, 0, "Off"},
     {"LINEOUT1 Volume", TYPE_INT, 0, NULL},
     {"LINEOUT3 Volume",TYPE_INT, 0, NULL},
 };
@@ -431,7 +427,6 @@ static mixer_control_t Speaker_ANC_Headset_enable[] = {
     {"RX4 MIX1 INP1", TYPE_STR, 0, "RX2"},
     {"LINEOUT1 DAC Switch", TYPE_INT, 1, NULL},
     {"LINEOUT3 DAC Switch", TYPE_INT, 1, NULL},
-    {"Speaker Function", TYPE_STR, 0, "On"},
     {"LINEOUT1 Volume", TYPE_INT, 100, NULL},
     {"LINEOUT3 Volume", TYPE_INT, 100, NULL},
 };
@@ -455,7 +450,6 @@ static mixer_control_t Speaker_ANC_Headset_disable[] = {
     {"RX4 MIX1 INP1", TYPE_STR, 0, "ZERO"},
     {"LINEOUT1 DAC Switch", TYPE_INT, 0, NULL},
     {"LINEOUT3 DAC Switch", TYPE_INT, 0, NULL},
-    {"Speaker Function", TYPE_STR, 0, "Off"},
     {"LINEOUT1 Volume", TYPE_INT, 0, NULL},
     {"LINEOUT3 Volume",TYPE_INT, 0, NULL},
 };
@@ -466,7 +460,6 @@ static mixer_control_t Speaker_FM_Tx_enable[] = {
     {"RX4 MIX1 INP1", TYPE_STR, 0, "ZERO"},
     {"LINEOUT1 DAC Switch", TYPE_INT, 0, NULL},
     {"LINEOUT3 DAC Switch", TYPE_INT, 0, NULL},
-    {"Speaker Function", TYPE_STR, 0, "Off"},
     {"LINEOUT1 Volume", TYPE_INT, 0, NULL},
     {"LINEOUT3 Volume",TYPE_INT, 0, NULL},
 };
@@ -476,7 +469,6 @@ static mixer_control_t Speaker_FM_Tx_disable[] = {
     {"RX4 MIX1 INP1", TYPE_STR, 0, "ZERO"},
     {"LINEOUT1 DAC Switch", TYPE_INT, 0, NULL},
     {"LINEOUT3 DAC Switch", TYPE_INT, 0, NULL},
-    {"Speaker Function", TYPE_STR, 0, "Off"},
     {"LINEOUT1 Volume", TYPE_INT, 0, NULL},
     {"LINEOUT3 Volume",TYPE_INT, 0, NULL},
 };
