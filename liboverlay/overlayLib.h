@@ -41,6 +41,7 @@
 #include <sys/ioctl.h>
 #include <hardware/overlay.h>
 
+#include <utils/threads.h>
 #define HW_OVERLAY_MAGNIFICATION_LIMIT 8
 #define HW_OVERLAY_MINIFICATION_LIMIT HW_OVERLAY_MAGNIFICATION_LIMIT
 
@@ -82,6 +83,7 @@
 #define BARRIER_FILE          "/sys/devices/platform/mipi_novatek.0/enable_3d_barrier"
 /* -------------------------- end 3D defines ----------------------------------------*/
 
+using android::Mutex;
 namespace overlay {
 
     enum {
@@ -119,9 +121,11 @@ namespace overlay {
     class ZOrderManager {
         bool mInUse[NUM_CHANNELS];
         static ZOrderManager *mInstance;
+        Mutex *mObjMutex;
         ZOrderManager(){
             for (int i = 0;i < NUM_CHANNELS;i++)
                 mInUse[i] = false;
+            mObjMutex = new Mutex();
         }
         public:
         static ZOrderManager* getInstance(){

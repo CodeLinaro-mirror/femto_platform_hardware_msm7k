@@ -180,6 +180,8 @@ using namespace overlay;
 ZOrderManager* ZOrderManager::mInstance = 0;
 
 int ZOrderManager::getZ(){
+
+    Mutex::Autolock objLock(mObjMutex);
     for (int pipe = 0; pipe < NUM_CHANNELS; pipe++) {
         if (!mInUse[pipe]) {
             mInUse[pipe] = true;
@@ -191,8 +193,9 @@ int ZOrderManager::getZ(){
 }
 
 void ZOrderManager::decZ(int channel){
-    LOG_ASSERT(!mInUse[channel],"trying to close a closed channel");
-    mInUse[channel] = false;
+   Mutex::Autolock objLock(mObjMutex);
+   LOG_ASSERT(!mInUse[channel],"trying to close a closed channel");
+   mInUse[channel] = false;
 }
 
 bool overlay::isHDMIConnected () {
@@ -388,7 +391,6 @@ bool Overlay::closeChannel() {
     for (int i = 0; i < NUM_CHANNELS; i++) {
         objOvCtrlChannel[i].closeControlChannel();
         objOvDataChannel[i].closeDataChannel();
-        ZOrderManager::getInstance()->decZ(i);
     }
     mChannelUP = false;
     mHDMIConnected = false;
@@ -698,6 +700,7 @@ OverlayControlChannel::OverlayControlChannel() : mNoRot(false), mFD(-1), mRotFD(
     memset(&mOVInfo, 0, sizeof(mOVInfo));
     memset(&m3DOVInfo, 0, sizeof(m3DOVInfo));
     memset(&mRotInfo, 0, sizeof(mRotInfo));
+    mOVInfo.z_order = NO_PIPE;
 }
 
 
@@ -1013,9 +1016,15 @@ bool OverlayControlChannel::closeControlChannel() {
     }
 
     close(mFD);
+
+    if(NO_PIPE != mOVInfo.z_order){
+        ZOrderManager::getInstance()->decZ(mOVInfo.z_order);
+    }
     memset(&mOVInfo, 0, sizeof(mOVInfo));
     memset(&mRotInfo, 0, sizeof(mRotInfo));
     memset(&m3DOVInfo, 0, sizeof(m3DOVInfo));
+
+    mOVInfo.z_order = NO_PIPE;
     mFD = -1;
 
     return true;
