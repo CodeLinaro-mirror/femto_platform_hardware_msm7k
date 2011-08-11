@@ -61,6 +61,7 @@ protected:
         // select input device corresponding to requested audio source
         virtual uint32_t getDeviceForInputSource(int inputSource);
         // change the route of the specified output
+   virtual void setPhoneState(int state);
    virtual void setOutputDevice(audio_io_handle_t output,uint32_t device,bool force = false,int delayMs = 0);
    virtual status_t startOutput(audio_io_handle_t output,AudioSystem::stream_type stream,int session = 0);
    virtual status_t stopOutput(audio_io_handle_t output,AudioSystem::stream_type stream,int session = 0);
