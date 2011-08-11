@@ -109,6 +109,12 @@ namespace overlay {
     const int max_num_buffers = 3;
     typedef struct mdp_rect overlay_rect;
 
+    /* Print values being sent to driver in case of ioctl failures
+       These logs are enabled only if DEBUG_OVERLAY is true       */
+    void dump(msm_rotator_img_info& mRotInfo);
+    void dump(mdp_overlay& mOvInfo);
+    const char* getFormatString( int format);
+
     //singleton class to decide the z order of new overlay surfaces
     class ZOrderManager {
         bool mInUse[NUM_CHANNELS];
