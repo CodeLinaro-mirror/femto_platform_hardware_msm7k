@@ -32,18 +32,18 @@ ifeq ($(TARGET_USES_C2D_COMPOSITION),true)
     LOCAL_CFLAGS += -DCOPYBIT_Z180=1 -DC2D_SUPPORT_DISPLAY=1
     include $(BUILD_SHARED_LIBRARY)
 else
-    ifneq "$(findstring msm7630,$(TARGET_PRODUCT))" "msm7630"
+    ifneq ($(call is-chipset-in-board-platform,msm7630),true)
         ifeq ($(call is-board-platform-in-list,$(MSM7K_BOARD_PLATFORMS)),true)
             include $(CLEAR_VARS)
             ifeq ($(ARCH_ARM_HAVE_NEON),true)
                 LOCAL_CFLAGS += -D__ARM_HAVE_NEON
             endif
-            ifeq "$(findstring msm7627a,$(TARGET_PRODUCT))" "msm7627a"
+            ifeq ($(call is-board-platform,msm7627a),true)
                 LOCAL_CFLAGS += -DTARGET_7x27A
             endif
             ifeq ($(TARGET_GRALLOC_USES_ASHMEM),true)
                 LOCAL_CFLAGS += -DUSE_ASHMEM
-                ifeq "$(findstring msm7627,$(TARGET_PRODUCT))" "msm7627"
+                ifeq ($(call is-chipset-prefix-in-board-platform,msm7627),true)
                    LOCAL_CFLAGS += -DTARGET_7x27
                 endif
             endif

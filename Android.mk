@@ -23,10 +23,10 @@ msm7x27a_dirs := $(common_msm_dirs) boot libaudio-msm7x27a libcopybit dspcrashd
 msm8960_dirs := $(common_msm_dirs) liboverlay libalsa-intf libcopybit
 
 ifeq ($(call is-board-platform-in-list,$(MSM7K_BOARD_PLATFORMS)),true)
-  ifeq "$(findstring msm7630,$(TARGET_PRODUCT))" "msm7630"
+  ifeq ($(call is-chipset-in-board-platform,msm7630),true)
     include $(call all-named-subdir-makefiles,$(msm7x30_dirs))
   else
-    ifeq "$(findstring msm7627a,$(TARGET_PRODUCT))" "msm7627a"
+    ifeq ($(call is-board-platform,msm7627a),true)
       include $(call all-named-subdir-makefiles,$(msm7x27a_dirs))
     else
       include $(call all-named-subdir-makefiles,$(msm7k_dirs))
