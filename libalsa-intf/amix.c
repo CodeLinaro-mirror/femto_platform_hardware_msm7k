@@ -64,6 +64,7 @@ int main(int argc, char **argv)
 
     if (argc == 1) {
         mixer_dump(mixer);
+        mixer_close(mixer);
         return 0;
     }
 
@@ -73,6 +74,7 @@ int main(int argc, char **argv)
 
     if (!ctl) {
         fprintf(stderr,"can't find control\n");
+        mixer_close(mixer);
         return -1;
     }
 
@@ -86,5 +88,6 @@ int main(int argc, char **argv)
     } else {
         mixer_ctl_get(ctl, &value);
     }
+    mixer_close(mixer);
     return 0;
 }
