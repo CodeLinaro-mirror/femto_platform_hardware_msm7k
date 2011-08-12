@@ -184,6 +184,24 @@ static mixer_control_t FMREC_disable[] = {
     {"MultiMedia1 Mixer INTERNAL_FM_TX", TYPE_INT, 0, NULL},
 };
 
+static mixer_control_t HiFiFMTx_enable[] = {
+    {"INTERNAL_FM_RX Audio Mixer MultiMedia1", TYPE_INT, 1, NULL},
+};
+
+static mixer_control_t HiFiFMTx_disable[] = {
+    {"INTERNAL_FM_RX Audio Mixer MultiMedia1", TYPE_INT, 0, NULL},
+};
+
+static mixer_control_t HiFiSpeakerFMTx_enable[] = {
+    {"INTERNAL_FM_RX Audio Mixer MultiMedia1", TYPE_INT, 1, NULL},
+    {"SLIMBUS_0_RX Audio Mixer MultiMedia1", TYPE_INT, 1, NULL},
+};
+
+static mixer_control_t HiFiSpeakerFMTx_disable[] = {
+    {"SLIMBUS_0_RX Audio Mixer MultiMedia1", TYPE_INT, 0, NULL},
+    {"INTERNAL_FM_RX Audio Mixer MultiMedia1", TYPE_INT, 0, NULL},
+};
+
 static mixer_control_t HiFiBTSCORx_enable[] = {
     {"INTERNAL_BT_SCO_RX Audio Mixer MultiMedia1", TYPE_INT, 1, NULL},
 };
@@ -661,7 +679,11 @@ static card_mctrl_t snd_soc_msm_ctrl[] = {
     { "HiFiSpeaker ANC Headset", NO_OF_CONTROLS(HiFi_enable), HiFi_enable, NO_OF_CONTROLS(HiFi_disable), HiFi_disable, "hw:0,0",
       0, 0,
     },
-    { "HiFiSpeaker FM Tx", 0, NULL, 0, NULL, "hw:0,0", 
+    { "HiFiFM Tx", NO_OF_CONTROLS(HiFiFMTx_enable), HiFiFMTx_enable, NO_OF_CONTROLS(HiFiFMTx_disable), HiFiFMTx_disable, "hw:0,0",
+      0, 0,
+    },
+    { "HiFiSpeaker FM Tx", NO_OF_CONTROLS(HiFiSpeakerFMTx_enable), HiFiSpeakerFMTx_enable, NO_OF_CONTROLS(HiFiSpeakerFMTx_disable),
+      HiFiSpeakerFMTx_disable, "hw:0,0",
       0, 0,
     },
     { "HiFiHDMI", NO_OF_CONTROLS(HiFiHDMI_enable), HiFiHDMI_enable, NO_OF_CONTROLS(HiFiHDMI_disable), HiFiHDMI_disable, "hw:0,0",
@@ -1088,7 +1110,7 @@ static card_mctrl_t snd_soc_msm_ctrl[] = {
     { "Capture FMBT SCO WB Tx", NO_OF_CONTROLS(FMREC_enable), FMREC_enable, NO_OF_CONTROLS(FMREC_disable), FMREC_disable, "hw:0,0",
       0, 0,
     },
-    { "FM Tx", 0, NULL, 0, NULL, "hw:0,5",
+    { "FM Tx", 0, NULL, 0, NULL, "hw:0,0",
       0, 0,
     },
     { "Speaker", NO_OF_CONTROLS(Speaker_enable), Speaker_enable, NO_OF_CONTROLS(Speaker_disable), Speaker_disable, NULL,
@@ -1230,7 +1252,11 @@ static card_mctrl_t snd_soc_msm_ctrl[] = {
     { "Play MusicSpeaker FM Tx", NO_OF_CONTROLS(HiFi_enable), HiFi_enable, NO_OF_CONTROLS(HiFi_disable), HiFi_disable, "hw:0,0",
       0, 0,
     },
-    { "Play MusicFM Tx", 0, NULL, 0, NULL, "hw:0,0",
+    { "Play MusicSpeaker FM Tx", NO_OF_CONTROLS(HiFiSpeakerFMTx_enable), HiFiSpeakerFMTx_enable, NO_OF_CONTROLS(HiFiSpeakerFMTx_disable),
+      HiFiSpeakerFMTx_disable, "hw:0,0",
+      0, 0,
+    },
+    { "Play MusicFM Tx", NO_OF_CONTROLS(HiFiFMTx_enable), HiFiFMTx_enable, NO_OF_CONTROLS(HiFiFMTx_disable), HiFiFMTx_disable, "hw:0,0",
       0, 0,
     },
     { "Play MusicHDMI", NO_OF_CONTROLS(HiFiHDMI_enable), HiFiHDMI_enable, NO_OF_CONTROLS(HiFiHDMI_disable), HiFiHDMI_disable, "hw:0,0",
