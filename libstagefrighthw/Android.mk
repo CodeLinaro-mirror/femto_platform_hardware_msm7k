@@ -17,7 +17,7 @@ ifneq ($(BUILD_TINY_ANDROID),true)
 LOCAL_PATH := $(call my-dir)
 include $(CLEAR_VARS)
 
-ifneq (, $(filter msm7201a_ffa msm7201a_surf msm7627a msm7627_ffa msm7627_surf msm7627_7x_ffa msm7627_7x_surf qsd8250_ffa qsd8250_surf qsd8650a_st1x, $(QCOM_TARGET_PRODUCT)))
+ifeq ($(call is-board-platform-in-list,msm7627a msm7627_surf $(QSD8K_BOARD_PLATFORMS)),true)
 LOCAL_SRC_FILES := \
     stagefright_surface_output_msm72xx.cpp \
     QComHardwareRenderer.cpp \
@@ -25,7 +25,7 @@ LOCAL_SRC_FILES := \
     QComOMXPlugin.cpp
 endif
 
-ifneq (, $(filter msm7630_surf msm7630_1x msm8660_surf msm8660_csfb msm7630_fusion msm8960, $(QCOM_TARGET_PRODUCT)))
+ifeq ($(call is-board-platform-in-list,msm7630_surf msm8660 msm7630_fusion msm8960),true)
 LOCAL_SRC_FILES := \
     stagefright_surface_output_msm7x30.cpp \
     QComHardwareOverlayRenderer.cpp \
