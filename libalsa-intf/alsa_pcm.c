@@ -391,7 +391,6 @@ static int pcm_write_mmap(struct pcm *pcm, void *data, unsigned count)
     struct snd_xferi x;
     long avail;
     long frames;
-    int start;
     int err;
     struct pollfd *pfd;
     unsigned offset = 0;
@@ -406,10 +405,12 @@ static int pcm_write_mmap(struct pcm *pcm, void *data, unsigned count)
         pfd[0].events = POLLOUT;
             for (;;) {
                 if (!pcm->running) {
-                    if (pcm_prepare(pcm))
+                    if (pcm_prepare(pcm)) {
+                        free(pfd);
                         return --errno;
+                    }
                     pcm->running = 1;
-                    start = 0;
+                    pcm->start = 0;
                 }
                 pcm->sync_ptr->flags = SNDRV_PCM_SYNC_PTR_APPL | SNDRV_PCM_SYNC_PTR_AVAIL_MIN;//SNDRV_PCM_SYNC_PTR_HWSYNC;
                 err = sync_ptr(pcm);
@@ -421,8 +422,10 @@ static int pcm_write_mmap(struct pcm *pcm, void *data, unsigned count)
                      continue;
                 }
                 avail = pcm_avail(pcm);
-                if (avail < 0)
+                if (avail < 0) {
+                    free(pfd);
                     return avail;
+                }
                 if (avail < pcm->sw_p->avail_min) {
                     poll(pfd, 1, -1);
                     continue;
@@ -460,7 +463,7 @@ static int pcm_write_mmap(struct pcm *pcm, void *data, unsigned count)
                             pcm->buffer_size,
                             pcm->sync_ptr->c.control.appl_ptr);
                 if (pcm->sync_ptr->c.control.appl_ptr >= pcm->sw_p->start_threshold) {
-                    if(start)
+                    if(pcm->start)
                         goto xyz;
                     if (ioctl(pcm->fd, SNDRV_PCM_IOCTL_START)) {
                         err = -errno;
@@ -472,15 +475,19 @@ static int pcm_write_mmap(struct pcm *pcm, void *data, unsigned count)
                             continue;
                         } else {
                             LOGE("Aplay:Error no %d \n", errno);
+                            free(pfd);
                             return -errno;
                         }
-                    } else
-                        start = 1;
+                    } else {
+                        LOGE("Aplay: start\n");
+                        pcm->start = 1;
+                    }
                 }
 xyz:
                 offset += frames;
                 break;
             }
+      free(pfd);
       return 0;
 }
 

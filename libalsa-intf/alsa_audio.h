@@ -40,6 +40,7 @@ struct pcm {
     void *addr;
     int card_no;
     int device_no;
+    int start;
 };
 
 #define PCM_OUT        0x00000000
