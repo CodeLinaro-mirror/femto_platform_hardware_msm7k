@@ -1310,7 +1310,7 @@ status_t AudioHardware::doRouting(AudioStreamInMSM72xx *input)
     status_t ret = NO_ERROR;
     int new_snd_device = -1;
     int new_post_proc_feature_mask = 0;
-    bool enableDgtlFmDriver = true;
+    bool enableDgtlFmDriver = false;
 
 
     //int (*msm72xx_enable_audpp)(int);
@@ -1336,7 +1336,8 @@ status_t AudioHardware::doRouting(AudioStreamInMSM72xx *input)
                     new_snd_device = SND_DEVICE_FM_DIGITAL_BT_A2DP_HEADSET;
                     FmA2dpStatus=true;
             } else if (inputDevice & AudioSystem::DEVICE_IN_FM_RX) {
-                    LOGI("Routing audio to FM\n"); //do nothing.
+                    LOGI("Routing audio to FM\n");
+                    enableDgtlFmDriver = true;
             } else {
                 if (outputDevices & AudioSystem::DEVICE_OUT_SPEAKER) {
                     LOGI("Routing audio to Speakerphone\n");
@@ -1376,6 +1377,7 @@ status_t AudioHardware::doRouting(AudioStreamInMSM72xx *input)
             if( !isFMAnalog() ){
                 LOGI("Routing FM to Wired Headset\n");
                 new_snd_device = SND_DEVICE_FM_DIGITAL_STEREO_HEADSET;
+                enableDgtlFmDriver = true;
                 new_post_proc_feature_mask = (ADRC_ENABLE | EQ_ENABLE | RX_IIR_ENABLE | MBADRC_ENABLE);
             } else{
                 LOGW("Enabling Anlg FM + codec device\n");
@@ -1387,6 +1389,7 @@ status_t AudioHardware::doRouting(AudioStreamInMSM72xx *input)
             LOGI("Routing FM to Speakerphone\n");
             new_snd_device = SND_DEVICE_FM_DIGITAL_SPEAKER_PHONE;
             new_post_proc_feature_mask = (ADRC_ENABLE | EQ_ENABLE | RX_IIR_ENABLE | MBADRC_ENABLE);
+            enableDgtlFmDriver = true;
         } else if ( (outputDevices & AudioSystem::DEVICE_OUT_FM) && isFMAnalog()) {
             LOGW("Enabling Anlg FM on wired headset\n");
             new_snd_device = SND_DEVICE_FM_ANALOG_STEREO_HEADSET;
@@ -1439,10 +1442,9 @@ status_t AudioHardware::doRouting(AudioStreamInMSM72xx *input)
         }
     }
 
-    if ((outputDevices & AudioSystem::DEVICE_OUT_FM) && (mFmFd == -1) && enableDgtlFmDriver ) {
+    if ((mFmFd == -1) && enableDgtlFmDriver ) {
         enableFM();
-    }
-    if ((mFmFd != -1) && !(outputDevices & AudioSystem::DEVICE_OUT_FM)) {
+    } else if ((mFmFd != -1) && !enableDgtlFmDriver ) {
         disableFM();
     }
 
