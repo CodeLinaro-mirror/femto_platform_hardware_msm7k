@@ -198,6 +198,12 @@ void ZOrderManager::decZ(int channel){
    mInUse[channel] = false;
 }
 
+bool ZOrderManager::peekZ(int channel) const {
+    if (mInUse[channel])
+        return false;
+    return true;
+}
+
 bool overlay::isHDMIConnected () {
     char value[PROPERTY_VALUE_MAX];
     property_get("hw.hdmiON", value, "0");
@@ -486,7 +492,7 @@ bool Overlay::setSource(uint32_t w, uint32_t h, int format, int orientation,
         stateChange = (mState == newState) ? false : true;
     }
     if (!mS3DFormat || (mS3DFormat & HAL_3D_OUT_MONOSCOPIC_MASK)) {
-        if (mChannelUP)
+        if (mChannelUP || !ZOrderManager::getInstance()->peekZ(0))
             ret = objOvCtrlChannel[0].setSource(w, h, colorFormat, orientation, ignoreFB);
         else
             ret = false;
