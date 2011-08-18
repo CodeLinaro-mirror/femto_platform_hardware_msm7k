@@ -130,6 +130,7 @@ namespace overlay {
         }
         int getZ();
         void decZ(int channel);
+        bool peekZ(int channel) const;
     };
 
     class OverlayControlChannel {
