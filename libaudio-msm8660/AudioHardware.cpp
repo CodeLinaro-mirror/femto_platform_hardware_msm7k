@@ -1505,9 +1505,9 @@ status_t AudioHardware::doRouting(AudioStreamInMSM72xx *input)
                     sndDevice = SND_DEVICE_HEADSET;
                 }
             } else if (inputDevice & AudioSystem::DEVICE_IN_ANC_HEADSET) {
-                    LOGI("Routing audio to ANC Headset\n");
-                    sndDevice = SND_DEVICE_ANC_HEADSET;
-            } else {
+                LOGI("Routing audio to ANC Headset\n");
+                sndDevice = SND_DEVICE_ANC_HEADSET;
+            } else if (isStreamOnAndActive(PCM_PLAY) || isStreamOnAndActive(LPA_DECODE)) {
                 if (outputDevices & AudioSystem::DEVICE_OUT_SPEAKER) {
                     LOGI("Routing audio to Speakerphone\n");
                     sndDevice = SND_DEVICE_SPEAKER;
@@ -1521,6 +1521,9 @@ status_t AudioHardware::doRouting(AudioStreamInMSM72xx *input)
                     LOGI("Routing audio to Handset\n");
                     sndDevice = SND_DEVICE_HANDSET;
                 }
+            } else {
+                LOGI("Routing audio to Handset\n");
+                sndDevice = SND_DEVICE_HANDSET;
             }
         }
         // if inputDevice == 0, restore output routing
