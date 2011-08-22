@@ -304,6 +304,7 @@ private:
             int         mFmFd;
             int         FmA2dpStatus;
             bool        mBluetoothNrec;
+            bool        mBluetoothVGS;
             uint32_t    mBluetoothId;
             AudioStreamOutMSM72xx*  mOutput;
             SortedVector <AudioStreamInMSM72xx*>   mInputs;
