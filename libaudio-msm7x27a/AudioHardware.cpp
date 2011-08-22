@@ -87,6 +87,7 @@ static int snd_device = -1;
 #define PREPROC_CTL_DEVICE "/dev/msm_preproc_ctl"
 #define VOICE_MEMO_DEVICE "/dev/msm_voicememo"
 #define FM_DEVICE  "/dev/msm_fm"
+#define BTHEADSET_VGS "bt_headset_vgs"
 
 static uint32_t SND_DEVICE_CURRENT=-1;
 static uint32_t SND_DEVICE_HANDSET=-1;
@@ -113,8 +114,8 @@ static uint32_t SND_DEVICE_FM_ANALOG_STEREO_HEADSET_CODEC=-1;
 
 AudioHardware::AudioHardware() :
     mInit(false), mMicMute(true), mBluetoothNrec(true), mBluetoothId(0),
-    mOutput(0), mSndEndpoints(NULL), mCurSndDevice(-1), mDualMicEnabled(false),
-    mFmFd(-1),FmA2dpStatus(-1)
+    mOutput(0), mBluetoothVGS(false), mSndEndpoints(NULL), mCurSndDevice(-1),
+    mDualMicEnabled(false), mFmFd(-1), FmA2dpStatus(-1)
 {
    if (get_audpp_filter() == 0) {
            audpp_filter_inited = true;
@@ -385,6 +386,14 @@ status_t AudioHardware::setParameters(const String8& keyValuePairs)
                  "headset");
         }
     }
+    key = String8(BTHEADSET_VGS);
+    if (param.get(key, value) == NO_ERROR) {
+        if (value == BT_NREC_VALUE_ON) {
+            mBluetoothVGS = true;
+        } else {
+            mBluetoothVGS = false;
+        }
+    }
     key = String8(BT_NAME_KEY);
     if (param.get(key, value) == NO_ERROR) {
         mBluetoothId = 0;
@@ -444,6 +453,12 @@ String8 AudioHardware::getParameters(const String8& keys)
     if (param.get(key, value) == NO_ERROR) {
         value = String8(mDualMicEnabled ? "true" : "false");
         param.add(key, value);
+    }
+
+    key = String8(BTHEADSET_VGS);
+    if (param.get(key, value) == NO_ERROR) {
+        if(mBluetoothVGS)
+           param.addInt(String8("isVGS"), true);
     }
 
     key = String8("tunneled-input-formats");

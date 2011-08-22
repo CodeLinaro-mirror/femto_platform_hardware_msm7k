@@ -843,7 +843,16 @@ status_t AudioPolicyManager::checkAndSetVolume(int stream, int index, audio_io_h
         if (stream == AudioSystem::VOICE_CALL) {
             voiceVolume = (float)index/(float)mStreams[stream].mIndexMax;
         } else {
-            voiceVolume = 1.0;
+            String8 key ("bt_headset_vgs");
+            mpClientInterface->getParameters(output,key);
+            AudioParameter result(mpClientInterface->getParameters(0,key));
+            int value;
+            if(result.getInt(String8("isVGS"),value) == NO_ERROR){
+               LOGD("BT-SCO Voice Volume %f",(float)index/(float)mStreams[stream].mIndexMax);
+               voiceVolume = 1.0;
+             } else {
+               voiceVolume = (float)index/(float)mStreams[stream].mIndexMax;
+             }
         }
         if (voiceVolume >= 0 && output == mHardwareOutput) {
             mpClientInterface->setVoiceVolume(voiceVolume, delayMs);
