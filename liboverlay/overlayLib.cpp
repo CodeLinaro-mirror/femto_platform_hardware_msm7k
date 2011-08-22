@@ -510,6 +510,7 @@ bool Overlay::setSource(uint32_t w, uint32_t h, int format, int orientation,
         switch(mState) {
         case OV_2D_VIDEO_ON_PANEL:
         case OV_3D_VIDEO_2D_PANEL:
+            noRot = false;
             return startChannel(w, h, colorFormat, FRAMEBUFFER_0, noRot, false,
                                mS3DFormat, VG0_PIPE, ignoreFB, num_buffers);
             break;
@@ -526,8 +527,12 @@ bool Overlay::setSource(uint32_t w, uint32_t h, int format, int orientation,
         case OV_3D_VIDEO_2D_TV:
             for (int i=0; i<NUM_CHANNELS; i++) {
                 if (FRAMEBUFFER_1 == i) {
+                    //For HDMI - disable rotator and set ignoreFB
                     noRot = true;
                     ignoreFB = true;
+                } else if (FRAMEBUFFER_0 == i) {
+                    //For primary - enable rotator
+                    noRot = false;
                 }
                 if(!startChannel(w, h, colorFormat, i, noRot, false, mS3DFormat,
                                  i, ignoreFB, num_buffers)) {
@@ -1066,30 +1071,15 @@ bool OverlayControlChannel::setSource(uint32_t w, uint32_t h,
     int format = cFormat & INTERLACE_MASK ?
                 (cFormat ^ HAL_PIXEL_FORMAT_INTERLACE) : cFormat;
     format = get_mdp_format(format);
-    if (orientation == mOrientation && orientation != 0){
-        //set format to non-tiled and align w, h to 64-bit and 32-bit respectively.
-        if (format == MDP_Y_CRCB_H2V2_TILE) {
-            format = MDP_Y_CRCB_H2V2;
-             w = ALIGN(w, 64);
-             h = ALIGN(h, 32);
-        }
-        switch(orientation){
-            case (HAL_TRANSFORM_ROT_90 | HAL_TRANSFORM_FLIP_H):
-            case (HAL_TRANSFORM_ROT_90 | HAL_TRANSFORM_FLIP_V):
-            case HAL_TRANSFORM_ROT_90:
-            case HAL_TRANSFORM_ROT_270:
-                {
-                    int tmp = w;
-                    w = h;
-                    h = tmp;
-                }
-            default:
-                break;
-        }
+    int width = w;
+    int height = h;
+    int frmt = format;
+    if (mOrientation) {
+        width = mRotInfo.src.width;
+        height = mRotInfo.src.height;
+        frmt = mRotInfo.src.format;
     }
-
-    if (w == mOVInfo.src.width && h == mOVInfo.src.height
-            && format == mOVInfo.src.format && orientation == mOrientation) {
+    if (w == width && h == height && format == frmt) {
         mdp_overlay ov;
         ov.id = mOVInfo.id;
         if (ioctl(mFD, MSMFB_OVERLAY_GET, &ov))
@@ -1108,10 +1098,8 @@ bool OverlayControlChannel::setSource(uint32_t w, uint32_t h,
                 return false;
             }
         }
-
         return true;
     }
-    mOrientation = orientation;
     return false;
 }
 
@@ -1347,7 +1335,7 @@ bool OverlayControlChannel::setParameter(int param, int value, bool fetch) {
         reportError("Unsupproted param");
     return false;
     }
-
+    mOrientation = value;
     return true;
 }
 
