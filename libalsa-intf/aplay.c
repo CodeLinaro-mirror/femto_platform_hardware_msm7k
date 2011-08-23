@@ -398,10 +398,10 @@ int play_wav(const char *fg, int rate, int ch, const char *device, const char *f
         hdr.sample_rate = rate;
         hdr.num_channels = ch;
     }
-    if (!strcmp(fg, "M")) {
+    if (!strncmp(fg, "M", sizeof("M"))) {
         fprintf(stderr, "Aplay:aplay: '%s' is playing in MMAP as input is %s\n", fn, fg);
         flag = PCM_MMAP;
-    } else if (!strcmp(fg, "N")) {
+    } else if (!strncmp(fg, "N", sizeof("N"))) {
         fprintf(stderr, "Aplay:aplay: '%s' is playing in non-MMAP as input is %s\n", fn, fg);
         flag = PCM_NMMAP;
     }
@@ -472,7 +472,7 @@ int main(int argc, char **argv)
     if (optind > argc - 1) {
        filename = NULL;
     } else {
-       strcpy(filename, argv[optind++]);
+       strncpy(filename, argv[optind++], 30);
     }
 
     if (pcm_flag) {

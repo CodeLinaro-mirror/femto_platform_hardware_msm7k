@@ -394,9 +394,9 @@ int rec_wav(const char *fg, const char *device, int rate, int ch, const char *fn
             hdr.num_channels = ch;
     }
 
-    if (!strcmp(fg, "M")) {
+    if (!strncmp(fg, "M", sizeof("M"))) {
         flag = PCM_MMAP;
-    } else if (!strcmp(fg, "N")) {
+    } else if (!strncmp(fg, "N", sizeof("N"))) {
         flag = PCM_NMMAP;
     }
     return record_file(hdr.sample_rate, hdr.num_channels, fd, hdr.data_sz, flag, device);
@@ -494,7 +494,7 @@ int main(int argc, char **argv)
     if (optind > argc - 1) {
         filename = NULL;
     } else {
-        strcpy(filename, argv[optind++]);
+        strncpy(filename, argv[optind++], 30);
     }
 
     if (pcm_flag) {

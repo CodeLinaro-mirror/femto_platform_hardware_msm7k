@@ -249,7 +249,7 @@ static int oops(struct pcm *pcm, int e, const char *fmt, ...)
     va_start(ap, fmt);
     vsnprintf(pcm->error, PCM_ERROR_MAX, fmt, ap);
     va_end(ap);
-    sz = strlen(pcm->error);
+    sz = strnlen(pcm->error, PCM_ERROR_MAX);
 
     if (errno)
         snprintf(pcm->error + sz, PCM_ERROR_MAX - sz,
@@ -686,25 +686,25 @@ struct pcm *pcm_open(unsigned flags, char *device)
     }
 
     if (flags & PCM_IN) {
-        strcpy(dname, "/dev/snd/pcmC");
+        strncpy(dname, "/dev/snd/pcmC", 17);
         tmp = device+3;
         strncat(dname, tmp,1) ;
         pcm->card_no = atoi(tmp);
-        strcat(dname, "D");
+        strncat(dname, "D", sizeof("D"));
         tmp = device+5;
         strncat(dname, tmp,1) ;
         pcm->device_no = atoi(tmp);
-        strcat(dname, "c");
+        strncat(dname, "c", sizeof("c"));
     } else {
-        strcpy(dname, "/dev/snd/pcmC");
+        strncpy(dname, "/dev/snd/pcmC", 17);
         tmp = device+3;
         strncat(dname, tmp,1) ;
         pcm->card_no = atoi(tmp);
-        strcat(dname, "D");
+        strncat(dname, "D", sizeof("D"));
         tmp = device+5;
         strncat(dname, tmp,1) ;
         pcm->device_no = atoi(tmp);
-        strcat(dname, "p");
+        strncat(dname, "p", sizeof("p"));
     }
     if (pcm->flags & DEBUG_ON)
         LOGV("Device name %s\n", dname);

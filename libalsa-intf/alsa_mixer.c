@@ -224,7 +224,8 @@ struct mixer_ctl *mixer_get_control(struct mixer *mixer,
     unsigned n;
     for (n = 0; n < mixer->count; n++) {
         if (mixer->info[n].id.index == index) {
-            if (!strcmp(name, (char*) mixer->info[n].id.name)) {
+            if (!strncmp(name, (char*) mixer->info[n].id.name,
+			sizeof(mixer->info[n].id.name))) {
                 return mixer->ctl + n;
             }
         }
@@ -403,7 +404,7 @@ int mixer_ctl_select(struct mixer_ctl *ctl, const char *value)
 
     max = ctl->info->value.enumerated.items;
     for (n = 0; n < max; n++) {
-        if (!strcmp(value, ctl->ename[n])) {
+        if (!strncmp(value, ctl->ename[n], sizeof(ctl->ename[n]))) {
             memset(&ev, 0, sizeof(ev));
             ev.value.enumerated.item[0] = n;
             ev.id.numid = ctl->info->id.numid;
