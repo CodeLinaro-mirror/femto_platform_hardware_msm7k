@@ -167,6 +167,7 @@ static mixer_control_t VoiceCallTx_disable[] = {
 };
 
 static mixer_control_t FMDigitalRadio_enable[] = {
+    {"Internal FM RX Volume", TYPE_INT, 0, NULL},
     {"SLIMBUS_0_RX Port Mixer INTERNAL_FM_TX", TYPE_INT, 1, NULL},
     {"SLIMBUS_0_RX Switch", TYPE_INT, 1, NULL},
 };
