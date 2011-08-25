@@ -635,15 +635,16 @@ int pcm_close(struct pcm *pcm)
 
     if (pcm->flags & PCM_MMAP) {
         disable_timer(pcm);
-        if (ioctl(pcm->fd, SNDRV_PCM_IOCTL_DROP) < 0) {
-            LOGE("Drop failed");
+        if (ioctl(pcm->fd, SNDRV_PCM_IOCTL_RESET) < 0) {
+            LOGE("Reset failed");
+        }
+
+        if (ioctl(pcm->fd, SNDRV_PCM_IOCTL_HW_FREE) < 0) {
+            LOGE("HW_FREE failed");
         }
 
         if (munmap(pcm->addr, pcm->buffer_size))
             LOGE("munmap failed");
-        if (ioctl(pcm->fd, SNDRV_PCM_IOCTL_HW_FREE) < 0) {
-            LOGE("HW_FREE failed");
-        }
     }
 
     if (pcm->fd >= 0)
