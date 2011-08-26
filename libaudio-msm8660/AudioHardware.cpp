@@ -909,15 +909,15 @@ void AudioHardware::closeInputStream(AudioStreamIn* in) {
     ssize_t index = -1;
     if((index = mInputs.indexOf((AudioStreamInMSM72xx *)in)) >= 0) {
         LOGV("closeInputStream AudioStreamInMSM72xx");
-        mLock.lock();
-        delete mInputs[index];
         mLock.unlock();
+        delete mInputs[index];
+        mLock.lock();
         mInputs.removeAt(index);
     } else if ((index = mVoipInputs.indexOf((AudioStreamInVoip *)in)) >= 0) {
         LOGV("closeInputStream mVoipInputs");
-        mLock.lock();
-        delete mVoipInputs[index];
         mLock.unlock();
+        delete mVoipInputs[index];
+        mLock.lock();
         mInputs.removeAt(index);
     } else {
         LOGE("Attempt to close invalid input stream");
@@ -3626,7 +3626,7 @@ status_t AudioHardware::AudioStreamInVoip::set(
             // Routing Voip
            if ( (cur_rx != INVALID_DEVICE) && (cur_tx != INVALID_DEVICE))
            {
-               LOGV("Starting voip on Rx %d and Tx %d device", DEV_ID(new_rx_device), DEV_ID(new_tx_device));
+               LOGV("Starting voip on Rx %d and Tx %d device", DEV_ID(cur_rx), DEV_ID(cur_tx));
                msm_route_voice(DEV_ID(cur_rx),DEV_ID(cur_tx), 1);
            }
            else
@@ -3743,7 +3743,7 @@ ssize_t AudioHardware::AudioStreamInVoip::read( void* buffer, ssize_t bytes)
           audio_mvs_frame.len = count;
           LOGV("Calling read count = %u mBufferSize = %u\n",count, mBufferSize );
           int bytesRead = ::read(mFd, &audio_mvs_frame, sizeof(audio_mvs_frame));
-          LOGV("read_bytes = %d mvs bytes written : %d \n", bytesRead,written);
+          LOGV("read_bytes = %d \n", bytesRead);
           if (bytesRead > 0) {
               memcpy(buffer,&audio_mvs_frame.voc_pkt, count);
               count -= sizeof(audio_mvs_frame.voc_pkt);
