@@ -27,7 +27,7 @@
  * IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 #define LOG_TAG "alsa_ucm"
-#define LOG_NDEBUG 0
+#define LOG_NDDEBUG 0
 #include <utils/Log.h>
 #include <cutils/properties.h>
 
@@ -109,56 +109,54 @@ int snd_use_case_get_list(snd_use_case_mgr_t *uc_mgr,
         return -EINVAL;
     }
 
-    if (!strcmp(identifier, "_verbs")) {
-        while(strcmp(verb_list[index], SND_UCM_END_OF_LIST)) {
+    if (!strncmp(identifier, "_verbs", 6)) {
+        while(strncmp(verb_list[index], SND_UCM_END_OF_LIST, MAX_STR_LEN)) {
             LOGV("Index:%d Verb:%s", index, verb_list[index]);
             index++;
         }
         *list = verb_list;
         return index;
-    } else  if (!strcmp(identifier, "_devices")) {
-        if (uc_mgr->card_ctxt_ptr->current_verb == NULL ||
-            (!strcmp(uc_mgr->card_ctxt_ptr->current_verb,
-                        SND_USE_CASE_VERB_INACTIVE))) {
+    } else  if (!strncmp(identifier, "_devices", 8)) {
+        if (!strncmp(uc_mgr->card_ctxt_ptr->current_verb,
+                   SND_USE_CASE_VERB_INACTIVE, MAX_STR_LEN)) {
             LOGE("Use case verb name not set, invalid current verb");
             return -EINVAL;
         }
-        while(strcmp(uc_mgr->card_ctxt_ptr->current_verb,
-                        use_case_verb_list[index].use_case_name)) {
+        while(strncmp(uc_mgr->card_ctxt_ptr->current_verb,
+                   use_case_verb_list[index].use_case_name, MAX_STR_LEN)) {
             index++;
         }
         verb_index = index;
         index = 0;
-        while(strcmp(use_case_verb_list[verb_index].device_list[index],
-                        SND_UCM_END_OF_LIST)) {
+        while(strncmp(use_case_verb_list[verb_index].device_list[index],
+                    SND_UCM_END_OF_LIST, MAX_STR_LEN)) {
             LOGV("Index:%d Device:%s", index,
                         use_case_verb_list[verb_index].device_list[index]);
             index++;
         }
         *list = use_case_verb_list[verb_index].device_list;
         return index;
-    } else  if (!strcmp(identifier, "_modifiers")) {
-        if (uc_mgr->card_ctxt_ptr->current_verb == NULL ||
-            (!strcmp(uc_mgr->card_ctxt_ptr->current_verb,
-                        SND_USE_CASE_VERB_INACTIVE))) {
+    } else  if (!strncmp(identifier, "_modifiers", 10)) {
+        if (!strncmp(uc_mgr->card_ctxt_ptr->current_verb,
+                    SND_USE_CASE_VERB_INACTIVE, MAX_STR_LEN)) {
             LOGE("Use case verb name not set, invalid current verb");
             return -EINVAL;
         }
-        while(strcmp(uc_mgr->card_ctxt_ptr->current_verb,
-                        use_case_verb_list[index].use_case_name)) {
+        while(strncmp(uc_mgr->card_ctxt_ptr->current_verb,
+                   use_case_verb_list[index].use_case_name, MAX_STR_LEN)) {
             index++;
         }
         verb_index = index;
         index = 0;
-        while(strcmp(use_case_verb_list[verb_index].modifier_list[index],
-                        SND_UCM_END_OF_LIST)) {
+        while(strncmp(use_case_verb_list[verb_index].modifier_list[index],
+                    SND_UCM_END_OF_LIST, MAX_STR_LEN)) {
             LOGV("Index:%d Modifier:%s", index,
                         use_case_verb_list[verb_index].modifier_list[index]);
             index++;
         }
         *list = use_case_verb_list[verb_index].modifier_list;
         return index;
-    } else  if (!strcmp(identifier, "_enadevs")) {
+    } else  if (!strncmp(identifier, "_enadevs", 8)) {
         pthread_mutex_lock(&uc_mgr->card_ctxt_ptr->card_lock);
         if (uc_mgr->device_list_count) {
             for (index = 0; index < uc_mgr->device_list_count; index++) {
@@ -181,7 +179,7 @@ int snd_use_case_get_list(snd_use_case_mgr_t *uc_mgr,
         *list = (const char **)uc_mgr->current_device_list;
         pthread_mutex_unlock(&uc_mgr->card_ctxt_ptr->card_lock);
         return (list_size);
-    } else  if (!strcmp(identifier, "_enamods")) {
+    } else  if (!strncmp(identifier, "_enamods", 8)) {
         pthread_mutex_lock(&uc_mgr->card_ctxt_ptr->card_lock);
         if (uc_mgr->modifier_list_count) {
             for (index = 0; index < uc_mgr->modifier_list_count; index++) {
@@ -205,7 +203,7 @@ int snd_use_case_get_list(snd_use_case_mgr_t *uc_mgr,
         pthread_mutex_unlock(&uc_mgr->card_ctxt_ptr->card_lock);
         return (list_size);
     } else {
-        LOGE("Invalid identifier");
+        LOGE("Invalid identifier: %s", identifier);
         return -EINVAL;
     }
 }
@@ -227,7 +225,7 @@ int snd_use_case_get(snd_use_case_mgr_t *uc_mgr,
                      const char *identifier,
                      const char **value)
 {
-    char *ident, *ident1, *ident2;
+    char ident[MAX_STR_LEN], *ident1, *ident2;
     int index, ret = 0;
 
     if ((uc_mgr->snd_card_index >= (int)MAX_NUM_CARDS) ||
@@ -243,11 +241,11 @@ int snd_use_case_get(snd_use_case_mgr_t *uc_mgr,
         } else {
             *value = NULL;
         }
-        return 0;
         pthread_mutex_unlock(&uc_mgr->card_ctxt_ptr->card_lock);
+        return 0;
     }
 
-    if (!strcmp(identifier, "_verb")) {
+    if (!strncmp(identifier, "_verb", 5)) {
         pthread_mutex_lock(&uc_mgr->card_ctxt_ptr->card_lock);
         if (uc_mgr->card_ctxt_ptr->current_verb != NULL) {
             *value = strdup(uc_mgr->card_ctxt_ptr->current_verb);
@@ -258,17 +256,17 @@ int snd_use_case_get(snd_use_case_mgr_t *uc_mgr,
         return 0;
     }
 
-    ident = (char *)malloc((strlen(identifier)+1)*sizeof(char));
-    strcpy(ident, identifier);
+    strlcpy(ident, identifier, sizeof(ident));
     if(!(ident1 = strtok(ident, "/"))) {
-        LOGV("No multiple identifiers found in identifier value: %s", ident);
+        LOGE("No valid identifier found: %s", ident);
         ret = -EINVAL;
     } else {
-        if ((!strcmp(ident1, "PlaybackPCM")) || (!strcmp(ident1, "CapturePCM"))) {
+        if ((!strncmp(ident1, "PlaybackPCM", 11)) || (!strncmp(ident1, "CapturePCM", 10))) {
             ident2 = strtok(NULL, "/");
             index = 0;
-            while(strcmp(uc_mgr->card_ctxt_ptr->card_ctrl[index].case_name, ident2)) {
-                if (!strcmp(uc_mgr->card_ctxt_ptr->card_ctrl[index].case_name, SND_UCM_END_OF_LIST)){
+            while(strncmp(uc_mgr->card_ctxt_ptr->card_ctrl[index].case_name, ident2, MAX_STR_LEN)) {
+                if (!strncmp(uc_mgr->card_ctxt_ptr->card_ctrl[index].case_name,
+                        SND_UCM_END_OF_LIST, MAX_STR_LEN)){
                     ret = -EINVAL;
                     break;
                 } else {
@@ -281,11 +279,11 @@ int snd_use_case_get(snd_use_case_mgr_t *uc_mgr,
                 if(uc_mgr->card_ctxt_ptr->card_ctrl[index].dev_name != NULL) {
                     *value = strdup(uc_mgr->card_ctxt_ptr->card_ctrl[index].dev_name);
                 } else {
-                    LOGE("Invalid device name value for given identifier: %s", ident2);
+                    LOGE("No valid device name exists for given identifier: %s", ident2);
                     ret = -ENODEV;
                 }
             }
-        } else if ((!strcmp(ident1, "PlaybackCTL")) || (!strcmp(ident1, "CaptureCTL"))) {
+        } else if ((!strncmp(ident1, "PlaybackCTL", 11)) || (!strncmp(ident1, "CaptureCTL", 10))) {
             if(uc_mgr->card_ctxt_ptr->control_device != NULL) {
                 *value = strdup(uc_mgr->card_ctxt_ptr->control_device);
             } else {
@@ -293,11 +291,10 @@ int snd_use_case_get(snd_use_case_mgr_t *uc_mgr,
                 ret = -ENODEV;
             }
         } else {
-            LOGE("Unsupported identifier value");
+            LOGE("Unsupported identifier value: %s", ident1);
             ret = -EINVAL;
         }
     }
-    free(ident);
     return ret;
 }
 
@@ -313,7 +310,7 @@ int snd_use_case_geti(snd_use_case_mgr_t *uc_mgr,
               const char *identifier,
               long *value)
 {
-    char *ident, *ident1, *ident2, *ident_value;
+    char ident[MAX_STR_LEN], *ident1, *ident2, *ident_value;
     int index, list_size, ret = -EINVAL;
 
     if ((uc_mgr->snd_card_index >= (int)MAX_NUM_CARDS) ||
@@ -323,19 +320,18 @@ int snd_use_case_geti(snd_use_case_mgr_t *uc_mgr,
     }
 
     *value = 0;
-    ident = (char *)malloc((strlen(identifier)+1)*sizeof(char));
-    strcpy(ident, identifier);
+    strlcpy(ident, identifier, sizeof(ident));
     if(!(ident1 = strtok(ident, "/"))) {
-        LOGE("No multiple identifiers found in identifier value: %s", ident);
+        LOGE("No valid identifier found: %s", ident);
         ret = -EINVAL;
     } else {
-        if (!strcmp(ident1, "_devstatus")) {
+        if (!strncmp(ident1, "_devstatus", 10)) {
             ident2 = strtok(NULL, "/");
             pthread_mutex_lock(&uc_mgr->card_ctxt_ptr->card_lock);
             list_size = snd_ucm_get_size_of_list(uc_mgr->card_ctxt_ptr->dev_list_head);
             for (index = 0; index < list_size; index++) {
                 ident_value = snd_ucm_get_value_at_index(uc_mgr->card_ctxt_ptr->dev_list_head, index);
-                if (!strcmp(ident2, ident_value)) {
+                if (!strncmp(ident2, ident_value, MAX_STR_LEN)) {
                     *value = 1;
                     free(ident_value);
                     ident_value = NULL;
@@ -347,13 +343,13 @@ int snd_use_case_geti(snd_use_case_mgr_t *uc_mgr,
             }
             pthread_mutex_unlock(&uc_mgr->card_ctxt_ptr->card_lock);
             ret = 0;
-        } else if (!strcmp(ident1, "_modstatus")) {
+        } else if (!strncmp(ident1, "_modstatus", 10)) {
             ident2 = strtok(NULL, "/");
             pthread_mutex_lock(&uc_mgr->card_ctxt_ptr->card_lock);
             list_size = snd_ucm_get_size_of_list(uc_mgr->card_ctxt_ptr->mod_list_head);
             for (index = 0; index < list_size; index++) {
                 ident_value = snd_ucm_get_value_at_index(uc_mgr->card_ctxt_ptr->mod_list_head, index);
-                if (!strcmp(ident2, ident_value)) {
+                if (!strncmp(ident2, ident_value, MAX_STR_LEN)) {
                     *value = 1;
                     free(ident_value);
                     ident_value = NULL;
@@ -366,7 +362,7 @@ int snd_use_case_geti(snd_use_case_mgr_t *uc_mgr,
             pthread_mutex_unlock(&uc_mgr->card_ctxt_ptr->card_lock);
             ret = 0;
         } else {
-            LOGE("Unknown identifier name: %s", ident1);
+            LOGE("Unknown identifier: %s", ident1);
         }
     }
     return ret;
@@ -378,16 +374,14 @@ static int snd_use_case_apply_voice_acdb(snd_use_case_mgr_t *uc_mgr, int use_cas
     char *ident_value;
 
     /* Check if voice call use case/modifier exists */
-    if (uc_mgr->card_ctxt_ptr->current_verb != NULL) {
-        if (!strcmp(uc_mgr->card_ctxt_ptr->current_verb, SND_USE_CASE_VERB_VOICECALL)) {
-            voice_acdb = 1;
-        }
+    if (!strncmp(uc_mgr->card_ctxt_ptr->current_verb, SND_USE_CASE_VERB_VOICECALL, MAX_STR_LEN)) {
+        voice_acdb = 1;
     }
     if (voice_acdb != 1) {
         list_size = snd_ucm_get_size_of_list(uc_mgr->card_ctxt_ptr->mod_list_head);
         for (index = 0; index < list_size; index++) {
             ident_value = snd_ucm_get_value_at_index(uc_mgr->card_ctxt_ptr->mod_list_head, index);
-            if (!strcmp(ident_value, SND_USE_CASE_MOD_PLAY_VOICE)) {
+            if (!strncmp(ident_value, SND_USE_CASE_MOD_PLAY_VOICE, MAX_STR_LEN)) {
                 voice_acdb = 1;
                 break;
             }
@@ -399,14 +393,14 @@ static int snd_use_case_apply_voice_acdb(snd_use_case_mgr_t *uc_mgr, int use_cas
         list_size = snd_ucm_get_size_of_list(uc_mgr->card_ctxt_ptr->dev_list_head);
         for (index = 0; index < list_size; index++) {
             ident_value = snd_ucm_get_value_at_index(uc_mgr->card_ctxt_ptr->dev_list_head, index);
-            if (strcmp(ident_value, uc_mgr->card_ctxt_ptr->card_ctrl[use_case_index].case_name)) {
+            if (strncmp(ident_value, uc_mgr->card_ctxt_ptr->card_ctrl[use_case_index].case_name, MAX_STR_LEN)) {
                 break;
             }
         }
         index = 0;
-        while(strcmp(uc_mgr->card_ctxt_ptr->card_ctrl[index].case_name, ident_value)) {
-            if (!strcmp(uc_mgr->card_ctxt_ptr->card_ctrl[index].case_name,
-                 SND_UCM_END_OF_LIST)) {
+        while(strncmp(uc_mgr->card_ctxt_ptr->card_ctrl[index].case_name, ident_value, MAX_STR_LEN)) {
+            if (!strncmp(uc_mgr->card_ctxt_ptr->card_ctrl[index].case_name,
+                    SND_UCM_END_OF_LIST, MAX_STR_LEN)) {
                 ret = -EINVAL;
                 break;
             }
@@ -425,7 +419,7 @@ static int snd_use_case_apply_voice_acdb(snd_use_case_mgr_t *uc_mgr, int use_cas
             if ((rx_id != uc_mgr->current_rx_device) ||
                 (tx_id != uc_mgr->current_tx_device)) {
                 uc_mgr->current_rx_device = rx_id; uc_mgr->current_tx_device = tx_id;
-                LOGV("Voice acdb: rx id %d tx id %d", uc_mgr->current_rx_device,
+                LOGD("Voice acdb: rx id %d tx id %d", uc_mgr->current_rx_device,
                       uc_mgr->current_tx_device);
                 acdb_loader_send_voice_cal(uc_mgr->current_rx_device, uc_mgr->current_tx_device);
             } else {
@@ -446,10 +440,10 @@ int get_use_case_index(snd_use_case_mgr_t *uc_mgr, const char *use_case)
 {
     int ret = 0, index = 0;
 
-    while(strcmp(uc_mgr->card_ctxt_ptr->card_ctrl[index].case_name,
-                use_case)) {
-        if (!strcmp(uc_mgr->card_ctxt_ptr->card_ctrl[index].case_name,
-                SND_UCM_END_OF_LIST)) {
+    while(strncmp(uc_mgr->card_ctxt_ptr->card_ctrl[index].case_name,
+                use_case, MAX_UC_LEN)) {
+        if (!strncmp(uc_mgr->card_ctxt_ptr->card_ctrl[index].case_name,
+                SND_UCM_END_OF_LIST, MAX_UC_LEN)) {
             ret = -EINVAL;
             break;
         }
@@ -482,13 +476,14 @@ int snd_use_case_apply_mixer_controls(snd_use_case_mgr_t *uc_mgr,
             LOGE("Control device not initialized");
             ret = -ENODEV;
         } else {
-            LOGV("acdb_id %d cap %d enable %d", uc_mgr->card_ctxt_ptr->card_ctrl[use_case_index].acdb_id,
-                   uc_mgr->card_ctxt_ptr->card_ctrl[use_case_index].capability, enable);
+            LOGD("Set mixer controls for %s enable %d", use_case, enable);
             if (uc_mgr->card_ctxt_ptr->card_ctrl[use_case_index].acdb_id &&
                 uc_mgr->card_ctxt_ptr->card_ctrl[use_case_index].capability) {
                 /*TODO: Check for voice call use case or modifier and set voice calibration*/
                 if (enable) {
                     if (snd_use_case_apply_voice_acdb(uc_mgr, use_case_index))
+                        LOGD("acdb_id %d cap %d enable %d", uc_mgr->card_ctxt_ptr->card_ctrl[use_case_index].acdb_id,
+                            uc_mgr->card_ctxt_ptr->card_ctrl[use_case_index].capability, enable);
                         acdb_loader_send_audio_cal(uc_mgr->card_ctxt_ptr->card_ctrl[use_case_index].acdb_id,
                             uc_mgr->card_ctxt_ptr->card_ctrl[use_case_index].capability);
                 }
@@ -509,11 +504,11 @@ int snd_use_case_apply_mixer_controls(snd_use_case_mgr_t *uc_mgr,
                           mixer_list[index].control_name, 0);
                 if (ctl) {
                     if (mixer_list[index].type == TYPE_INT) {
-                        LOGV("Setting mixer control: %s, value: %d",
+                        LOGD("Setting mixer control: %s, value: %d",
                              mixer_list[index].control_name, mixer_list[index].value);
                         ret = mixer_ctl_set(ctl, mixer_list[index].value);
                     } else {
-                        LOGV("Setting mixer control: %s, value: %s",
+                        LOGD("Setting mixer control: %s, value: %s",
                             mixer_list[index].control_name, mixer_list[index].string);
                         ret = mixer_ctl_select(ctl, mixer_list[index].string);
                     }
@@ -551,7 +546,7 @@ int snd_use_case_apply_mixer_controls(snd_use_case_mgr_t *uc_mgr,
 static int snd_use_case_ident_set_controls_for_all_devices(snd_use_case_mgr_t *uc_mgr,
     const char *ident, int enable)
 {
-    char *current_device, *use_case;
+    char *current_device, use_case[MAX_UC_LEN];
     int list_size, index, ret = 0;
 
     LOGV("set_use_case_ident_for_all_devices(): %s", ident);
@@ -559,23 +554,20 @@ static int snd_use_case_ident_set_controls_for_all_devices(snd_use_case_mgr_t *u
     for (index = 0; index < list_size; index++) {
         current_device = snd_ucm_get_value_at_index(uc_mgr->card_ctxt_ptr->dev_list_head, index);
         if (current_device != NULL) {
-            use_case = (char *)malloc((strlen(ident)+strlen(current_device)+2)*sizeof(char));
-            if (use_case != NULL) {
-                strcpy(use_case, ident);
-                strcat(use_case, current_device);
-                LOGV("Applying mixer controls for use case: %s", use_case);
-                if ((ret = get_use_case_index(uc_mgr, use_case)) < 0) {
-                    LOGV("No valid use case found: %s", use_case);
-                } else {
-                    if (enable) {
-                        ret = snd_use_case_apply_mixer_controls(uc_mgr, current_device, enable);
-                        if (!ret)
-                            snd_ucm_set_status_at_index(uc_mgr->card_ctxt_ptr->dev_list_head, current_device, enable);
-                    }
-                    ret = snd_use_case_apply_mixer_controls(uc_mgr, use_case, enable);
+            strlcpy(use_case, ident, sizeof(use_case));
+            strlcat(use_case, current_device, sizeof(use_case));
+            LOGV("Applying mixer controls for use case: %s", use_case);
+            if ((ret = get_use_case_index(uc_mgr, use_case)) < 0) {
+                LOGV("No valid use case found: %s", use_case);
+            } else {
+                if (enable) {
+                    ret = snd_use_case_apply_mixer_controls(uc_mgr, current_device, enable);
+                    if (!ret)
+                        snd_ucm_set_status_at_index(uc_mgr->card_ctxt_ptr->dev_list_head, current_device, enable);
                 }
-                free(use_case);
+                ret = snd_use_case_apply_mixer_controls(uc_mgr, use_case, enable);
             }
+            use_case[0] = 0;
             free(current_device);
         }
     }
@@ -591,15 +583,13 @@ static int snd_use_case_ident_set_controls_for_all_devices(snd_use_case_mgr_t *u
 static int snd_use_case_set_device_for_all_ident(snd_use_case_mgr_t *uc_mgr,
     const char *device, int enable)
 {
-    char *ident_value, *use_case;
+    char *ident_value, use_case[MAX_UC_LEN];
     int list_size, index = 0, ret = -ENODEV, flag = 0;
 
     LOGV("set_device_for_all_ident(): %s", device);
-    if ((uc_mgr->card_ctxt_ptr->current_verb != NULL) &&
-        (strcmp(uc_mgr->card_ctxt_ptr->current_verb, SND_USE_CASE_VERB_INACTIVE))) {
-        use_case = (char *)malloc((strlen(uc_mgr->card_ctxt_ptr->current_verb)+strlen(device)+2)*sizeof(char));
-        strcpy(use_case, uc_mgr->card_ctxt_ptr->current_verb);
-        strcat(use_case, device);
+    if (strncmp(uc_mgr->card_ctxt_ptr->current_verb, SND_USE_CASE_VERB_INACTIVE, MAX_STR_LEN)) {
+        strlcpy(use_case, uc_mgr->card_ctxt_ptr->current_verb, sizeof(use_case));
+        strlcat(use_case, device, sizeof(use_case));
         if ((ret = get_use_case_index(uc_mgr, use_case)) < 0) {
             LOGV("No valid use case found: %s", use_case);
         } else {
@@ -614,15 +604,14 @@ static int snd_use_case_set_device_for_all_ident(snd_use_case_mgr_t *uc_mgr,
             if (ret != 0)
                 LOGE("No valid controls exists for usecase %s and device %s, enable: %d", use_case, device, enable);
         }
-        free(use_case);
+        use_case[0] = 0;
     }
     snd_ucm_print_list(uc_mgr->card_ctxt_ptr->mod_list_head);
     list_size = snd_ucm_get_size_of_list(uc_mgr->card_ctxt_ptr->mod_list_head);
     for (index = 0; index < list_size; index++) {
         ident_value = snd_ucm_get_value_at_index(uc_mgr->card_ctxt_ptr->mod_list_head, index);
-        use_case = (char *)malloc((strlen(ident_value)+strlen(device)+2)*sizeof(char));
-        strcpy(use_case, ident_value);
-        strcat(use_case, device);
+        strlcpy(use_case, ident_value, sizeof(use_case));
+        strlcat(use_case, device, sizeof(use_case));
         if ((ret = get_use_case_index(uc_mgr, use_case)) < 0) {
             LOGV("No valid use case found: %s", use_case);
         } else {
@@ -637,7 +626,7 @@ static int snd_use_case_set_device_for_all_ident(snd_use_case_mgr_t *uc_mgr,
             if (ret != 0)
                 LOGE("No valid controls exists for usecase %s and device %s, enable: %d", use_case, device, enable);
         }
-        free(use_case);
+        use_case[0] = 0;
         free(ident_value);
     }
     if (!enable) {
@@ -655,42 +644,39 @@ static int snd_use_case_set_device_for_all_ident(snd_use_case_mgr_t *uc_mgr,
  */
 static int snd_use_case_check_device_for_disable(snd_use_case_mgr_t *uc_mgr, const char *device)
 {
-    char *ident_value, *use_case;
+    char *ident_value, use_case[MAX_UC_LEN];
     int list_size, index = 0, case_index = 0, ret = 0;
 
-    if ((uc_mgr->card_ctxt_ptr->current_verb != NULL) &&
-        (strcmp(uc_mgr->card_ctxt_ptr->current_verb, SND_USE_CASE_VERB_INACTIVE))) {
-        use_case = (char *)malloc((strlen(uc_mgr->card_ctxt_ptr->current_verb)+strlen(device)+2)*sizeof(char));
-        strcpy(use_case, uc_mgr->card_ctxt_ptr->current_verb);
-        strcat(use_case, device);
-        while(strcmp(uc_mgr->card_ctxt_ptr->card_ctrl[index].case_name,
-                     SND_UCM_END_OF_LIST)) {
-            if (!strcmp(uc_mgr->card_ctxt_ptr->card_ctrl[index].case_name, use_case)) {
+    if (strncmp(uc_mgr->card_ctxt_ptr->current_verb, SND_USE_CASE_VERB_INACTIVE, MAX_STR_LEN)) {
+        strlcpy(use_case, uc_mgr->card_ctxt_ptr->current_verb, sizeof(use_case));
+        strlcat(use_case, device, sizeof(use_case));
+        while(strncmp(uc_mgr->card_ctxt_ptr->card_ctrl[index].case_name,
+                     SND_UCM_END_OF_LIST, MAX_UC_LEN)) {
+            if (!strncmp(uc_mgr->card_ctxt_ptr->card_ctrl[index].case_name, use_case, MAX_UC_LEN)) {
                 ret = 1;
                 break;
             }
             index++;
         }
-        free(use_case);
+        use_case[0] = 0;
     }
     if (ret == 0) {
         index = 0;
         list_size = snd_ucm_get_size_of_list(uc_mgr->card_ctxt_ptr->mod_list_head);
         for (index = 0; index < list_size; index++) {
             ident_value = snd_ucm_get_value_at_index(uc_mgr->card_ctxt_ptr->mod_list_head, index);
-            use_case = (char *)malloc((strlen(ident_value)+strlen(device)+2)*sizeof(char));
-            strcpy(use_case, ident_value);
-            strcat(use_case, device);
+            strlcpy(use_case, ident_value, sizeof(use_case));
+            strlcat(use_case, device, sizeof(use_case));
             case_index = 0;
-            while(strcmp(uc_mgr->card_ctxt_ptr->card_ctrl[case_index].case_name,
-                         SND_UCM_END_OF_LIST)) {
-                if (!strcmp(uc_mgr->card_ctxt_ptr->card_ctrl[case_index].case_name, use_case)) {
+            while(strncmp(uc_mgr->card_ctxt_ptr->card_ctrl[case_index].case_name,
+                         SND_UCM_END_OF_LIST, MAX_UC_LEN)) {
+                if (!strncmp(uc_mgr->card_ctxt_ptr->card_ctrl[case_index].case_name, use_case, MAX_UC_LEN)) {
                     ret = 1;
                     break;
                 }
                 case_index++;
             }
-            free(use_case);
+            use_case[0] = 0;
             free(ident_value);
             if (ret == 1) {
                 break;
@@ -712,7 +698,7 @@ int snd_use_case_set(snd_use_case_mgr_t *uc_mgr,
                      const char *identifier,
                      const char *value)
 {
-    char *ident, *ident1, *ident2;
+    char ident[MAX_STR_LEN], *ident1, *ident2;
     int verb_index, list_size, index = 0, ret = -EINVAL;
 
     if ((uc_mgr->snd_card_index >= (int)MAX_NUM_CARDS) || (value == NULL) ||
@@ -722,60 +708,60 @@ int snd_use_case_set(snd_use_case_mgr_t *uc_mgr,
         return -EINVAL;
     }
 
-    LOGV("snd_use_case_set(): uc_mgr %p identifier %s value %s", uc_mgr, identifier, value);
-    ident = (char *)malloc((strlen(identifier)+1)*sizeof(char));
-    strcpy(ident, identifier);
+    LOGD("snd_use_case_set(): uc_mgr %p identifier %s value %s", uc_mgr, identifier, value);
+    strlcpy(ident, identifier, sizeof(ident));
     if(!(ident1 = strtok(ident, "/"))) {
-        LOGE("No multiple identifiers found in identifier value");
-        free(ident);
+        LOGV("No multiple identifiers found in identifier value");
+        ident[0] = 0;
     } else {
-        if (!strcmp(ident1, "_swdev")) {
+        if (!strncmp(ident1, "_swdev", 6)) {
             if(!(ident2 = strtok(NULL, "/"))) {
-                LOGE("Invalid disable device value: %s, but enabling new device", ident2);
+                LOGD("Invalid disable device value: %s, but enabling new device", ident2);
             } else {
                 pthread_mutex_lock(&uc_mgr->card_ctxt_ptr->card_lock);
                 ret = snd_ucm_del_ident_from_list(&uc_mgr->card_ctxt_ptr->dev_list_head, ident2);
                 if (ret < 0) {
-                    LOGE("Invalid device: Device not part of enabled device list");
+                    LOGV("Ignore device %s disable, device not part of enabled list", ident2);
                 } else {
                     LOGV("swdev: device value to be disabled: %s", ident2);
                     /* Disable mixer controls for corresponding use cases and device */
                     ret = snd_use_case_set_device_for_all_ident(uc_mgr, ident2, 0);
                     if (ret < 0) {
-                        LOGE("Disabling old device %s failed: %d", ident2, errno);
+                        LOGV("Device %s not disabled, no valid use case found: %d", ident2, errno);
                     }
                 }
                 pthread_mutex_unlock(&uc_mgr->card_ctxt_ptr->card_lock);
             }
             ret = snd_use_case_set(uc_mgr, "_enadev", value);
             if (ret < 0) {
-                LOGE("Enabling device %s failed", value);
+                LOGV("Device %s not enabled, no valid use case found: %d", value, errno);
             }
-        } else if (!strcmp(ident1, "_swmod")) {
+            return ret;
+        } else if (!strncmp(ident1, "_swmod", 6)) {
             if(!(ident2 = strtok(NULL, "/"))) {
-                LOGE("Invalid modifier value: %s, but enabling new modifier", ident2);
+                LOGD("Invalid modifier value: %s, but enabling new modifier", ident2);
             } else {
                 ret = snd_use_case_set(uc_mgr, "_dismod", ident2);
                 if (ret < 0) {
-                    LOGE("Disabling old modifier %s failed", ident2);
+                    LOGV("Modifier %s not disabled, no valid use case found: %d", ident2, errno);
                 }
             }
             ret = snd_use_case_set(uc_mgr, "_enamod", value);
             if (ret < 0) {
-                LOGE("Enabling modifier %s failed", value);
+                LOGV("Modifier %s not enabled, no valid use case found: %d", value, errno);
             }
             return ret;
         } else {
-            LOGE("No switch device/modifier option found: %s", ident1);
+            LOGV("No switch device/modifier option found: %s", ident1);
         }
-        free(ident);
+        ident[0] = 0;
     }
 
     pthread_mutex_lock(&uc_mgr->card_ctxt_ptr->card_lock);
-    if (!strcmp(identifier, "_verb")) {
+    if (!strncmp(identifier, "_verb", 5)) {
         /* Check if value is valid verb */
-        while (strcmp(verb_list[index], SND_UCM_END_OF_LIST)) {
-            if (!strcmp(verb_list[index], value)) {
+        while (strncmp(verb_list[index], SND_UCM_END_OF_LIST, MAX_STR_LEN)) {
+            if (!strncmp(verb_list[index], value, MAX_STR_LEN)) {
                 ret = 0;
                 break;
             }
@@ -787,35 +773,29 @@ int snd_use_case_set(snd_use_case_mgr_t *uc_mgr,
             LOGV("Index:%d Verb:%s", index, verb_list[index]);
             /* Disable the mixer controls for current use case
              * for all the enabled devices */
-            if ((uc_mgr->card_ctxt_ptr->current_verb != NULL) &&
-                (strcmp(uc_mgr->card_ctxt_ptr->current_verb, SND_USE_CASE_VERB_INACTIVE))) {
+            if (strncmp(uc_mgr->card_ctxt_ptr->current_verb, SND_USE_CASE_VERB_INACTIVE, MAX_STR_LEN)) {
                 ret = snd_use_case_ident_set_controls_for_all_devices(uc_mgr, uc_mgr->card_ctxt_ptr->current_verb, 0);
+                if (ret != 0)
+                    LOGE("Failed to disable controls for use case: %s", uc_mgr->card_ctxt_ptr->current_verb);
             }
-            uc_mgr->card_ctxt_ptr->current_verb = (char *)realloc(uc_mgr->card_ctxt_ptr->current_verb, (strlen(value)+1)*sizeof(char));
-            if (uc_mgr->card_ctxt_ptr->current_verb == NULL) {
-                LOGE("Failed to allocate memory");
-                ret = -ENOMEM;
-            } else {
-                strcpy(uc_mgr->card_ctxt_ptr->current_verb, value);
-                ret = 0;
-            }
+            strlcpy(uc_mgr->card_ctxt_ptr->current_verb, value, MAX_STR_LEN);
             /* Enable the mixer controls for the new use case
              * for all the enabled devices */
-            if ((ret == 0) && (strcmp(uc_mgr->card_ctxt_ptr->current_verb, SND_USE_CASE_VERB_INACTIVE))) {
+            if (strncmp(uc_mgr->card_ctxt_ptr->current_verb, SND_USE_CASE_VERB_INACTIVE, MAX_STR_LEN)) {
                ret = snd_use_case_ident_set_controls_for_all_devices(uc_mgr, uc_mgr->card_ctxt_ptr->current_verb, 1);
             }
         }
-    } else if (!strcmp(identifier, "_enadev")) {
+    } else if (!strncmp(identifier, "_enadev", 7)) {
         index = 0; ret = 0;
         list_size = snd_ucm_get_size_of_list(uc_mgr->card_ctxt_ptr->dev_list_head);
         for (index = 0; index < list_size; index++) {
-            ident = snd_ucm_get_value_at_index(uc_mgr->card_ctxt_ptr->dev_list_head, index);
-            if (!strcmp(ident, value)) {
+            ident1 = snd_ucm_get_value_at_index(uc_mgr->card_ctxt_ptr->dev_list_head, index);
+            if (!strncmp(ident1, value, MAX_STR_LEN)) {
                 LOGV("Device already part of enabled list: %s", value);
-                free(ident);
+                free(ident1);
                 break;
             }
-            free(ident);
+            free(ident1);
         }
         if (index == list_size) {
             LOGV("enadev: device value to be enabled: %s", value);
@@ -824,55 +804,33 @@ int snd_use_case_set(snd_use_case_mgr_t *uc_mgr,
         snd_ucm_print_list(uc_mgr->card_ctxt_ptr->dev_list_head);
         /* Apply Mixer controls of all verb and modifiers for this device*/
         ret = snd_use_case_set_device_for_all_ident(uc_mgr, value, 1);
-    } else if (!strcmp(identifier, "_disdev")) {
-        if (!strcmp(value, SND_USE_CASE_DEV_ALL)) {
-            list_size = snd_ucm_get_size_of_list(uc_mgr->card_ctxt_ptr->mod_list_head);
-            if ((list_size != 0) || ((uc_mgr->card_ctxt_ptr->current_verb != NULL) &&
-                (strcmp(uc_mgr->card_ctxt_ptr->current_verb, SND_USE_CASE_VERB_INACTIVE)))) {
-                LOGV("Ignoring disable device %s: Valid use case or modifier exists", value);
-            } else {
-                LOGV("No valid use case/modifier, Disabling all devices");
-                list_size = snd_ucm_get_size_of_list(uc_mgr->card_ctxt_ptr->dev_list_head);
-                for (index = (list_size-1); index >= 0; index--) {
-                    ident = snd_ucm_get_value_at_index(uc_mgr->card_ctxt_ptr->dev_list_head, index);
-                    if (ident != NULL) {
-                        ret = snd_ucm_del_ident_from_list(&uc_mgr->card_ctxt_ptr->dev_list_head, ident);
-                        if(!ret) {
-                            ret = snd_use_case_apply_mixer_controls(uc_mgr, ident, 0);
-                        }
-                        free(ident);
-                    }
-                }
-                ret = 0;
-            }
+    } else if (!strncmp(identifier, "_disdev", 7)) {
+        ret = snd_ucm_get_status_at_index(uc_mgr->card_ctxt_ptr->dev_list_head, value);
+        if ((ret < 0) || (ret == 0)) {
+            LOGD("disdev: device %s not enabled or not active, no need to disable", value);
         } else {
-            ret = snd_ucm_get_status_at_index(uc_mgr->card_ctxt_ptr->dev_list_head, value);
-            if ((ret < 0) || (ret == 0)) {
-                LOGV("disdev: device %s not enabled or not active, no need to disable", value);
-            } else {
-                ret = snd_use_case_check_device_for_disable(uc_mgr, value);
-                if (ret == 0) {
-                    ret = snd_ucm_del_ident_from_list(&uc_mgr->card_ctxt_ptr->dev_list_head, value);
-                    if (ret < 0) {
-                        LOGE("Invalid device: Device not part of enabled device list");
-                    } else {
-                        LOGV("disdev: device value to be disabled: %s", value);
-                        /* Apply Mixer controls for corresponding device and modifier */
-                        ret = snd_use_case_apply_mixer_controls(uc_mgr, value, 0);
-                    }
+            ret = snd_use_case_check_device_for_disable(uc_mgr, value);
+            if (ret == 0) {
+                ret = snd_ucm_del_ident_from_list(&uc_mgr->card_ctxt_ptr->dev_list_head, value);
+                if (ret < 0) {
+                    LOGE("Invalid device: Device not part of enabled device list");
                 } else {
-                    LOGV("Valid use cases exists for device %s, ignoring disable command", value);
+                    LOGV("disdev: device value to be disabled: %s", value);
+                    /* Apply Mixer controls for corresponding device and modifier */
+                    ret = snd_use_case_apply_mixer_controls(uc_mgr, value, 0);
                 }
+            } else {
+                LOGD("Valid use cases exists for device %s, ignoring disable command", value);
             }
         }
-    } else if (!strcmp(identifier, "_enamod")) {
-        if (!strcmp(uc_mgr->card_ctxt_ptr->current_verb, SND_USE_CASE_VERB_INACTIVE)) {
+    } else if (!strncmp(identifier, "_enamod", 7)) {
+        if (!strncmp(uc_mgr->card_ctxt_ptr->current_verb, SND_USE_CASE_VERB_INACTIVE, MAX_STR_LEN)) {
             LOGE("Invalid use case verb value");
             ret = -EINVAL;
         } else {
             ret = 0;
-            while(strcmp(verb_list[index], uc_mgr->card_ctxt_ptr->current_verb)) {
-                if (!strcmp(verb_list[index], SND_UCM_END_OF_LIST)){
+            while(strncmp(verb_list[index], uc_mgr->card_ctxt_ptr->current_verb, MAX_STR_LEN)) {
+                if (!strncmp(verb_list[index], SND_UCM_END_OF_LIST, MAX_STR_LEN)){
                     ret = -EINVAL;
                     break;
                 }
@@ -884,8 +842,8 @@ int snd_use_case_set(snd_use_case_mgr_t *uc_mgr,
         } else {
             verb_index = index; index = 0; ret = 0;
             LOGV("Index:%d Verb:%s", verb_index, verb_list[verb_index]);
-            while(strcmp(use_case_verb_list[verb_index].modifier_list[index], value)) {
-                if (!strcmp(use_case_verb_list[verb_index].modifier_list[index], SND_UCM_END_OF_LIST)){
+            while(strncmp(use_case_verb_list[verb_index].modifier_list[index], value, MAX_STR_LEN)) {
+                if (!strncmp(use_case_verb_list[verb_index].modifier_list[index], SND_UCM_END_OF_LIST, MAX_STR_LEN)){
                     ret = -EINVAL;
                     break;
                 }
@@ -900,7 +858,7 @@ int snd_use_case_set(snd_use_case_mgr_t *uc_mgr,
                 ret = snd_use_case_ident_set_controls_for_all_devices(uc_mgr, value, 1);
             }
         }
-    } else if (!strcmp(identifier, "_dismod")) {
+    } else if (!strncmp(identifier, "_dismod", 7)) {
         ret = snd_ucm_del_ident_from_list(&uc_mgr->card_ctxt_ptr->mod_list_head, value);
         if (ret < 0) {
             LOGE("Modifier not enabled currently, invalid modifier");
@@ -936,7 +894,7 @@ int snd_use_case_mgr_open(snd_use_case_mgr_t **uc_mgr, const char *card_name)
     }
 
     for (index = 0; index < (int)MAX_NUM_CARDS; index++) {
-        if(!strcmp(card_name, card_ctxt_list[index].card_name)) {
+        if(!strncmp(card_name, card_ctxt_list[index].card_name, MAX_STR_LEN)) {
             ret = 0;
             break;
         }
@@ -959,7 +917,7 @@ int snd_use_case_mgr_open(snd_use_case_mgr_t **uc_mgr, const char *card_name)
             &uc_mgr_ptr->card_ctxt_ptr->card_lock_attr);
         /* Reset all mixer controls if any applied previously for the same card */
 	snd_use_case_mgr_reset(uc_mgr_ptr);
-        uc_mgr_ptr->card_ctxt_ptr->current_verb = NULL;
+        strlcpy(uc_mgr_ptr->card_ctxt_ptr->current_verb, SND_USE_CASE_VERB_INACTIVE, MAX_STR_LEN);
         LOGV("Open mixer device: %s", uc_mgr_ptr->card_ctxt_ptr->control_device);
         uc_mgr_ptr->card_ctxt_ptr->mixer_handle = mixer_open(uc_mgr_ptr->card_ctxt_ptr->control_device);
         LOGV("Mixer handle %p", uc_mgr_ptr->card_ctxt_ptr->mixer_handle);
@@ -1058,14 +1016,11 @@ int snd_use_case_mgr_reset(snd_use_case_mgr_t *uc_mgr)
         uc_mgr->modifier_list_count = 0;
     }
     /* Disable mixer controls of current use case verb */
-    if (uc_mgr->card_ctxt_ptr->current_verb != NULL) {
-        if(strcmp(uc_mgr->card_ctxt_ptr->current_verb, SND_USE_CASE_VERB_INACTIVE)) {
-            ret = snd_use_case_ident_set_controls_for_all_devices(uc_mgr, uc_mgr->card_ctxt_ptr->current_verb, 0);
-            if (ret != 0)
-                LOGE("Failed to disable mixer controls for %s", uc_mgr->card_ctxt_ptr->current_verb);
-        }
-        free(uc_mgr->card_ctxt_ptr->current_verb);
-        uc_mgr->card_ctxt_ptr->current_verb = NULL;
+    if(strncmp(uc_mgr->card_ctxt_ptr->current_verb, SND_USE_CASE_VERB_INACTIVE, MAX_STR_LEN)) {
+        ret = snd_use_case_ident_set_controls_for_all_devices(uc_mgr, uc_mgr->card_ctxt_ptr->current_verb, 0);
+        if (ret != 0)
+            LOGE("Failed to disable mixer controls for %s", uc_mgr->card_ctxt_ptr->current_verb);
+        strlcpy(uc_mgr->card_ctxt_ptr->current_verb, SND_USE_CASE_VERB_INACTIVE, MAX_STR_LEN);
     }
     /* Disable mixer controls of all the enabled devices */
     list_size = snd_ucm_get_size_of_list(uc_mgr->card_ctxt_ptr->dev_list_head);
@@ -1108,15 +1063,8 @@ static int snd_ucm_add_ident_to_list(struct snd_ucm_ident_node **head, const cha
         return -ENOMEM;
     } else {
         node->next = NULL;
-        node->ident = (char *)malloc((strlen(value) + 1)*sizeof(char));
-        if (node->ident == NULL) {
-            LOGE("Failed to allocate memory for identifier of new node");
-            free(node);
-            return -ENOMEM;
-        } else {
-            strcpy(node->ident, value);
-            node->active = 0;
-        }
+        strlcpy(node->ident, value, MAX_STR_LEN);
+        node->active = 0;
     }
     if (*head == NULL) {
         *head = node;
@@ -1139,13 +1087,13 @@ static int snd_ucm_add_ident_to_list(struct snd_ucm_ident_node **head, const cha
 static int snd_ucm_get_status_at_index(struct snd_ucm_ident_node *head, const char *ident)
 {
     while (head != NULL) {
-        if(!strcmp(ident, head->ident)) {
+        if(!strncmp(ident, head->ident, MAX_STR_LEN)) {
             break;
         }
         head = head->next;
     }
     if (head == NULL) {
-        LOGE("Element not found to get the status");
+        LOGV("Element not found in the list");
     } else {
         return(head->active);
     }
@@ -1160,7 +1108,7 @@ static int snd_ucm_get_status_at_index(struct snd_ucm_ident_node *head, const ch
 static void snd_ucm_set_status_at_index(struct snd_ucm_ident_node *head, const char *ident, int status)
 {
     while (head != NULL) {
-        if(!strcmp(ident, head->ident)) {
+        if(!strncmp(ident, head->ident, MAX_STR_LEN)) {
             break;
         }
         head = head->next;
@@ -1248,9 +1196,9 @@ static int snd_ucm_del_ident_from_list(struct snd_ucm_ident_node **head, const c
     int ret = -EINVAL;
 
     if (*head == NULL) {
-        LOGE("Error: Empty list");
+        LOGE("del_from_list: Empty list");
         return -EINVAL;
-    } else if (!strcmp((*head)->ident, value)) {
+    } else if (!strncmp((*head)->ident, value, MAX_STR_LEN)) {
             temp2 = *head;
             *head = temp2->next;
             ret = 0;
@@ -1258,7 +1206,7 @@ static int snd_ucm_del_ident_from_list(struct snd_ucm_ident_node **head, const c
         temp1 = *head;
         temp2 = temp1->next;
         while (temp2 != NULL) {
-            if (!strcmp(temp2->ident, value)) {
+            if (!strncmp(temp2->ident, value, MAX_STR_LEN)) {
                 temp1->next = temp2->next;
                 ret = 0;
                 break;
@@ -1271,8 +1219,7 @@ static int snd_ucm_del_ident_from_list(struct snd_ucm_ident_node **head, const c
         LOGE("Element not found in enabled list");
     } else {
         temp2->next = NULL;
-        free(temp2->ident);
-        temp2->ident = NULL;
+        temp2->ident[0] = 0;
         temp2->active = 0;
         free(temp2);
         temp2 = NULL;

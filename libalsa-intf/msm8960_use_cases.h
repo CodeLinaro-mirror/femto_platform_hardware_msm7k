@@ -65,6 +65,11 @@ extern "C" {
 #define TYPE_INT            0
 #define TYPE_STR            1
 
+/* Maximum string length of use case and device combination */
+#define MAX_UC_LEN 100
+/* Maximum string length of use case or device */
+#define MAX_STR_LEN 50
+
 /* Get mixer control count */
 #define NO_OF_CONTROLS(name) (sizeof(name)/sizeof(mixer_control_t))
 
@@ -91,7 +96,7 @@ typedef struct card_mctrl {
 /* identifier node structure for identifier list*/
 struct snd_ucm_ident_node {
     int active;
-    char *ident;
+    char ident[MAX_STR_LEN];
     struct snd_ucm_ident_node *next;
 };
 
@@ -101,7 +106,7 @@ typedef struct card_ctxt {
     int card_number;
     const char *control_device;
     struct mixer *mixer_handle;
-    char *current_verb;
+    char current_verb[MAX_STR_LEN];
     struct snd_ucm_ident_node *dev_list_head;
     struct snd_ucm_ident_node *mod_list_head;
     pthread_mutex_t card_lock;
@@ -1353,7 +1358,7 @@ static card_mctrl_t snd_soc_msm_ctrl[] = {
 
 /* Context list per each sound card */
 static card_ctxt_t card_ctxt_list[] = {
-    { "snd_soc_msm", 0, "/dev/snd/controlC0", NULL, NULL, NULL, NULL, NULL, NULL, snd_soc_msm_ctrl,
+    { "snd_soc_msm", 0, "/dev/snd/controlC0", NULL, "Inactive", NULL, NULL, NULL, NULL, snd_soc_msm_ctrl,
     },
 };
 
