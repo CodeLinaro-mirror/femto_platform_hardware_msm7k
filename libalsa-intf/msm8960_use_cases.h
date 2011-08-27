@@ -304,7 +304,6 @@ static mixer_control_t Headset_enable[] = {
     {"SLIM_0_TX Channels", TYPE_STR, 0, "One"},
     {"SLIM TX7 MUX", TYPE_STR, 0, "DEC5"},
     {"DEC5 MUX", TYPE_STR, 0, "ADC2"},
-    {"DEC5 Volume", TYPE_INT, 0, NULL},
     {"ADC2 Volume", TYPE_INT, 100, NULL},
 };
 
@@ -317,7 +316,6 @@ static mixer_control_t Headset_disable[] = {
 static mixer_control_t Handset_enable[] = {
     {"SLIM_0_TX Channels", TYPE_STR, 0, "One"},
     {"SLIM TX7 MUX", TYPE_STR, 0, "DEC6"},
-    {"DEC6 Volume", TYPE_INT, 0, NULL},
     {"DEC6 MUX", TYPE_STR, 0, "ADC1"},
     {"ADC1 Volume", TYPE_INT, 100, NULL},
     {"MICBIAS1 CAPLESS Switch", TYPE_INT, 1, NULL},
@@ -351,8 +349,6 @@ static mixer_control_t Headphones_enable[] = {
     {"HPHR DAC Switch", TYPE_INT, 1, NULL},
     {"HPHL Volume", TYPE_INT, 90, NULL},
     {"HPHR Volume", TYPE_INT, 90, NULL},
-    {"RX1 Digital Volume", TYPE_INT, 0, NULL},
-    {"RX2 Digital Volume", TYPE_INT, 0, NULL},
 };
 
 static mixer_control_t Headphones_disable[] = {
@@ -372,8 +368,6 @@ static mixer_control_t ANCHeadphones_enable[] = {
     {"HPHR DAC Switch", TYPE_INT, 1, NULL},
     {"HPHL Volume", TYPE_INT, 90, NULL},
     {"HPHR Volume", TYPE_INT, 90, NULL},
-    {"RX1 Digital Volume", TYPE_INT, 0, NULL},
-    {"RX2 Digital Volume", TYPE_INT, 0, NULL},
     {"ANC1 MUX", TYPE_STR, 0, "ADC4"},
     {"ANC2 MUX", TYPE_STR, 0, "ADC4"},
     {"ANC2 MUX", TYPE_STR, 0, "ADC3"},
@@ -409,8 +403,6 @@ static mixer_control_t Speaker_Headset_enable[] = {
     {"HPHR DAC Switch", TYPE_INT, 1, NULL},
     {"HPHL Volume", TYPE_INT, 90, NULL},
     {"HPHR Volume", TYPE_INT, 90, NULL},
-    {"RX1 Digital Volume", TYPE_INT, 0, NULL},
-    {"RX2 Digital Volume", TYPE_INT, 0, NULL},
     {"RX3 MIX1 INP1", TYPE_STR, 0, "RX1"},
     {"RX4 MIX1 INP1", TYPE_STR, 0, "RX2"},
     {"LINEOUT1 DAC Switch", TYPE_INT, 1, NULL},
@@ -442,8 +434,6 @@ static mixer_control_t Speaker_ANC_Headset_enable[] = {
     {"HPHR DAC Switch", TYPE_INT, 1, NULL},
     {"HPHL Volume", TYPE_INT, 90, NULL},
     {"HPHR Volume", TYPE_INT, 90, NULL},
-    {"RX1 Digital Volume", TYPE_INT, 0, NULL},
-    {"RX2 Digital Volume", TYPE_INT, 0, NULL},
     {"ANC1 MUX", TYPE_STR, 0, "ADC4"},
     {"ANC2 MUX", TYPE_STR, 0, "ADC4"},
     {"ANC2 MUX", TYPE_STR, 0, "ADC3"},
@@ -506,7 +496,6 @@ static mixer_control_t Earpiece_enable[] = {
     {"SLIM_0_RX Channels", TYPE_STR, 0, "One"},
     {"RX1 MIX1 INP1", TYPE_STR, 0, "RX1"},
     {"DAC1 Switch", TYPE_INT, 1, NULL},
-    {"RX1 Digital Volume", TYPE_INT, 0, NULL},
 };
 
 static mixer_control_t Earpiece_disable[] = {
@@ -531,8 +520,6 @@ static mixer_control_t TTY_Headset_Rx_enable[] = {
     {"HPHR DAC Switch", TYPE_INT, 1, NULL},
     {"HPHL Volume", TYPE_INT, 90, NULL},
     {"HPHR Volume", TYPE_INT, 90, NULL},
-    {"RX1 Digital Volume", TYPE_INT, 0, NULL},
-    {"RX2 Digital Volume", TYPE_INT, 0, NULL},
 };
 
 static mixer_control_t TTY_Headset_Rx_disable[] = {
@@ -550,7 +537,6 @@ static mixer_control_t TTY_Headset_Tx_enable[] = {
     {"SLIM_0_TX Channels", TYPE_STR, 0, "One"},
     {"SLIM TX7 MUX", TYPE_STR, 0, "DEC5"},
     {"DEC5 MUX", TYPE_STR, 0, "ADC2"},
-    {"DEC5 Volume", TYPE_INT, 0, NULL},
     {"ADC2 Volume", TYPE_INT, 100, NULL},
 };
 
@@ -570,8 +556,6 @@ static mixer_control_t TTY_Full_Rx_enable[] = {
     {"HPHR DAC Switch", TYPE_INT, 1, NULL},
     {"HPHL Volume", TYPE_INT, 90, NULL},
     {"HPHR Volume", TYPE_INT, 90, NULL},
-    {"RX1 Digital Volume", TYPE_INT, 0, NULL},
-    {"RX2 Digital Volume", TYPE_INT, 0, NULL},
 };
 
 static mixer_control_t TTY_Full_Rx_disable[] = {
@@ -587,7 +571,6 @@ static mixer_control_t TTY_Full_Rx_disable[] = {
 static mixer_control_t TTY_Full_Tx_enable[] = {
     {"SLIM TX7 MUX", TYPE_STR, 0, "DEC5"},
     {"DEC5 MUX", TYPE_STR, 0, "ADC2"},
-    {"DEC5 Volume", TYPE_INT, 0, NULL},
     {"ADC2 Volume", TYPE_INT, 100, NULL},
 };
 
