@@ -22,18 +22,65 @@
 #include <fcntl.h>
 #include <errno.h>
 #include <ctype.h>
+#include <math.h>
 
 #include <linux/ioctl.h>
 #define __force
 #define __bitwise
 #define __user
 #include <sound/asound.h>
+#include <sound/tlv.h>
 
 #include "alsa_audio.h"
 
 #define LOG_TAG "alsa_mixer"
 #define LOG_NDEBUG 0
 #include <utils/Log.h>
+
+#define check_range(val, min, max) \
+        (((val < min) ? (min) : (val > max) ? (max) : (val)))
+
+#define convert_prange1(val, min, max) \
+        ceil((val) * ((max) - (min)) * 0.01 + (min))
+
+#define DEFAULT_TLV_SIZE 4096
+
+enum ctl_type {
+	CTL_GLOBAL_VOLUME,
+	CTL_PLAYBACK_VOLUME,
+	CTL_CAPTURE_VOLUME,
+};
+
+static const struct suf {
+        const char *suffix;
+        snd_ctl_elem_iface_t type;
+} suffixes[] = {
+        {" Playback Volume", CTL_PLAYBACK_VOLUME},
+        {" Capture Volume", CTL_CAPTURE_VOLUME},
+        {" Volume", CTL_GLOBAL_VOLUME},
+        {NULL, 0}
+};
+
+static int is_volume(const char *name, enum ctl_type *type)
+{
+        const struct suf *p;
+        size_t nlen = strlen(name);
+        p = suffixes;
+        while (p->suffix) {
+                size_t slen = strnlen(p->suffix, 44);
+                size_t l;
+                if (nlen > slen) {
+                        l = nlen - slen;
+                        if (strncmp(name + l, p->suffix, slen) == 0 &&
+                            (l < 1 || name[l-1] != '-')) {      /* 3D Control - Switch */
+                                *type = p->type;
+                                return l;
+                        }
+                }
+                p++;
+        }
+	return 0;
+}
 
 static const char *elem_iface_name(snd_ctl_elem_iface_t n)
 {
@@ -171,11 +218,12 @@ void mixer_dump(struct mixer *mixer)
 {
     unsigned n, m;
 
-    LOGV("  id iface dev sub idx num perms     type   name\n");
+    LOGV("  id iface dev sub idx num perms     type   isvolume  name\n");
     for (n = 0; n < mixer->count; n++) {
+	enum ctl_type type;
         struct snd_ctl_elem_info *ei = mixer->info + n;
 
-        LOGV("%4d %5s %3d %3d %3d %3d %c%c%c%c%c%c%c%c%c %-6s %s",
+        LOGV("%4d %5s %3d %3d %3d %3d %c%c%c%c%c%c%c%c%c %-6s %8d  %s",
                ei->id.numid, elem_iface_name(ei->id.iface),
                ei->id.device, ei->id.subdevice, ei->id.index,
                ei->count,
@@ -189,6 +237,7 @@ void mixer_dump(struct mixer *mixer)
                (ei->access & SNDRV_CTL_ELEM_ACCESS_INACTIVE) ? 'I' : ' ',
                (ei->access & SNDRV_CTL_ELEM_ACCESS_LOCK) ? 'L' : ' ',
                elem_type_name(ei->type),
+	       (is_volume(ei->id.name, &type)) ? 1 : 0,
                ei->id.name);
         switch (ei->type) {
         case SNDRV_CTL_ELEM_TYPE_INTEGER:
@@ -240,10 +289,111 @@ struct mixer_ctl *mixer_get_nth_control(struct mixer *mixer, unsigned n)
     return 0;
 }
 
+static void print_dB(long dB)
+{
+        LOGV("%li.%02lidB", dB / 100, (dB < 0 ? -dB : dB) % 100);
+}
+
+int mixer_ctl_read_tlv(struct mixer_ctl *ctl,
+                    unsigned int *tlv,
+                    long *min, long *max)
+{
+    unsigned int tlv_size = DEFAULT_TLV_SIZE;
+    unsigned int type;
+    unsigned int size;
+
+    if(!!(ctl->info->access & SNDRV_CTL_ELEM_ACCESS_TLV_READ)) {
+        struct snd_ctl_tlv *xtlv;
+        tlv[0] = -1;
+        tlv[1] = 0;
+        xtlv = calloc(1, sizeof(struct snd_ctl_tlv) + tlv_size);
+        if (xtlv == NULL)
+                return -ENOMEM;
+        xtlv->numid = ctl->info->id.numid;
+        xtlv->length = tlv_size;
+        memcpy(xtlv->tlv, tlv, tlv_size);
+        if (ioctl(ctl->mixer->fd, SNDRV_CTL_IOCTL_TLV_READ, xtlv) < 0) {
+            fprintf( stderr, "SNDRV_CTL_IOCTL_TLV_READ failed\n");
+            free(xtlv);
+            return -errno;
+        }
+        if (xtlv->tlv[1] + 2 * sizeof(unsigned int) > tlv_size) {
+            free(xtlv);
+            return -EFAULT;
+        }
+        memcpy(tlv, xtlv->tlv, xtlv->tlv[1] + 2 * sizeof(unsigned int));
+        free(xtlv);
+
+        type = tlv[0];
+        size = tlv[1];
+        switch (type) {
+        case SNDRV_CTL_TLVT_DB_SCALE: {
+                int idx = 2;
+                int step;
+                LOGV("dBscale-");
+                if (size != 2 * sizeof(unsigned int)) {
+                        while (size > 0) {
+                                LOGV("0x%08x,", tlv[idx++]);
+                                size -= sizeof(unsigned int);
+                        }
+                } else {
+                    LOGV(" min=");
+                    print_dB((int)tlv[2]);
+                    *min = (long)tlv[2];
+                    LOGV(" step=");
+                    step = (tlv[3] & 0xffff);
+                    print_dB(tlv[3] & 0xffff);
+                    LOGV(" max=");
+                    *max = (ctl->info->value.integer.max);
+                    print_dB((long)ctl->info->value.integer.max);
+                    LOGV(" mute=%i\n", (tlv[3] >> 16) & 1);
+                }
+            break;
+        }
+        case SNDRV_CTL_TLVT_DB_LINEAR: {
+                int idx = 2;
+                LOGV("dBLiner-");
+                if (size != 2 * sizeof(unsigned int)) {
+                        while (size > 0) {
+                                LOGV("0x%08x,", tlv[idx++]);
+                                size -= sizeof(unsigned int);
+                        }
+                } else {
+                    LOGV(" min=");
+                    *min = tlv[2];
+                    print_dB(tlv[2]);
+                    LOGV(" max=");
+                    *max = tlv[3];
+                    print_dB(tlv[3]);
+                }
+            break;
+        }
+        default:
+             break;
+        }
+        return 0;
+    }
+    return -EINVAL;
+}
+
 void mixer_ctl_get(struct mixer_ctl *ctl, unsigned *value)
 {
     struct snd_ctl_elem_value ev;
     unsigned int n;
+    unsigned int *tlv = NULL;
+    enum ctl_type type;
+    long min, max;
+
+    if (is_volume(ctl->info->id.name, &type)) {
+       LOGV("capability: volume\n");
+       tlv = calloc(1, DEFAULT_TLV_SIZE);
+       if (tlv == NULL) {
+           free(tlv);
+       } else {
+           mixer_ctl_read_tlv(ctl, tlv, &min, &max);
+           free(tlv);
+       }
+    }
 
     memset(&ev, 0, sizeof(ev));
     ev.id.numid = ctl->info->id.numid;
@@ -254,7 +404,7 @@ void mixer_ctl_get(struct mixer_ctl *ctl, unsigned *value)
     switch (ctl->info->type) {
     case SNDRV_CTL_ELEM_TYPE_BOOLEAN:
         for (n = 0; n < ctl->info->count; n++)
-            LOGV(" %s", ev.value.integer.value[n] ? "ON" : "OFF");
+            LOGV(" %s", ev.value.integer.value[n] ? "on" : "off");
         *value = ev.value.integer.value[0];
         break;
     case SNDRV_CTL_ELEM_TYPE_INTEGER: {
@@ -320,12 +470,15 @@ int mixer_ctl_mulvalues(struct mixer_ctl *ctl, int count, char ** argv)
 {
     struct snd_ctl_elem_value ev;
     unsigned n;
+
     if (!ctl) {
         LOGV("can't find control\n");
         return -1;
     }
     if (count < ctl->info->count || count > ctl->info->count)
         return -EINVAL;
+
+
     memset(&ev, 0, sizeof(ev));
     ev.id.numid = ctl->info->id.numid;
     switch (ctl->info->type) {
@@ -360,10 +513,28 @@ int mixer_ctl_set(struct mixer_ctl *ctl, unsigned percent)
 {
     struct snd_ctl_elem_value ev;
     unsigned n;
+    long min, max;
+    unsigned int *tlv = NULL;
+    enum ctl_type type;
+    int volume = 0;
 
     if (!ctl) {
         LOGV("can't find control\n");
         return -1;
+    }
+
+    if (is_volume(ctl->info->id.name, &type)) {
+        LOGV("capability: volume\n");
+        tlv = calloc(1, DEFAULT_TLV_SIZE);
+        if (tlv == NULL) {
+            free(tlv);
+        } else if (!mixer_ctl_read_tlv(ctl, tlv, &min, &max)) {
+            percent = (long)convert_prange1(percent, min, max);
+            percent = check_range(percent, min, max);
+            volume = 1;
+        } else
+            LOGV("mixer_ctl_read_tlv failed\n");
+        free(tlv);
     }
     memset(&ev, 0, sizeof(ev));
     ev.id.numid = ctl->info->id.numid;
@@ -373,13 +544,21 @@ int mixer_ctl_set(struct mixer_ctl *ctl, unsigned percent)
             ev.value.integer.value[n] = !!percent;
         break;
     case SNDRV_CTL_ELEM_TYPE_INTEGER: {
-        long value = scale_int(ctl->info, percent);
+        int value;
+        if (!volume)
+             value = scale_int(ctl->info, percent);
+        else
+             value = (int) percent;
         for (n = 0; n < ctl->info->count; n++)
             ev.value.integer.value[n] = value;
         break;
     }
     case SNDRV_CTL_ELEM_TYPE_INTEGER64: {
-        long long value = scale_int64(ctl->info, percent);
+        long long value;
+        if (!volume)
+             value = scale_int64(ctl->info, percent);
+        else
+             value = (long long)percent;
         for (n = 0; n < ctl->info->count; n++)
             ev.value.integer64.value[n] = value;
         break;
@@ -391,6 +570,116 @@ int mixer_ctl_set(struct mixer_ctl *ctl, unsigned percent)
 
     return ioctl(ctl->mixer->fd, SNDRV_CTL_IOCTL_ELEM_WRITE, &ev);
 }
+
+/* the api parses the mixer control input to extract
+ * the value of volume in any one of the following format
+ * <volume><%>
+ * <volume><dB>
+ * All remaining formats are currently ignored.
+ */
+
+static int set_volume_simple(struct mixer_ctl *ctl,
+                  char **ptr, long pmin, long pmax, int count)
+{
+    long val, orig;
+    char *p = *ptr, *s;
+    struct snd_ctl_elem_value ev;
+    unsigned n;
+
+    if (*p == ':')
+          p++;
+    if (*p == '\0' || (!isdigit(*p) && *p != '-'))
+          goto skip;
+
+    s = p;
+    val = strtol(s, &p, 10);
+    if (*p == '.') {
+         p++;
+         strtol(p, &p, 10);
+    }
+    if (*p == '%') {
+         val = (long)convert_prange1(strtod(s, NULL), pmin, pmax);
+         p++;
+    } else if (p[0] == 'd' && p[1] == 'B') {
+         val = (long)(strtod(s, NULL) * 100.0);
+         p += 2;
+    } else {
+         return -EINVAL;
+    }
+    val = check_range(val, pmin, pmax);
+    LOGV("val = %x", val);
+
+    if (!ctl) {
+        LOGV("can't find control\n");
+        return -EPERM;
+    }
+    if (count < ctl->info->count || count > ctl->info->count)
+        return -EINVAL;
+
+    LOGV("Value = ");
+
+    memset(&ev, 0, sizeof(ev));
+    ev.id.numid = ctl->info->id.numid;
+    switch (ctl->info->type) {
+    case SNDRV_CTL_ELEM_TYPE_BOOLEAN:
+        for (n = 0; n < ctl->info->count; n++)
+            ev.value.integer.value[n] = !!val;
+        print_dB(val);
+        break;
+    case SNDRV_CTL_ELEM_TYPE_INTEGER: {
+        for (n = 0; n < ctl->info->count; n++)
+             ev.value.integer.value[n] = val;
+        print_dB(val);
+        break;
+    }
+    case SNDRV_CTL_ELEM_TYPE_INTEGER64: {
+        for (n = 0; n < ctl->info->count; n++) {
+             long long value_ll = scale_int64(ctl->info, val);
+             print_dB(value_ll);
+             ev.value.integer64.value[n] = value_ll;
+        }
+        break;
+    }
+    default:
+        errno = EINVAL;
+        return errno;
+    }
+
+    LOGV("\n");
+    return ioctl(ctl->mixer->fd, SNDRV_CTL_IOCTL_ELEM_WRITE, &ev);
+
+skip:
+        if (*p == ',')
+                p++;
+        *ptr = p;
+        return 0;
+}
+
+int mixer_ctl_set_value(struct mixer_ctl *ctl, int count, char ** argv)
+{
+    unsigned int size;
+    unsigned int *tlv = NULL;
+    long min, max;
+    enum ctl_type type;
+
+    if (is_volume(ctl->info->id.name, &type)) {
+        LOGV("capability: volume\n");
+        tlv = calloc(1, DEFAULT_TLV_SIZE);
+        if (tlv == NULL) {
+            free(tlv);
+        } else if (!mixer_ctl_read_tlv(ctl, tlv, &min, &max)) {
+            LOGV("min = %x max = %x", min, max);
+            if (set_volume_simple(ctl, argv, min, max, count))
+                mixer_ctl_mulvalues(ctl, count, argv);
+        } else
+            LOGV("mixer_ctl_read_tlv failed\n");
+        free(tlv);
+    } else {
+        mixer_ctl_mulvalues(ctl, count, argv);
+    }
+    return 0;
+}
+
 
 int mixer_ctl_select(struct mixer_ctl *ctl, const char *value)
 {
