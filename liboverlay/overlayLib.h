@@ -322,6 +322,7 @@ namespace overlay {
         bool closeDataChannel();
         bool setFd(int fd);
         bool queueBuffer(uint32_t offset);
+        bool waitForHdmiVsync();
         bool setCrop(uint32_t x, uint32_t y, uint32_t w, uint32_t h);
         bool getCropS3D(overlay_rect *inRect, int channel, int format, overlay_rect *rect);
         bool isChannelUP() const { return (mFD > 0); }
@@ -367,6 +368,7 @@ namespace overlay {
         bool getOrientation(int& orientation, int channel = 0) const;
         bool queueBuffer(buffer_handle_t buffer);
         bool queueBuffer(buffer_handle_t buffer, int channel);
+        bool waitForHdmiVsync(int channel);
         bool setSource(uint32_t w, uint32_t h, int format,
                 int orientation, bool hdmiConnected,
                 bool waitVsync = false, int numBuffers = 2);

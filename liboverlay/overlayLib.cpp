@@ -619,6 +619,8 @@ bool Overlay::updateOverlaySource(int w, int h, int format, int orientation,
    // Set the overlay source info
     for (int i = 0; i < NUM_CHANNELS; i++) {
         if (objOvCtrlChannel[i].isChannelUP()) {
+            if(i == FRAMEBUFFER_1)
+                waitVsync = false;
             ret = objOvCtrlChannel[i].updateOverlaySource(w, h, format, orient[i], waitVsync, requestType);
             if (!ret) {
                 LOGE("objOvCtrlChannel[%d].updateOverlaySource failed", i);
@@ -704,7 +706,7 @@ bool Overlay::setSource(uint32_t w, uint32_t h, int format, int orientation,
             if(isHDMIStateChange) {
                 //start only HDMI channel
                 noRot = true;
-                bool waitForVsync = true;
+                bool waitForVsync = false;
                 if(!startChannel(w, h, colorFormat, FRAMEBUFFER_1, noRot,
                         false, mS3DFormat, VG1_PIPE, waitForVsync, num_buffers)) {
                     LOGE("%s:failed to open channel %d", __func__, VG1_PIPE);
@@ -718,9 +720,9 @@ bool Overlay::setSource(uint32_t w, uint32_t h, int format, int orientation,
             closeChannel();
             for (int i=0; i<NUM_CHANNELS; i++) {
                 if (FRAMEBUFFER_1 == i) {
-                    //For HDMI - disable rotator and set wait till Vsync
+                    //For HDMI - disable rotator and set ignoreFB to false
                     noRot = true;
-                    waitVsync = true;
+                    waitVsync = false;
                 } else if (FRAMEBUFFER_0 == i) {
                     //For primary - enable rotator
                     noRot = false;
@@ -870,12 +872,21 @@ bool Overlay::queueBuffer(buffer_handle_t buffer, int channel) {
             LOGE("%s: failed for channel %d", __FUNCTION__, channel);
             return false;
         }
+        //Wait for HDMI done..
+        if(!waitForHdmiVsync(channel)) {
+            LOGE(" %s: waitForHdmiVsync failed", __FUNCTION__);
+            return false;
+        }
         break;
     default:
         LOGE("queueBuffer: invalid state");
         break;
     }
     return true;
+}
+
+bool Overlay::waitForHdmiVsync(int channel) {
+    return objOvDataChannel[channel].waitForHdmiVsync();
 }
 
 bool Overlay::queueBuffer(buffer_handle_t buffer) {
@@ -911,11 +922,19 @@ bool Overlay::queueBuffer(buffer_handle_t buffer) {
     case OV_3D_VIDEO_3D_PANEL:
     case OV_3D_VIDEO_2D_TV:
     case OV_3D_VIDEO_3D_TV:
-        for (int i=0; i<NUM_CHANNELS; i++) {
+       // Queue for HDMI first, then primary
+       for (int i=NUM_CHANNELS-1; i>=0; i--) {
             if(!queueBuffer(fd, offset, i)) {
                 LOGE("%s: failed for channel %d", __FUNCTION__, i);
                 return false;
             }
+        }
+       if (RECONFIG_OFF == mReconfiguration.getReconfigStatus()) {
+           //Wait for HDMI done..
+           if(!waitForHdmiVsync(VG1_PIPE)) {
+               LOGE("%s: waitforHdmiVsync failed", __FUNCTION__);
+               return false;
+           }
         }
         break;
     default:
@@ -1911,6 +1930,18 @@ bool OverlayDataChannel::queue(uint32_t offset) {
         return false;
     }
 
+    return true;
+}
+
+bool OverlayDataChannel::waitForHdmiVsync() {
+    if (!isChannelUP()) {
+        reportError("waitForHdmiVsync: channel not up");
+        return false;
+    }
+    if (ioctl(mFD, MSMFB_OVERLAY_PLAY_WAIT, &mOvData)) {
+        reportError("waitForHdmiVsync: MSMFB_OVERLAY_PLAY_WAIT failed");
+        return false;
+    }
     return true;
 }
 

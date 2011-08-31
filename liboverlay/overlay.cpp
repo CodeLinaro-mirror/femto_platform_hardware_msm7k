@@ -246,7 +246,8 @@ class overlay_object : public overlay_t {
     int getRotSessionId(int index = 0) { return mHandle.rotid[index]; }
     int getSharedMemoryFD() {return mHandle.sharedMemoryFd;}
 
-    bool startControlChannel(int fbnum, bool norot = false, int zorder = 0) {
+    bool startControlChannel(int fbnum, bool norot = false, int zorder = 0,
+                             bool waitForVsync = true) {
         int index = fbnum;
         if (mHandle.format3D)
             index = zorder;
@@ -258,7 +259,7 @@ class overlay_object : public overlay_t {
         }
         bool ret = mHandle.pobjControlChannel[index]->startControlChannel(
                 mHandle.w, mHandle.h, mHandle.format, fbnum, norot, false,
-                mHandle.format3D, zorder, true);
+                mHandle.format3D, zorder, waitForVsync);
         if (ret) {
             if (!(mHandle.pobjControlChannel[index]->
                         getOvSessionID(mHandle.ovid[index]) &&
@@ -978,11 +979,18 @@ int overlay_queueBuffer(struct overlay_data_device_t *dev,
         case OV_2D_VIDEO_ON_TV:
         case OV_3D_VIDEO_2D_TV:
         case OV_3D_VIDEO_3D_TV:
-            for (int i=0; i<NUM_CHANNELS; i++) {
+            // queue hdmi first
+            for (int i=(NUM_CHANNELS-1); i>=0; i--) {
                 if(!ctx->pobjDataChannel[i]->queueBuffer((uint32_t) buffer)) {
                     LOGE("%s: failed for VG pipe %d", __FUNCTION__, i);
                     return -1;
                 }
+            }
+
+            // wait for hdmi to get done
+            if (!ctx->pobjDataChannel[VG1_PIPE]->waitForHdmiVsync()) {
+                LOGE("%s: waitForHdmiVsync failed", __FUNCTION__);
+                return -1;
             }
             break;
         default:
