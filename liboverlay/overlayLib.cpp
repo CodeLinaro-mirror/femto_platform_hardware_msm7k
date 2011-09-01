@@ -125,7 +125,7 @@ void overlay::dump(mdp_overlay& mOVInfo) {
         mOVInfo.src_rect.y, mOVInfo.src_rect.w, mOVInfo.src_rect.h);
     LOGE("dst_rect: x %d y %d w %d h %d", mOVInfo.dst_rect.x,
         mOVInfo.dst_rect.y, mOVInfo.dst_rect.w, mOVInfo.dst_rect.h);
-    LOGE("z_order %d is_fg %d alpha %d transp_mask %d flags %x id %d",
+    LOGE("z_order %d is_fg %d alpha %d transp_mask %d flags 0x%x id %d",
         mOVInfo.z_order, mOVInfo.is_fg, mOVInfo.alpha, mOVInfo.transp_mask,
         mOVInfo.flags, mOVInfo.id);
 }
@@ -139,7 +139,7 @@ void overlay::dump(msm_rotator_img_info& mRotInfo) {
         mRotInfo.rotations, mRotInfo.enable);
     LOGE("src: width %d height %d format %s", mRotInfo.src.width,
         mRotInfo.src.height, getFormatString(mRotInfo.src.format));
-    LOGE("src: width %d height %d format %s", mRotInfo.dst.width,
+    LOGE("dst: width %d height %d format %s", mRotInfo.dst.width,
         mRotInfo.dst.height, getFormatString(mRotInfo.src.format));
     LOGE("src_rect: x %d y %d w %d h %d", mRotInfo.src_rect.x,
         mRotInfo.src_rect.y, mRotInfo.src_rect.w, mRotInfo.src_rect.h);
@@ -172,7 +172,7 @@ const char* overlay::getFormatString( int format){
 }
 
 static void reportError(const char* message) {
-    LOGE( "%s", message);
+    LOGE( "%s: %s", message, strerror(errno));
 }
 
 using namespace overlay;
@@ -256,7 +256,7 @@ bool overlay::send3DInfoPacket (unsigned int format3D) {
         fp = NULL;
         return true;
     }
-    LOGE("%s:no sysfs entry for setting 3d mode!", __func__);
+    LOGE("%s: no sysfs entry for setting 3d mode!", __FUNCTION__);
     return false;
 }
 
@@ -268,7 +268,7 @@ bool overlay::enableBarrier (unsigned int orientation) {
         fp = NULL;
         return true;
     }
-    LOGE("%s:no sysfs entry for enabling barriers on 3D panel!", __func__);
+    LOGE("%s: no sysfs entry for enabling barriers on 3D panel!", __FUNCTION__);
     return false;
 }
 
@@ -279,7 +279,7 @@ unsigned int overlay::getOverlayConfig (unsigned int format3D, bool poll,
     if (poll)
         isHDMI = overlay::isHDMIConnected();
     if (isHDMI) {
-        LOGD("%s: HDMI connected... checking the TV type", __func__);
+        LOGD("%s: HDMI connected... checking the TV type", __FUNCTION__);
         if (format3D) {
             isTV3D = is3DTV();
             if (isTV3D)
@@ -289,7 +289,7 @@ unsigned int overlay::getOverlayConfig (unsigned int format3D, bool poll,
         } else
             curState = OV_2D_VIDEO_ON_TV;
     } else {
-        LOGD("%s: HDMI not connected...", __func__);
+        LOGD("%s: HDMI not connected...", __FUNCTION__);
         if(format3D) {
             bool use3DPanel = usePanel3D();
             if (use3DPanel)
@@ -433,12 +433,12 @@ bool Overlay::setPosition(int x, int y, uint32_t w, uint32_t h) {
     case OV_3D_VIDEO_3D_PANEL:
         for (int i = 0; i < NUM_CHANNELS; i++) {
             if (!objOvCtrlChannel[i].useVirtualFB()) {
-                LOGE("%s: failed virtual fb for channel %d", __func__, i);
+                LOGE("%s: failed virtual fb for channel %d", __FUNCTION__, i);
                 return false;
             }
             objOvCtrlChannel[i].getPositionS3D(i, 0x1, &rect);
             if(!setChannelPosition(rect.x, rect.y, rect.w, rect.h, i)) {
-                LOGE("%s: failed for channel %d", __func__, i);
+                LOGE("%s: failed for channel %d", __FUNCTION__, i);
                 return false;
             }
         }
@@ -452,7 +452,7 @@ bool Overlay::setPosition(int x, int y, uint32_t w, uint32_t h) {
             else
                 ret = setChannelPosition(rect.x, rect.y, rect.w, rect.h, i);
             if (!ret) {
-                LOGE("%s: failed for channel %d", __func__, i);
+                LOGE("%s: failed for channel %d", __FUNCTION__, i);
                 return ret;
             }
         }
@@ -518,7 +518,7 @@ bool Overlay::setSource(uint32_t w, uint32_t h, int format, int orientation,
             for (int i=0; i<NUM_CHANNELS; i++) {
                 if(!startChannel(w, h, colorFormat, FRAMEBUFFER_0, false, false,
                                  mS3DFormat, i, ignoreFB, num_buffers)) {
-                    LOGE("%s:failed to open channel %d", __func__, i);
+                    LOGE("%s: failed to open channel %d", __FUNCTION__, i);
                     return false;
                 }
             }
@@ -536,7 +536,7 @@ bool Overlay::setSource(uint32_t w, uint32_t h, int format, int orientation,
                 }
                 if(!startChannel(w, h, colorFormat, i, noRot, false, mS3DFormat,
                                  i, ignoreFB, num_buffers)) {
-                    LOGE("%s:failed to open channel %d", __func__, i);
+                    LOGE("%s: failed to open channel %d", __FUNCTION__, i);
                     return false;
                 }
             }
@@ -548,7 +548,7 @@ bool Overlay::setSource(uint32_t w, uint32_t h, int format, int orientation,
             for (int i=0; i<NUM_CHANNELS; i++) {
                 if(!startChannel(w, h, colorFormat, FRAMEBUFFER_1, true, false,
                                  mS3DFormat, i, ignoreFB, num_buffers)) {
-                    LOGE("%s:failed to open channel %d", __func__, i);
+                    LOGE("%s: failed to open channel %d", __FUNCTION__, i);
                     return false;
                 }
                 send3DInfoPacket(mS3DFormat & OUTPUT_MASK_3D);
@@ -580,7 +580,7 @@ bool Overlay::setCrop(uint32_t x, uint32_t y, uint32_t w, uint32_t h) {
     case OV_2D_VIDEO_ON_TV:
         for (int i=0; i<NUM_CHANNELS; i++) {
             if(!setChannelCrop(x, y, w, h, i)) {
-                LOGE("%s: failed for pipe %d", __func__, i);
+                LOGE("%s: failed for pipe %d", __FUNCTION__, i);
                 return false;
             }
         }
@@ -591,7 +591,7 @@ bool Overlay::setCrop(uint32_t x, uint32_t y, uint32_t w, uint32_t h) {
         for (int i=0; i<NUM_CHANNELS; i++) {
             objOvDataChannel[i].getCropS3D(&inRect, i, mS3DFormat, &rect);
             if(!setChannelCrop(rect.x, rect.y, rect.w, rect.h, i)) {
-                LOGE("%s: failed for pipe %d", __func__, i);
+                LOGE("%s: failed for pipe %d", __FUNCTION__, i);
                 return false;
             }
         }
@@ -618,7 +618,7 @@ bool Overlay::setParameter(int param, int value) {
     case OV_3D_VIDEO_3D_TV:
         for (int i=0; i<NUM_CHANNELS; i++) {
             if(!objOvCtrlChannel[i].setParameter(param, value)) {
-                LOGE("%s:failed for channel %d", __func__, i);
+                LOGE("%s: failed for channel %d", __FUNCTION__, i);
                 return false;
             }
         }
@@ -636,11 +636,11 @@ bool Overlay::setParameter(int param, int value) {
                     break;
             }
             if(!enableBarrier(barrier))
-                LOGE("%s:failed to enable barriers for 3D video", __func__);
+                LOGE("%s: failed to enable barriers for 3D video", __FUNCTION__);
         }
         for (int i=0; i<NUM_CHANNELS; i++) {
             if(!objOvCtrlChannel[i].setParameter(param, value)) {
-                LOGE("%s:failed for channel %d", __func__, i);
+                LOGE("%s: failed for channel %d", __FUNCTION__, i);
                 return false;
             }
         }
@@ -675,7 +675,7 @@ bool Overlay::queueBuffer(buffer_handle_t buffer, int channel) {
     case OV_2D_VIDEO_ON_TV:
     case OV_3D_VIDEO_2D_TV:
         if(!queueBuffer(fd, offset, channel)) {
-            LOGE("%s:failed for channel %d", __func__, channel);
+            LOGE("%s: failed for channel %d", __FUNCTION__, channel);
             return false;
         }
         break;
@@ -696,7 +696,7 @@ bool Overlay::queueBuffer(buffer_handle_t buffer) {
     case OV_2D_VIDEO_ON_PANEL:
     case OV_3D_VIDEO_2D_PANEL:
         if(!queueBuffer(fd, offset, VG0_PIPE)) {
-            LOGE("%s:failed for channel 0", __func__);
+            LOGE("%s: failed for channel 0", __FUNCTION__);
             return false;
         }
         break;
@@ -706,7 +706,7 @@ bool Overlay::queueBuffer(buffer_handle_t buffer) {
     case OV_3D_VIDEO_3D_TV:
         for (int i=0; i<NUM_CHANNELS; i++) {
             if(!queueBuffer(fd, offset, i)) {
-                LOGE("%s:failed for channel %d", __func__, i);
+                LOGE("%s: failed for channel %d", __FUNCTION__, i);
                 return false;
             }
         }
@@ -834,7 +834,7 @@ bool OverlayControlChannel::getPositionS3D(int channel, int format, overlay_rect
     case HAL_3D_OUT_INTERLEAVE_MASK:
         break;
     default:
-        reportError("Unsupported 3D output format");
+        LOGE("Unsupported 3D output format: 0x%x", format & OUTPUT_MASK_3D);
         break;
     }
     return true;
@@ -851,7 +851,7 @@ bool OverlayControlChannel::openDevices(int fbnum) {
 
     mFD = open(dev_name, O_RDWR, 0);
     if (mFD < 0) {
-        reportError("Cant open framebuffer ");
+        reportError("Cant open framebuffer");
         return false;
     }
 
@@ -1005,7 +1005,7 @@ bool OverlayControlChannel::startControlChannel(int w, int h,
     }
     hw_format = get_mdp_format(colorFormat);
     if (hw_format < 0) {
-        reportError("Unsupported format");
+        LOGE("Unsupported format: 0x%x", hw_format);
         return false;
     }
 
@@ -1109,9 +1109,8 @@ bool OverlayControlChannel::setPosition(int x, int y, uint32_t w, uint32_t h) {
     if (!isChannelUP() ||
            (x < 0) || (y < 0) || ((x + w) > mFBWidth) ||
            ((y + h) > mFBHeight)) {
-        reportError("setPosition failed");
-        LOGW("x %d y %d (x+w) %d (y+h) %d FB w %d h %d", x, y, x+w, y+h,
-                                                        mFBWidth,mFBHeight);
+        LOGE("setPosition failed: x %d y %d (x+w) %d (y+h) %d FB w %d h %d",
+                                x, y, x+w, y+h, mFBWidth,mFBHeight);
         return false;
     }
 
@@ -1332,7 +1331,7 @@ bool OverlayControlChannel::setParameter(int param, int value, bool fetch) {
         break;
     }
     default:
-        reportError("Unsupproted param");
+        LOGE("Unsupproted param: %d", param);
     return false;
     }
     mOrientation = value;
@@ -1440,7 +1439,7 @@ bool OverlayDataChannel::openDevices(int fbnum, bool uichannel, int num_buffers)
         if (mPmemAddr == MAP_FAILED) {
             mPmemFD = open("/dev/pmem_adsp", O_RDWR | O_SYNC);
             if (mPmemFD < 0) {
-                reportError("Cant open pmem_adsp ");
+                reportError("Cant open pmem_adsp");
                 close(mFD);
                 mFD = -1;
                 close(mRotFD);
@@ -1450,7 +1449,7 @@ bool OverlayDataChannel::openDevices(int fbnum, bool uichannel, int num_buffers)
                 mPmemAddr = (void *) mmap(NULL, mPmemOffset * num_buffers, PROT_READ | PROT_WRITE,
                     MAP_SHARED, mPmemFD, 0);
                 if (mPmemAddr == MAP_FAILED) {
-                    reportError("Cant map pmem_adsp ");
+                    LOGE("Cant map pmem_adsp");
                     close(mFD);
                     mFD = -1;
                     close(mPmemFD);
@@ -1522,7 +1521,8 @@ bool OverlayDataChannel::setFd(int fd) {
 
 bool OverlayDataChannel::queueBuffer(uint32_t offset) {
     if ((!isChannelUP()) || mOvData.data.memory_id < 0) {
-        reportError("QueueBuffer failed, either channel is not set or no file descriptor to read from");
+        LOGE("QueueBuffer failed, isChannelUp %s, file descriptor %d",
+                isChannelUP() ? "true" : "false", mOvData.data.memory_id);
         return false;
     }
 
@@ -1600,7 +1600,7 @@ bool OverlayDataChannel::getCropS3D(overlay_rect *inRect, int channel, int forma
     case HAL_3D_IN_INTERLEAVE:
       break;
     default:
-        reportError("Unsupported 3D format...");
+        LOGE("Unsupported 3D format: 0x%x",format);
         break;
    }
    return true;
@@ -1608,7 +1608,7 @@ bool OverlayDataChannel::getCropS3D(overlay_rect *inRect, int channel, int forma
 
 bool OverlayDataChannel::setCrop(uint32_t x, uint32_t y, uint32_t w, uint32_t h) {
     if (!isChannelUP()) {
-        reportError("Channel not set");
+        LOGE("%s: Channel not set", __FUNCTION__);
         return false;
     }
 

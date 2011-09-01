@@ -23,7 +23,7 @@ int setParameterHandleState(overlay_control_context_t *ctx,
         case OV_2D_VIDEO_ON_PANEL:
         case OV_3D_VIDEO_2D_PANEL:
             if(!obj->setParameter(param, value, VG0_PIPE)) {
-                LOGE("%s: Failed for channel 0", __func__);
+                LOGE("%s: Failed for channel 0", __FUNCTION__);
                 return -1;
             }
             break;
@@ -33,7 +33,7 @@ int setParameterHandleState(overlay_control_context_t *ctx,
         case OV_3D_VIDEO_3D_PANEL:
             for (int i=0; i<NUM_CHANNELS; i++) {
                 if(!obj->setParameter(param, value, i)) {
-                    LOGE("%s: Failed for channel %d", __func__, i);
+                    LOGE("%s: Failed for channel %d", __FUNCTION__, i);
                     return -1;
                 }
             }
@@ -99,7 +99,8 @@ int setPositionHandleState(overlay_control_context_t *ctx,
         case OV_2D_VIDEO_ON_PANEL:
         case OV_3D_VIDEO_2D_PANEL:
             if(!obj->setPosition(x, y, w, h, VG0_PIPE)) {
-                LOGE("%s:Failed for channel 0", __func__);
+                LOGE("%s:State %s, Failed for channel 0", __FUNCTION__,
+                                                "OV_3D_VIDEO_2D_PANEL");
                 return -1;
             }
             break;
@@ -110,7 +111,7 @@ int setPositionHandleState(overlay_control_context_t *ctx,
                 }
                 obj->getPositionS3D(&rect, i, true);
                 if(!obj->setPosition(rect.x, rect.y, rect.w, rect.h, i)) {
-                    LOGE("%s:Failed for channel %d", __func__, i);
+                    LOGE("%s:Failed for channel %d", __FUNCTION__, i);
                     return -1;
                 }
             }
@@ -118,10 +119,10 @@ int setPositionHandleState(overlay_control_context_t *ctx,
         case OV_2D_VIDEO_ON_TV:
             obj->getAspectRatioPosition(&rect, VG1_PIPE);
             if(!obj->setPosition(rect.x, rect.y, rect.w, rect.h, VG1_PIPE)) {
-                LOGE("%s:Failed for channel 1", __func__);
+                LOGE("%s:Failed for channel 1", __FUNCTION__);
             }
             if(!obj->setPosition(x, y, w, h, VG0_PIPE)) {
-                LOGE("%s:Failed for channel 0", __func__);
+                LOGE("%s:Failed for channel 0", __FUNCTION__);
                 return -1;
             }
             break;
@@ -133,7 +134,7 @@ int setPositionHandleState(overlay_control_context_t *ctx,
                 else
                     ret = obj->setPosition(rect.x, rect.y, rect.w, rect.h, i);
                 if (!ret) {
-                    LOGE("%s:Failed for channel %d", __func__, i);
+                    LOGE("%s:Failed for channel %d", __FUNCTION__, i);
                     return -1;
                 }
             }
@@ -163,7 +164,7 @@ bool TV2Dconn(overlay_control_context_t *ctx,
     else
         obj->getAspectRatioPosition(&rect, FRAMEBUFFER_1);
     if(!obj->setPosition(rect.x, rect.y, rect.w, rect.h, FRAMEBUFFER_1)) {
-        LOGE("%s:Failed to set position for framebuffer 1", __func__);
+        LOGE("%s:Failed to set position for framebuffer 1", __FUNCTION__);
         return false;
     }
     return true;
@@ -183,12 +184,12 @@ bool TV3Dconn(overlay_control_context_t *ctx,
     //now open both the channels
     for (int i = 0; i < NUM_CHANNELS; i++) {
         if (!obj->startControlChannel(FRAMEBUFFER_1, true, i)) {
-            LOGE("%s:Failed to open control channel for pipe %d", __func__, i);
+            LOGE("%s:Failed to open control channel for pipe %d", __FUNCTION__, i);
             return false;
         }
         obj->getPositionS3D(&rect, i);
         if(!obj->setPosition(rect.x, rect.y, rect.w, rect.h, i)) {
-            LOGE("%s: failed for channel %d", __func__, i);
+            LOGE("%s: failed for channel %d", __FUNCTION__, i);
             return false;
         }
     }
@@ -200,7 +201,7 @@ bool TV3DSetup(overlay_control_context_t *ctx, overlay_object *obj, int i,
 {
     bool noRot = fbnum ? true : false;
     if (!obj->startControlChannel(fbnum, noRot, i)) {
-        LOGE("%s:Failed to open control channel for pipe %d", __func__, i);
+        LOGE("%s:Failed to open control channel for pipe %d", __FUNCTION__, i);
         return false;
     }
     bool ret=true;
@@ -210,7 +211,7 @@ bool TV3DSetup(overlay_control_context_t *ctx, overlay_object *obj, int i,
     else
         ret = obj->setPosition(rect.x, rect.y, rect.w, rect.h, i);
     if(!ret) {
-        LOGE("%s: failed for channel %d", __func__, i);
+        LOGE("%s: failed for channel %d", __FUNCTION__, i);
         return false;
     }
     return true;
@@ -228,7 +229,7 @@ int configPipes_OV_2D_VIDEO_ON_PANEL_to_OV_2D_VIDEO_ON_TV (overlay_control_conte
             return -1;
         return 0;
     }
-    LOGE("%s Error cannot disconnect HDMI in that state", __func__);
+    LOGE("%s Error cannot disconnect HDMI in that state", __FUNCTION__);
     abort();
     return -1;
 }
@@ -259,7 +260,7 @@ int configPipes_OV_3D_VIDEO_2D_PANEL_to_OV_3D_VIDEO_3D_TV (overlay_control_conte
         return 0;
     }
     // HDMI disconnected
-    LOGE("%s Error cannot disconnect HDMI in that state", __func__);
+    LOGE("%s Error cannot disconnect HDMI in that state", __FUNCTION__);
     abort();
     return -1;
 }
@@ -271,7 +272,7 @@ int configPipes_OV_3D_VIDEO_3D_PANEL_to_OV_3D_VIDEO_2D_TV (overlay_control_conte
         overlay_rect& rect)
 {
     if(!enable){ // HDMI disconnect
-        LOGE("%s Error cannot disconnect HDMI in that state", __func__);
+        LOGE("%s Error cannot disconnect HDMI in that state", __FUNCTION__);
         abort();
         return -1;
     }
@@ -302,7 +303,7 @@ int configPipes_OV_3D_VIDEO_3D_PANEL_to_OV_3D_VIDEO_3D_TV (overlay_control_conte
         overlay_rect& rect)
 {
     if(!enable){ // HDMI disconnect
-        LOGE("%s Error cannot disconnect HDMI in that state", __func__);
+        LOGE("%s Error cannot disconnect HDMI in that state", __FUNCTION__);
         abort();
         return -1;
     }
@@ -328,7 +329,7 @@ int configPipes_OV_2D_VIDEO_ON_TV_to_OV_2D_VIDEO_ON_PANEL (overlay_control_conte
 {
     if(enable) // HDMI connected
     {
-        LOGE("%s Error cannot connect HDMI in that state", __func__);
+        LOGE("%s Error cannot connect HDMI in that state", __FUNCTION__);
         abort();
         return -1;
     }
@@ -358,7 +359,7 @@ int configPipes_OV_3D_VIDEO_3D_TV_to_OV_3D_VIDEO_2D_PANEL(overlay_control_contex
 {
     if(enable) // HDMI connected
     {
-        LOGE("%s Error cannot connect HDMI in that state", __func__);
+        LOGE("%s Error cannot connect HDMI in that state", __FUNCTION__);
         abort();
         return -1;
     }
@@ -372,16 +373,16 @@ int configPipes_OV_3D_VIDEO_3D_TV_to_OV_3D_VIDEO_2D_PANEL(overlay_control_contex
     LOGI("Control: New format3D: 0x%x", ctx->format3D);
     //now open the channel 0
     if (!obj->startControlChannel(FRAMEBUFFER_0, noRot)) {
-        LOGE("%s:Failed to open control channel for pipe 0", __func__);
+        LOGE("%s:Failed to open control channel for pipe 0", __FUNCTION__);
         return false;
     }
     if(!obj->setPosition(ctx->posPanel.x, ctx->posPanel.y,
                 ctx->posPanel.w, ctx->posPanel.h, FRAMEBUFFER_0)) {
-        LOGE("%s:Failed to set position for framebuffer 0", __func__);
+        LOGE("%s:Failed to set position for framebuffer 0", __FUNCTION__);
         return false;
     }
     if (!obj->setParameter(OVERLAY_TRANSFORM, ctx->orientation, VG0_PIPE)) {
-        LOGE("%s: Failed to set orientation for channel 0", __func__);
+        LOGE("%s: Failed to set orientation for channel 0", __FUNCTION__);
         return -1;
     }
     return 0;
@@ -392,7 +393,8 @@ int TVto3DPanel(overlay_control_context_t *ctx, overlay_object *obj,
 {
     for (int i = 0; i < NUM_CHANNELS; i++) {
         if (!obj->startControlChannel(FRAMEBUFFER_0, noRot, i)) {
-            LOGE("%s:Failed to open control channel for pipe %d", __func__, i);
+            LOGE("%s:Failed to open control channel for pipe %d", __FUNCTION__,
+                                                                    i);
             return false;
         }
         if (!obj->useVirtualFB(i)) {
@@ -400,11 +402,12 @@ int TVto3DPanel(overlay_control_context_t *ctx, overlay_object *obj,
         }
         obj->getPositionS3D(&rect, i);
         if(!obj->setPosition(rect.x, rect.y, rect.w, rect.h, i)) {
-            LOGE("%s:Failed for channel %d", __func__, i);
+            LOGE("%s:Failed for channel %d", __FUNCTION__, i);
             return -1;
         }
         if (!obj->setParameter(OVERLAY_TRANSFORM, ctx->orientation, i)) {
-            LOGE("%s: Failed to set orientation for channel 0", __func__);
+            LOGE("%s: Failed to set orientation %d for channel 0", __FUNCTION__,
+                                                        ctx->orientation);
             return -1;
         }
     }
@@ -418,7 +421,7 @@ int configPipes_OV_3D_VIDEO_2D_TV_to_OV_3D_VIDEO_3D_PANEL(overlay_control_contex
         overlay_rect& rect)
 {
     if(enable) { // HDMI connect
-        LOGE("%s Error cannot connect HDMI in that state", __func__);
+        LOGE("%s Error cannot connect HDMI in that state", __FUNCTION__);
         abort();
         return -1;
     }
@@ -440,7 +443,7 @@ int configPipes_OV_3D_VIDEO_3D_TV_to_OV_3D_VIDEO_3D_PANEL(overlay_control_contex
         overlay_rect& rect)
 {
     if(enable) { // HDMI connect
-        LOGE("%s Error cannot connect HDMI in that state", __func__);
+        LOGE("%s Error cannot connect HDMI in that state", __FUNCTION__);
         abort();
         return -1;
     }
@@ -467,7 +470,8 @@ int configPipes_OV_2D_VIDEO_ON_PANEL(overlay_control_context_t *ctx,
         case OV_3D_VIDEO_3D_PANEL:
         case OV_3D_VIDEO_3D_TV:
         case OV_3D_VIDEO_2D_TV:
-            LOGE("ctl: Error in handling OV_2D_VIDEO_ON_PANEL newstate=%d", newState);
+            LOGE("ctl: Error in handling OV_2D_VIDEO_ON_PANEL newstate = %d",
+                                                                    newState);
             abort();
             return -1;
             break;
@@ -480,7 +484,7 @@ int configPipes_OV_2D_VIDEO_ON_PANEL(overlay_control_context_t *ctx,
                 return -1;
             break;
         default:
-            LOGE("%s Unknown state in configPipes %d", __func__, newState);
+            LOGE("%s Unknown state in configPipes %d", __FUNCTION__, newState);
             abort();
             break;
     }
@@ -516,7 +520,7 @@ int configPipes_OV_3D_VIDEO_2D_PANEL(overlay_control_context_t *ctx,
                 return -1;
             break;
         default:
-            LOGE("%s Unknown state in configPipes %d", __func__, newState);
+            LOGE("%s Unknown state in configPipes %d", __FUNCTION__, newState);
             abort();
     }
     return 0;
@@ -551,7 +555,7 @@ int configPipes_OV_3D_VIDEO_3D_PANEL(overlay_control_context_t *ctx,
                 return -1;
             break;
         default:
-            LOGE("%s Unknown state in configPipes %d", __func__, newState);
+            LOGE("%s Unknown state in configPipes %d", __FUNCTION__, newState);
             abort();
     }
     return 0;
@@ -582,7 +586,7 @@ int configPipes_OV_2D_VIDEO_ON_TV(overlay_control_context_t *ctx,
             abort();
             return -1;
         default:
-            LOGE("%s Unknown state in configPipes %d", __func__, newState);
+            LOGE("%s Unknown state in configPipes %d", __FUNCTION__, newState);
             abort();
     }
     return 0;
@@ -616,7 +620,7 @@ int configPipes_OV_3D_VIDEO_2D_TV(overlay_control_context_t *ctx,
                 return -1;
             break;
         default:
-            LOGE("%s Unknown state in configPipes %d", __func__, newState);
+            LOGE("%s Unknown state in configPipes %d", __FUNCTION__, newState);
             abort();
     }
     return 0;
@@ -651,7 +655,7 @@ int configPipes_OV_3D_VIDEO_3D_TV(overlay_control_context_t *ctx,
                 return -1;
             break;
         default:
-            LOGE("%s Unknown state in configPipes %d", __func__, newState);
+            LOGE("%s Unknown state in configPipes %d", __FUNCTION__, newState);
             abort();
     }
     return 0;
@@ -678,11 +682,11 @@ int queueBuffer_OV_2D_VIDEO_ON_PANEL_to_OV_2D_VIDEO_ON_TV(overlay_data_context_t
     if(!ctx->pobjDataChannel[VG1_PIPE]->setCrop(
                 ctx->cropRect.x,ctx->cropRect.y,
                 ctx->cropRect.w,ctx->cropRect.h)) {
-        LOGE("%s:failed to crop pipe 1", __func__);
+        LOGE("%s:failed to crop pipe 1", __FUNCTION__);
     }
     //setting the srcFD
     if (!ctx->pobjDataChannel[VG1_PIPE]->setFd(ctx->srcFD)) {
-        LOGE("%s: Failed to set fd for pipe 1", __func__);
+        LOGE("%s: Failed to set fd for pipe 1", __FUNCTION__);
         return -1;
     }
     return 0;
@@ -704,12 +708,12 @@ int queueBuffer_OV_3D_VIDEO_2D_PANEL_to_OV_3D_VIDEO_2D_TV(overlay_data_context_t
     overlay_rect rect;
     ctx->pobjDataChannel[VG1_PIPE]->getCropS3D(&ctx->cropRect, VG1_PIPE, ctx->format3D, &rect);
     if (!ctx->pobjDataChannel[VG1_PIPE]->setCrop(rect.x, rect.y, rect.w, rect.h)) {
-        LOGE("%s: Failed to crop pipe 1", __func__);
+        LOGE("%s: Failed to crop pipe 1", __FUNCTION__);
         return -1;
     }
     //setting the srcFD
     if (!ctx->pobjDataChannel[VG1_PIPE]->setFd(ctx->srcFD)) {
-        LOGE("%s: Failed to set fd for pipe 1", __func__);
+        LOGE("%s: Failed to set fd for pipe 1", __FUNCTION__);
         return -1;
     }
     return 0;
@@ -737,11 +741,11 @@ int queueBuffer_OV_3D_VIDEO_2D_PANEL_to_OV_3D_VIDEO_3D_TV(overlay_data_context_t
         }
         ctx->pobjDataChannel[i]->getCropS3D(&ctx->cropRect, i, ctx->format3D, &rect);
         if (!ctx->pobjDataChannel[i]->setCrop(rect.x, rect.y, rect.w, rect.h)) {
-            LOGE("%s: Failed to crop pipe %d", __func__, i);
+            LOGE("%s: Failed to crop pipe %d", __FUNCTION__, i);
             return -1;
         }
         if (!ctx->pobjDataChannel[i]->setFd(ctx->srcFD)) {
-            LOGE("%s: Failed to set fd for pipe %d", __func__, i);
+            LOGE("%s: Failed to set fd for pipe %d", __FUNCTION__, i);
             return -1;
         }
     }
@@ -762,11 +766,11 @@ int queueBuffer_3D_to_2D_TV_common(overlay_data_context_t *ctx,
     }
     ctx->pobjDataChannel[i]->getCropS3D(&ctx->cropRect, i, ctx->format3D, &rect);
     if (!ctx->pobjDataChannel[i]->setCrop(rect.x, rect.y, rect.w, rect.h)) {
-        LOGE("%s: Failed to crop pipe %d", __func__, i);
+        LOGE("%s: Failed to crop pipe %d", __FUNCTION__, i);
         return -1;
     }
     if (!ctx->pobjDataChannel[i]->setFd(ctx->srcFD)) {
-        LOGE("%s: Failed to set fd for pipe %d", __func__, i);
+        LOGE("%s: Failed to set fd for pipe %d", __FUNCTION__, i);
         return -1;
     }
     return 0;
@@ -854,11 +858,11 @@ int queueBuffer_OV_3D_VIDEO_3D_TV_to_OV_3D_VIDEO_2D_PANEL(overlay_data_context_t
             ctx->format3D, &rect);
     //setting the crop value
     if(!ctx->pobjDataChannel[VG0_PIPE]->setCrop( rect.x, rect.y,rect.w, rect.h)) {
-        LOGE("%s:failed to crop pipe 0", __func__);
+        LOGE("%s:failed to crop pipe 0", __FUNCTION__);
     }
     //setting the srcFD
     if (!ctx->pobjDataChannel[VG0_PIPE]->setFd(ctx->srcFD)) {
-        LOGE("%s: Failed set fd for pipe 0", __func__);
+        LOGE("%s: Failed set fd for pipe 0", __FUNCTION__);
         return -1;
     }
     return 0;
@@ -891,11 +895,11 @@ int queueBuffer_3D_Panel_common_post(overlay_data_context_t *ctx,
         ctx->pobjDataChannel[i]->getCropS3D(&ctx->cropRect, i,
                 ctx->format3D, &rect);
         if (!ctx->pobjDataChannel[i]->setCrop(rect.x, rect.y, rect.w, rect.h)) {
-            LOGE("%s: Failed to crop pipe %d", __func__, i);
+            LOGE("%s: Failed to crop pipe %d", __FUNCTION__, i);
             return -1;
         }
         if (!ctx->pobjDataChannel[i]->setFd(ctx->srcFD)) {
-            LOGE("%s: Failed to set fd for pipe %d", __func__, i);
+            LOGE("%s: Failed to set fd for pipe %d", __FUNCTION__, i);
             return -1;
         }
     }
@@ -950,7 +954,7 @@ int queueBuffer_OV_2D_VIDEO_ON_PANEL(overlay_data_context_t *ctx,
             abort();
             return -1;
         default:
-            LOGE("%s Unknown state in queueBuffer %d", __func__, newState);
+            LOGE("%s Unknown state in queueBuffer %d", __FUNCTION__, newState);
             abort();
     }
 
@@ -980,7 +984,7 @@ int queueBuffer_OV_3D_VIDEO_2D_PANEL(overlay_data_context_t *ctx,
             abort();
             return -1;
         default:
-            LOGE("%s Unknown state in queueBuffer %d", __func__, newState);
+            LOGE("%s Unknown state in queueBuffer %d", __FUNCTION__, newState);
             abort();
     }
 
@@ -1010,7 +1014,7 @@ int queueBuffer_OV_3D_VIDEO_3D_PANEL(overlay_data_context_t *ctx,
                 return -1;
             break;
         default:
-            LOGE("%s Unknown state in queueBuffer %d", __func__, newState);
+            LOGE("%s Unknown state in queueBuffer %d", __FUNCTION__, newState);
             abort();
     }
 
@@ -1036,7 +1040,7 @@ int queueBuffer_OV_2D_VIDEO_ON_TV(overlay_data_context_t *ctx,
             abort();
             return -1;
         default:
-            LOGE("%s Unknown state in queueBuffer %d", __func__, newState);
+            LOGE("%s Unknown state in queueBuffer %d", __FUNCTION__, newState);
             abort();
     }
 
@@ -1065,7 +1069,7 @@ int queueBuffer_OV_3D_VIDEO_2D_TV(overlay_data_context_t *ctx,
             abort();
             return -1;
         default:
-            LOGE("%s Unknown state in queueBuffer %d", __func__, newState);
+            LOGE("%s Unknown state in queueBuffer %d", __FUNCTION__, newState);
             abort();
     }
 
@@ -1095,7 +1099,7 @@ int queueBuffer_OV_3D_VIDEO_3D_TV(overlay_data_context_t *ctx,
             abort();
             return -1;
         default:
-            LOGE("%s Unknown state in queueBuffer %d", __func__, newState);
+            LOGE("%s Unknown state in queueBuffer %d", __FUNCTION__, newState);
             abort();
     }
 

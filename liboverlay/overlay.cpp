@@ -309,7 +309,7 @@ class overlay_object : public overlay_t {
 
     bool getPositionS3D(overlay_rect *rect, int channel, bool useVFB = false) {
         if (!mHandle.pobjControlChannel[channel]) {
-            LOGE("%s:Failed got channel %d", __func__, channel);
+            LOGE("%s: Failed got channel %d", __FUNCTION__, channel);
             return false;
         }
         int format = useVFB ? 0x1 : mHandle.format3D;
@@ -384,16 +384,10 @@ static int overlay_get(struct overlay_control_device_t *dev, int name) {
             result = 90; // 90 rotation steps (for instance)
             break;
         case OVERLAY_HORIZONTAL_ALIGNMENT:
-            result = 1;	// 1-pixel alignment
-            break;
         case OVERLAY_VERTICAL_ALIGNMENT:
-            result = 1;	// 1-pixel alignment
-            break;
         case OVERLAY_WIDTH_ALIGNMENT:
-            result = 1;	// 1-pixel alignment
-            break;
         case OVERLAY_HEIGHT_ALIGNMENT:
-            result = 1;	// 1-pixel alignment
+            result = 1; // 1-pixel alignment
             break;
     }
     return result;
@@ -426,7 +420,7 @@ static overlay_t* overlay_createOverlay(struct overlay_control_device_t *dev,
     int fd = ashmem_create_region(SHARED_MEMORY_REGION_NAME,
             size);
     if(fd < 0) {
-        LOGE("%s: create shared memory failed", __func__);
+        LOGE("%s: create shared memory failed", __FUNCTION__);
         return NULL;
     }
     if (ashmem_set_prot_region(fd, PROT_READ | PROT_WRITE) < 0) {
@@ -477,7 +471,6 @@ static overlay_t* overlay_createOverlay(struct overlay_control_device_t *dev,
         LOGI("3D content on 2D display: set the output format as monoscopic");
         format3D = FORMAT_3D_INPUT(format3D) | HAL_3D_OUT_MONOSCOPIC_MASK;
     }
-    LOGW("createOverlay: creating overlay with format3D: 0x%x, curState: %d", format3D, curState);
     ctx->sharedMemBase = base;
     ctx->format3D = format3D;
     ctx->state = curState;
@@ -692,7 +685,7 @@ static int overlay_setParameter(struct overlay_control_device_t *dev,
                     break;
                 }
                 if(!enableBarrier(barrier))
-                    LOGE("%s:failed to enable barriers for 3D video");
+                    LOGE("%s: failed to enable barriers for 3D video");
             }
         }
         if (-1 == setParameterHandleState(ctx, obj, param, value))
@@ -770,7 +763,7 @@ int overlay_initialize(struct overlay_data_device_t *dev,
         void *base = mmap(0, sizeof(overlay_shared_data), PROT_READ,
                 MAP_SHARED|MAP_POPULATE, sharedFd, 0);
         if(base == MAP_FAILED) {
-            LOGE("%s: map region failed %d", __func__, -errno);
+            LOGE("%s: map region failed %d", __FUNCTION__, -errno);
             return -1;
         }
         ctx->sharedMemBase = base;
@@ -781,7 +774,7 @@ int overlay_initialize(struct overlay_data_device_t *dev,
     overlay_shared_data* data = static_cast<overlay_shared_data*>
         (ctx->sharedMemBase);
     if (data == NULL){
-        LOGE("%s:Shared data is NULL!!", __func__);
+        LOGE("%s: Shared data is NULL!!", __FUNCTION__);
         return -1;
     }
     ctx->state = data->state;
@@ -831,7 +824,7 @@ int overlay_initialize(struct overlay_data_device_t *dev,
                 }
             }
             if(!send3DInfoPacket(ctx->format3D & OUTPUT_MASK_3D))
-                LOGI("%s:Error setting the 3D mode for TV", __func__);
+                LOGI("%s: Error setting the 3D mode for TV", __FUNCTION__);
             break;
         default:
             break;
@@ -958,12 +951,12 @@ int overlay_queueBuffer(struct overlay_data_device_t *dev,
         case OV_2D_VIDEO_ON_PANEL:
             if (ctx->setCrop) {
                 if(!ctx->pobjDataChannel[VG0_PIPE]->setCrop(ctx->cropRect.x, ctx->cropRect.y, ctx->cropRect.w, ctx->cropRect.h)) {
-                    LOGE("%s: failed for pipe 0", __func__);
+                    LOGE("%s: failed for pipe 0", __FUNCTION__);
                 }
                 ctx->setCrop = false;
             }
             if(!ctx->pobjDataChannel[VG0_PIPE]->queueBuffer((uint32_t) buffer)) {
-                LOGE("%s: failed for VG pipe 0", __func__);
+                LOGE("%s: failed for VG pipe 0", __FUNCTION__);
                 return -1;
             }
             break;
@@ -972,12 +965,12 @@ int overlay_queueBuffer(struct overlay_data_device_t *dev,
                 overlay_rect rect;
                 ctx->pobjDataChannel[VG0_PIPE]->getCropS3D(&ctx->cropRect, VG0_PIPE, ctx->format3D, &rect);
                 if(!ctx->pobjDataChannel[VG0_PIPE]->setCrop(rect.x, rect.y, rect.w, rect.h)) {
-                    LOGE("%s: failed for pipe 0", __func__);
+                    LOGE("%s: failed for pipe 0", __FUNCTION__);
                 }
                 ctx->setCrop = false;
             }
             if(!ctx->pobjDataChannel[VG0_PIPE]->queueBuffer((uint32_t) buffer)) {
-                LOGE("%s: failed for VG pipe 0", __func__);
+                LOGE("%s: failed for VG pipe 0", __FUNCTION__);
                 return -1;
             }
             break;
@@ -987,7 +980,7 @@ int overlay_queueBuffer(struct overlay_data_device_t *dev,
         case OV_3D_VIDEO_3D_TV:
             for (int i=0; i<NUM_CHANNELS; i++) {
                 if(!ctx->pobjDataChannel[i]->queueBuffer((uint32_t) buffer)) {
-                    LOGE("%s: failed for VG pipe %d", __func__, i);
+                    LOGE("%s: failed for VG pipe %d", __FUNCTION__, i);
                     return -1;
                 }
             }
@@ -1009,7 +1002,7 @@ int overlay_setFd(struct overlay_data_device_t *dev, int fd)
         case OV_2D_VIDEO_ON_PANEL:
         case OV_3D_VIDEO_2D_PANEL:
             if(!ctx->pobjDataChannel[VG0_PIPE]->setFd(fd)) {
-                LOGE("%s: failed for VG pipe 0", __func__);
+                LOGE("%s: failed for VG pipe 0", __FUNCTION__);
                 return -1;
             }
             break;
@@ -1019,7 +1012,7 @@ int overlay_setFd(struct overlay_data_device_t *dev, int fd)
         case OV_3D_VIDEO_3D_TV:
             for (int i=0; i<NUM_CHANNELS; i++) {
                 if(!ctx->pobjDataChannel[i]->setFd(fd)) {
-                    LOGE("%s: failed for  pipe %d", __func__, i);
+                    LOGE("%s: failed for  pipe %d", __FUNCTION__, i);
                     return -1;
                 }
             }
@@ -1055,7 +1048,7 @@ static int overlay_setCrop(struct overlay_data_device_t *dev, uint32_t x,
         case OV_2D_VIDEO_ON_TV:
             for (int i=0; i<NUM_CHANNELS; i++) {
                 if(!ctx->pobjDataChannel[i]->setCrop(x, y, w, h)) {
-                    LOGE("%s: failed for pipe %d", __func__, i);
+                    LOGE("%s: failed for pipe %d", __FUNCTION__, i);
                     return -1;
                 }
             }
@@ -1066,7 +1059,7 @@ static int overlay_setCrop(struct overlay_data_device_t *dev, uint32_t x,
             for (int i=0; i<NUM_CHANNELS; i++) {
                 ctx->pobjDataChannel[i]->getCropS3D(&ctx->cropRect, i, ctx->format3D, &rect);
                 if(!ctx->pobjDataChannel[i]->setCrop(rect.x, rect.y, rect.w, rect.h)) {
-                    LOGE("%s: failed for pipe %d", __func__, i);
+                    LOGE("%s: failed for pipe %d", __FUNCTION__, i);
                     return -1;
                 }
             }
