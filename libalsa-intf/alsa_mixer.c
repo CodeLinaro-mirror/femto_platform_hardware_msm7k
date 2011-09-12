@@ -693,7 +693,7 @@ int mixer_ctl_select(struct mixer_ctl *ctl, const char *value)
 
     max = ctl->info->value.enumerated.items;
     for (n = 0; n < max; n++) {
-        if (!strncmp(value, ctl->ename[n], sizeof(ctl->ename[n]))) {
+        if (!strncmp(value, ctl->ename[n], strnlen(ctl->ename[n],64))) {
             memset(&ev, 0, sizeof(ev));
             ev.value.enumerated.item[0] = n;
             ev.id.numid = ctl->info->id.numid;
