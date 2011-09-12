@@ -343,6 +343,16 @@ try_ashmem:
                     fd = -1;
                 } else {
                     memset((char*)base + offset, 0, size);
+                     //Clean cache before flushing to ensure pmem is properly flushed
+                    struct pmem_addr pmem_addr;
+                    int ret = 0;
+                    pmem_addr.vaddr = (unsigned long) base + offset;
+                    pmem_addr.offset = offset;
+                    pmem_addr.length = size;
+                    ret = ioctl(fd, PMEM_CLEAN_INV_CACHES, &pmem_addr);
+                    if (ret < 0)
+                        LOGE("PMEM_CLEAN_INV_CACHES failed err %d\n", ret);
+
                     // clean and invalidate the new allocation
                     cacheflush(intptr_t(base) + offset,
 				intptr_t(base) + offset + size, 0);
