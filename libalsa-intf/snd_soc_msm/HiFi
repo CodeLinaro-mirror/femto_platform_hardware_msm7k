@@ -3,14 +3,6 @@
 SectionVerb
 	Name "HiFi"
 
-	EnableSequence
-		'SLIMBUS_0_RX Audio Mixer MultiMedia1':1:1
-	EndSequence
-
-	DisableSequence
-		'SLIMBUS_0_RX Audio Mixer MultiMedia1':1:0
-	EndSequence
-
 	# ALSA PCMs
 	CapturePCM 0
 	PlaybackPCM 0
@@ -871,15 +863,6 @@ EndSection
 
 SectionModifier
 	Name "Play Music"
-	Comment "Modifier for music playback"
-
-	EnableSequence
-		'SLIMBUS_0_RX Audio Mixer MultiMedia1':1:1
-	EndSequence
-
-	DisableSequence
-		'SLIMBUS_0_RX Audio Mixer MultiMedia1':1:0
-	EndSequence
 
 	# ALSA PCMs
 	CapturePCM 0
@@ -1121,20 +1104,9 @@ EndSection
 SectionModifier
 	Name "Play FM"
 
-	EnableSequence
-		'Internal FM RX Volume':1:0
-		'SLIMBUS_0_RX Port Mixer INTERNAL_FM_TX':1:1
-		'SLIMBUS_0_RX Switch':1:1
-	EndSequence
-
-	DisableSequence
-		'SLIMBUS_0_RX Port Mixer INTERNAL_FM_TX':1:0
-		'SLIMBUS_0_RX Switch':1:0
-	EndSequence
-
 	# ALSA PCMs
-	PlaybackPCM 5
-	capturePCM 6
+	CapturePCM 5
+	PlaybackPCM 6
 	ACDBID 0:0
 
 EndSection
@@ -1305,321 +1277,7 @@ SectionModifier
 EndSection
 
 SectionModifier
-	Name "Capture FMSpeaker"
-
-	EnableSequence
-		'MultiMedia1 Mixer INTERNAL_FM_TX':1:1
-	EndSequence
-
-	DisableSequence
-		'MultiMedia1 Mixer INTERNAL_FM_TX':1:0
-	EndSequence
-
-	# ALSA PCMs
-	PlaybackPCM 0
-	capturePCM 0
-	ACDBID 0:0
-
-EndSection
-
-SectionModifier
-	Name "Capture FMHeadphones"
-
-	EnableSequence
-		'MultiMedia1 Mixer INTERNAL_FM_TX':1:1
-	EndSequence
-
-	DisableSequence
-		'MultiMedia1 Mixer INTERNAL_FM_TX':1:0
-	EndSequence
-
-	# ALSA PCMs
-	PlaybackPCM 0
-	capturePCM 0
-	ACDBID 0:0
-
-EndSection
-
-SectionModifier
-	Name "Capture FMEarpiece"
-
-	EnableSequence
-		'MultiMedia1 Mixer INTERNAL_FM_TX':1:1
-	EndSequence
-
-	DisableSequence
-		'MultiMedia1 Mixer INTERNAL_FM_TX':1:0
-	EndSequence
-
-	# ALSA PCMs
-	PlaybackPCM 0
-	capturePCM 0
-	ACDBID 0:0
-
-EndSection
-
-SectionModifier
-	Name "Capture FMANC Headset"
-
-	EnableSequence
-		'MultiMedia1 Mixer INTERNAL_FM_TX':1:1
-	EndSequence
-
-	DisableSequence
-		'MultiMedia1 Mixer INTERNAL_FM_TX':1:0
-	EndSequence
-
-	# ALSA PCMs
-	PlaybackPCM 0
-	capturePCM 0
-	ACDBID 0:0
-
-EndSection
-
-SectionModifier
-	Name "Capture FMSpeaker Headset"
-
-	EnableSequence
-		'MultiMedia1 Mixer INTERNAL_FM_TX':1:1
-	EndSequence
-
-	DisableSequence
-		'MultiMedia1 Mixer INTERNAL_FM_TX':1:0
-	EndSequence
-
-	# ALSA PCMs
-	PlaybackPCM 0
-	capturePCM 0
-	ACDBID 0:0
-
-EndSection
-
-SectionModifier
-	Name "Capture FMSpeaker ANC Headset"
-
-	EnableSequence
-		'MultiMedia1 Mixer INTERNAL_FM_TX':1:1
-	EndSequence
-
-	DisableSequence
-		'MultiMedia1 Mixer INTERNAL_FM_TX':1:0
-	EndSequence
-
-	# ALSA PCMs
-	PlaybackPCM 0
-	capturePCM 0
-	ACDBID 0:0
-
-EndSection
-
-SectionModifier
-	Name "Capture FMLine"
-
-	EnableSequence
-		'MultiMedia1 Mixer INTERNAL_FM_TX':1:1
-	EndSequence
-
-	DisableSequence
-		'MultiMedia1 Mixer INTERNAL_FM_TX':1:0
-	EndSequence
-
-	# ALSA PCMs
-	PlaybackPCM 0
-	capturePCM 0
-	ACDBID 0:0
-
-EndSection
-
-SectionModifier
-	Name "Capture FMDMIC Broadside"
-
-	EnableSequence
-		'MultiMedia1 Mixer INTERNAL_FM_TX':1:1
-	EndSequence
-
-	DisableSequence
-		'MultiMedia1 Mixer INTERNAL_FM_TX':1:0
-	EndSequence
-
-	# ALSA PCMs
-	PlaybackPCM 0
-	capturePCM 0
-	ACDBID 0:0
-
-EndSection
-
-SectionModifier
-	Name "Capture FMDMIC Endfire"
-
-	EnableSequence
-		'MultiMedia1 Mixer INTERNAL_FM_TX':1:1
-	EndSequence
-
-	DisableSequence
-		'MultiMedia1 Mixer INTERNAL_FM_TX':1:0
-	EndSequence
-
-	# ALSA PCMs
-	PlaybackPCM 0
-	capturePCM 0
-	ACDBID 0:0
-
-EndSection
-
-SectionModifier
-	Name "Capture FMSpeaker DMIC Broadside"
-
-	EnableSequence
-		'MultiMedia1 Mixer INTERNAL_FM_TX':1:1
-	EndSequence
-
-	DisableSequence
-		'MultiMedia1 Mixer INTERNAL_FM_TX':1:0
-	EndSequence
-
-	# ALSA PCMs
-	PlaybackPCM 0
-	capturePCM 0
-	ACDBID 0:0
-
-EndSection
-
-SectionModifier
-	Name "Capture FMSpeaker DMIC Endfire"
-
-	EnableSequence
-		'MultiMedia1 Mixer INTERNAL_FM_TX':1:1
-	EndSequence
-
-	DisableSequence
-		'MultiMedia1 Mixer INTERNAL_FM_TX':1:0
-	EndSequence
-
-	# ALSA PCMs
-	PlaybackPCM 0
-	capturePCM 0
-	ACDBID 0:0
-
-EndSection
-
-SectionModifier
-	Name "Capture FMHeadset"
-
-	EnableSequence
-		'MultiMedia1 Mixer INTERNAL_FM_TX':1:1
-	EndSequence
-
-	DisableSequence
-		'MultiMedia1 Mixer INTERNAL_FM_TX':1:0
-	EndSequence
-
-	# ALSA PCMs
-	PlaybackPCM 0
-	capturePCM 0
-	ACDBID 0:0
-
-EndSection
-
-SectionModifier
-	Name "Capture FMHandset"
-
-	EnableSequence
-		'MultiMedia1 Mixer INTERNAL_FM_TX':1:1
-	EndSequence
-
-	DisableSequence
-		'MultiMedia1 Mixer INTERNAL_FM_TX':1:0
-	EndSequence
-
-	# ALSA PCMs
-	PlaybackPCM 0
-	capturePCM 0
-	ACDBID 0:0
-
-EndSection
-
-SectionModifier
-	Name "Capture FMBT SCO Rx"
-
-	EnableSequence
-		'MultiMedia1 Mixer INTERNAL_FM_TX':1:1
-	EndSequence
-
-	DisableSequence
-		'MultiMedia1 Mixer INTERNAL_FM_TX':1:0
-	EndSequence
-
-	# ALSA PCMs
-	PlaybackPCM 0
-	capturePCM 0
-	ACDBID 0:0
-
-EndSection
-
-SectionModifier
-	Name "Capture FMBT SCO Tx"
-
-	EnableSequence
-		'MultiMedia1 Mixer INTERNAL_FM_TX':1:1
-	EndSequence
-
-	DisableSequence
-		'MultiMedia1 Mixer INTERNAL_FM_TX':1:0
-	EndSequence
-
-	# ALSA PCMs
-	PlaybackPCM 0
-	capturePCM 0
-	ACDBID 0:0
-
-EndSection
-
-SectionModifier
-	Name "Capture FMBT SCO WB Rx"
-
-	EnableSequence
-		'MultiMedia1 Mixer INTERNAL_FM_TX':1:1
-	EndSequence
-
-	DisableSequence
-		'MultiMedia1 Mixer INTERNAL_FM_TX':1:0
-	EndSequence
-
-	# ALSA PCMs
-	PlaybackPCM 0
-	capturePCM 0
-	ACDBID 0:0
-
-EndSection
-
-SectionModifier
-	Name "Capture FMBT SCO WB Tx"
-
-	EnableSequence
-		'MultiMedia1 Mixer INTERNAL_FM_TX':1:1
-	EndSequence
-
-	DisableSequence
-		'MultiMedia1 Mixer INTERNAL_FM_TX':1:0
-	EndSequence
-
-	# ALSA PCMs
-	PlaybackPCM 0
-	capturePCM 0
-	ACDBID 0:0
-
-EndSection
-
-SectionModifier
 	Name "Play LPA"
-
-	EnableSequence
-		'SLIMBUS_0_RX Audio Mixer MultiMedia3':1:1
-	EndSequence
-
-	DisableSequence
-		'SLIMBUS_0_RX Audio Mixer MultiMedia3':1:0
-	EndSequence
 
 	# ALSA PCMs
 	PlaybackPCM 4
@@ -1815,14 +1473,6 @@ EndSection
 SectionModifier
 	Name "Capture Music"
 
-	EnableSequence
-		'MultiMedia1 Mixer SLIM_0_TX':1:1
-	EndSequence
-
-	DisableSequence
-		'MultiMedia1 Mixer SLIM_0_TX':1:0
-	EndSequence
-
 	# ALSA PCMs
 	CapturePCM 0
 	PlaybackPCM 0
@@ -1992,23 +1642,12 @@ SectionModifier
 
 EndSection
 
-
 SectionModifier
 	Name "Play Voice"
 
-	EnableSequence
-		'SLIM_0_RX_Voice Mixer CSVoice':1:1
-		'Voice_Tx Mixer SLIM_0_TX_Voice':1:1
-	EndSequence
-
-	DisableSequence
-		'SLIM_0_RX_Voice Mixer CSVoice':1:0
-		'Voice_Tx Mixer SLIM_0_TX_Voice':1:0
-	EndSequence
-
 	# ALSA PCMs
+	CapturePCM 2
 	PlaybackPCM 2
-	capturePCM 2
 	ACDBID 0:0
 
 EndSection

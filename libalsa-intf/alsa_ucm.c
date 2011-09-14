@@ -601,6 +601,9 @@ static int snd_use_case_ident_set_controls_for_all_devices(snd_use_case_mgr_t *u
     int list_size, index, ret = 0;
 
     LOGV("set_use_case_ident_for_all_devices(): %s", ident);
+    if (snd_use_case_apply_mixer_controls(uc_mgr, ident, enable) < 0) {
+        LOGV("use case %s not valid without device combination");
+    }
     list_size = snd_ucm_get_size_of_list(uc_mgr->card_ctxt_ptr->dev_list_head);
     for (index = 0; index < list_size; index++) {
         current_device = snd_ucm_get_value_at_index(uc_mgr->card_ctxt_ptr->dev_list_head, index);
