@@ -610,7 +610,7 @@ SectionDevice
 
 	EnableSequence
 		'TTY Mode':0:VCO
-		'SLIM_0_RX Channels':0:Two
+		'SLIM_0_RX Channels':0:One
 		'RX1 MIX1 INP1':0:RX1
 		'RX2 MIX1 INP1':0:RX2
 		'HPHL DAC Switch':1:1
@@ -662,7 +662,7 @@ SectionDevice
 
 	EnableSequence
 		'TTY Mode':0:FULL
-		'SLIM_0_RX Channels':0:Two
+		'SLIM_0_RX Channels':0:One
 		'RX1 MIX1 INP1':0:RX1
 		'RX2 MIX1 INP1':0:RX2
 		'HPHL DAC Switch':1:1
@@ -690,6 +690,7 @@ SectionDevice
 	Comment "TTY Full Tx device"
 
 	EnableSequence
+		'SLIM_0_RX Channels':0:One
 		'SLIM TX7 MUX':0:DEC5
 		'DEC5 MUX':0:ADC2
 		'ADC2 Volume':1:100
