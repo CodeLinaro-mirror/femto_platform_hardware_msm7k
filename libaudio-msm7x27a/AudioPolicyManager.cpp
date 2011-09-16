@@ -405,8 +405,18 @@ status_t AudioPolicyManager::setDeviceConnectionState(AudioSystem::audio_devices
         case AudioSystem::DEVICE_STATE_UNAVAILABLE: {
 
             if(device == AudioSystem::DEVICE_OUT_FM){
+                uint32_t newDevice;
+                fm_modes prevFmMode = getFMMode();
+
                 LOGD("turning off Fm device in Mode %d",getFMMode());
                 setFmMode(FM_NONE);
+                newDevice = getDeviceForStrategy(STRATEGY_MEDIA, false);
+                if((FM_ANALOG == prevFmMode) && ((newDevice & AudioSystem::DEVICE_OUT_BLUETOOTH_A2DP) ||
+                   (newDevice & AudioSystem::DEVICE_OUT_BLUETOOTH_A2DP_HEADPHONES)||
+                   (newDevice & AudioSystem::DEVICE_OUT_BLUETOOTH_A2DP_SPEAKER))) {
+                    LOGW("setDeviceConnectionState() FM off, switch to Wired Headset");
+                    setOutputDevice(mHardwareOutput, (AudioSystem::DEVICE_OUT_WIRED_HEADSET), true);
+                }
             }
 
             if (!(mAvailableOutputDevices & device)) {
