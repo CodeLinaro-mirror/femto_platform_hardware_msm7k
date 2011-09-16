@@ -15,11 +15,11 @@
 #
 
 common_msm_dirs := liblights librpc libgralloc-qsd8k libstagefrighthw
-msm7k_dirs := $(common_msm_dirs) boot libaudio libcopybit
+msm7k_dirs := $(common_msm_dirs) boot libaudio libcopybit dspcrashd
 qsd8k_dirs := $(common_msm_dirs) libaudio-qsd8k dspcrashd libcopybit
 msm7x30_dirs := $(common_msm_dirs) libaudio-msm7x30 liboverlay libcopybit libsensors
 msm8660_dirs := $(common_msm_dirs) libaudio-msm8660 liboverlay libcopybit dspcrashd
-msm7x27a_dirs := $(common_msm_dirs) boot libaudio-msm7x27a libcopybit
+msm7x27a_dirs := $(common_msm_dirs) boot libaudio-msm7x27a libcopybit dspcrashd
 msm8960_dirs := $(common_msm_dirs) liboverlay libalsa-intf libcopybit
 
 ifeq ($(call is-board-platform-in-list,$(MSM7K_BOARD_PLATFORMS)),true)
