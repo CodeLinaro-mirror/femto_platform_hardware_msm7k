@@ -462,9 +462,9 @@ static int pcm_write_mmap(struct pcm *pcm, void *data, unsigned count)
                             pcm->sync_ptr->s.status.hw_ptr,
                             pcm->buffer_size,
                             pcm->sync_ptr->c.control.appl_ptr);
-                if (pcm->sync_ptr->c.control.appl_ptr >= pcm->sw_p->start_threshold) {
-                    if(pcm->start)
-                        goto xyz;
+                int bytes_written = pcm->sync_ptr->c.control.appl_ptr - pcm->sync_ptr->s.status.hw_ptr;
+			LOGE("bytes_written = %d, start_threshold = %d", bytes_written, pcm->sw_p->start_threshold);
+                if ((bytes_written >= pcm->sw_p->start_threshold) && (!pcm->start)) {
                     if (ioctl(pcm->fd, SNDRV_PCM_IOCTL_START)) {
                         err = -errno;
                         if (errno == EPIPE) {
@@ -483,7 +483,6 @@ static int pcm_write_mmap(struct pcm *pcm, void *data, unsigned count)
                         pcm->start = 1;
                     }
                 }
-xyz:
                 offset += frames;
                 break;
             }
@@ -635,16 +634,16 @@ int pcm_close(struct pcm *pcm)
 
     if (pcm->flags & PCM_MMAP) {
         disable_timer(pcm);
-        if (ioctl(pcm->fd, SNDRV_PCM_IOCTL_RESET) < 0) {
+        if (ioctl(pcm->fd, SNDRV_PCM_IOCTL_DROP) < 0) {
             LOGE("Reset failed");
-        }
-
-        if (ioctl(pcm->fd, SNDRV_PCM_IOCTL_HW_FREE) < 0) {
-            LOGE("HW_FREE failed");
         }
 
         if (munmap(pcm->addr, pcm->buffer_size))
             LOGE("munmap failed");
+
+        if (ioctl(pcm->fd, SNDRV_PCM_IOCTL_HW_FREE) < 0) {
+            LOGE("HW_FREE failed");
+        }
     }
 
     if (pcm->fd >= 0)
