@@ -179,6 +179,7 @@ SectionDevice
 	EnableSequence
 		'SLIM_0_RX Channels':0:One
 		'RX1 MIX1 INP1':0:RX1
+		'EAR PA Gain':0:POS_2_DB
 		'DAC1 Switch':1:1
 	EndSequence
 
@@ -625,7 +626,7 @@ SectionDevice
 
 	EnableSequence
 		'TTY Mode':0:VCO
-		'SLIM_0_RX Channels':0:Two
+		'SLIM_0_RX Channels':0:One
 		'RX1 MIX1 INP1':0:RX1
 		'RX2 MIX1 INP1':0:RX2
 		'HPHL DAC Switch':1:1
@@ -677,7 +678,7 @@ SectionDevice
 
 	EnableSequence
 		'TTY Mode':0:FULL
-		'SLIM_0_RX Channels':0:Two
+		'SLIM_0_RX Channels':0:One
 		'RX1 MIX1 INP1':0:RX1
 		'RX2 MIX1 INP1':0:RX2
 		'HPHL DAC Switch':1:1
@@ -705,6 +706,7 @@ SectionDevice
 	Comment "TTY Full Tx device"
 
 	EnableSequence
+		'SLIM_0_RX Channels':0:One
 		'SLIM TX7 MUX':0:DEC5
 		'DEC5 MUX':0:ADC2
 		'ADC2 Volume':1:100
@@ -1337,10 +1339,12 @@ SectionModifier
 
 	EnableSequence
 		'SLIMBUS_0_RX Audio Mixer MultiMedia3':1:1
+		'INTERNAL_FM_RX Audio Mixer MultiMedia3':1:1
 	EndSequence
 
 	DisableSequence
 		'SLIMBUS_0_RX Audio Mixer MultiMedia3':1:0
+		'INTERNAL_FM_RX Audio Mixer MultiMedia3':1:0
 	EndSequence
 
 	# ALSA PCMs
@@ -1353,9 +1357,11 @@ SectionModifier
 	Name "Play LPAFM Tx"
 
 	EnableSequence
+		'INTERNAL_FM_RX Audio Mixer MultiMedia3':1:1
 	EndSequence
 
 	DisableSequence
+		'INTERNAL_FM_RX Audio Mixer MultiMedia3':1:0
 	EndSequence
 
 	# ALSA PCMs
