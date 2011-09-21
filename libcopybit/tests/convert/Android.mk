@@ -6,7 +6,7 @@ ifeq ($(ARCH_ARM_HAVE_NEON),true)
     LOCAL_CFLAGS += -D__ARM_HAVE_NEON
 endif
 
-ifeq "$(findstring msm7627a,$(TARGET_PRODUCT))" "msm7627a"
+ifeq ($(call is-board-platform,msm7627a),true)
     LOCAL_CFLAGS += -DTARGET_7x27A
 endif
 
