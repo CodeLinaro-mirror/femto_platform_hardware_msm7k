@@ -358,7 +358,7 @@ SectionDevice
 		'MICBIAS1 CAPLESS Switch':1:0
 	EndSequence
 
-	ACDBID	11:2
+	ACDBID	4:2
 
 EndSection
 
@@ -435,7 +435,7 @@ SectionDevice
 		'MICBIAS1 CAPLESS Switch':1:0
 	EndSequence
 
-	ACDBID	5:2
+	ACDBID	12:2
 
 EndSection
 
@@ -462,7 +462,7 @@ SectionDevice
 		'MICBIAS3 CAPLESS Switch':1:0
 	EndSequence
 
-	ACDBID	12:2
+	ACDBID	13:2
 
 EndSection
 
