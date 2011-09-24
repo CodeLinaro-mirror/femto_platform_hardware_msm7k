@@ -1179,8 +1179,8 @@ SectionModifier
 	Name "Play FM"
 
 	# ALSA PCMs
-	CapturePCM 5
-	PlaybackPCM 6
+	PlaybackPCM 5
+	CapturePCM 6
 	ACDBID 0:0
 
 EndSection
