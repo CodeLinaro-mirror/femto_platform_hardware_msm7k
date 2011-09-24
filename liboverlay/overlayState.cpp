@@ -205,6 +205,12 @@ bool TV3DSetup(overlay_control_context_t *ctx, overlay_object *obj, int i,
         return false;
     }
     bool ret=true;
+    if (0 == fbnum) {
+        if(!obj->setParameter(OVERLAY_TRANSFORM, ctx->orientation, VG0_PIPE)) {
+            LOGE("%s:Failed to set transform %d for channel 0", __func__, ctx->orientation);
+            return false;
+        }
+    }
     if (!obj->getPositionS3D(&rect, i))
         ret = obj->setPosition(ctx->posPanel.x, ctx->posPanel.y,
                 ctx->posPanel.w, ctx->posPanel.h, i);
