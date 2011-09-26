@@ -386,8 +386,15 @@ static int stretch_copybit(
             return -EINVAL;
 
         if(src->format ==  HAL_PIXEL_FORMAT_YV12) {
-            if(0 == convertYV12toYCrCb420SP(src))
-                (const_cast<copybit_image_t *>(src))->format = HAL_PIXEL_FORMAT_YCrCb_420_SP;
+            if(0 == convertYV12toYCrCb420SP(src)){
+                //if inplace conversion,just convert and return
+                if(src->base == dst->base)
+                    return status;
+            }
+            else{
+                LOGE("Error copybit conversion from yv12 failed");
+                return -EINVAL;
+            }
         }
 
         const uint32_t maxCount = sizeof(list.req)/sizeof(list.req[0]);
