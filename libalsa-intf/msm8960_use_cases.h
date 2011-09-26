@@ -155,6 +155,7 @@ static const char *card_list[] = {
  * which are not part of existing macros
  */
 #define SND_USE_CASE_VERB_FM_REC         "FM REC"
+#define SND_USE_CASE_VERB_FM_A2DP_REC   "FM A2DP REC"
 #define SND_USE_CASE_VERB_HIFI_REC       "HiFi Rec"
 
 #define SND_USE_CASE_DEV_FM_TX           "FM Tx"
@@ -178,6 +179,7 @@ static const char *card_list[] = {
 
 #define SND_USE_CASE_MOD_PLAY_FM         "Play FM"
 #define SND_USE_CASE_MOD_CAPTURE_FM      "Capture FM"
+#define SND_USE_CASE_MOD_CAPTURE_A2DP_FM "Capture A2DP FM"
 #define SND_USE_CASE_MOD_PLAY_LPA        "Play LPA"
 #define SND_USE_CASE_MOD_PLAY_VOIP       "Voice Call IP"
 #define SND_USE_CASE_MOD_CAPTURE_VOIP    "Capture VOIP"
@@ -191,6 +193,7 @@ static const char *verb_list[] = {
     SND_USE_CASE_VERB_IP_VOICECALL,
     SND_USE_CASE_VERB_DIGITAL_RADIO,
     SND_USE_CASE_VERB_FM_REC,
+    SND_USE_CASE_VERB_FM_A2DP_REC,
     SND_USE_CASE_VERB_HIFI_REC,
     SND_UCM_END_OF_LIST,
 };
@@ -234,6 +237,7 @@ static const char *mod_list[] = {
     SND_USE_CASE_MOD_PLAY_VOICE,
     SND_USE_CASE_MOD_PLAY_FM,
     SND_USE_CASE_MOD_CAPTURE_FM,
+    SND_USE_CASE_MOD_CAPTURE_A2DP_FM,
     SND_USE_CASE_MOD_PLAY_LPA,
     SND_USE_CASE_MOD_PLAY_VOIP,
     SND_USE_CASE_MOD_CAPTURE_VOIP,
