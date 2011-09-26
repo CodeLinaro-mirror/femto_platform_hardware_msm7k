@@ -107,6 +107,7 @@ namespace overlay {
     int get_mdp_format(int format);
     int get_size(int format, int w, int h);
     int get_mdp_orientation(int rotation, int flip);
+    void normalize_crop(uint32_t& xy, uint32_t& wh);
 
     const int max_num_buffers = 3;
     typedef struct mdp_rect overlay_rect;
