@@ -1151,14 +1151,14 @@ status_t AudioHardware::setMasterVolume(float v)
 }
 
 static status_t do_route_audio_rpc(uint32_t device,
-                                   bool ear_mute, bool mic_mute)
+                                   int mode, bool mic_mute)
 {
     if(device == -1)
         return 0;
 
     int new_rx_device = INVALID_DEVICE,new_tx_device = INVALID_DEVICE,fm_device = INVALID_DEVICE;
     Routing_table* temp = NULL;
-    LOGV("do_route_audio_rpc(%d, %d, %d)", device, ear_mute, mic_mute);
+    LOGV("do_route_audio_rpc(%d, %d, %d)", device, mode, mic_mute);
 
     if(device == SND_DEVICE_HANDSET) {
         new_rx_device = DEVICE_HANDSET_RX;
@@ -1277,7 +1277,7 @@ static status_t do_route_audio_rpc(uint32_t device,
     if(new_tx_device != INVALID_DEVICE)
         LOGD("new_tx = %d", DEV_ID(new_tx_device));
 
-    if (ear_mute == false && !isStreamOn(VOICE_CALL)) {
+    if ((mode == AudioSystem::MODE_IN_CALL) && !isStreamOn(VOICE_CALL)) {
         LOGV("Going to enable RX/TX device for voice stream");
             // Routing Voice
             if ( (new_rx_device != INVALID_DEVICE) && (new_tx_device != INVALID_DEVICE))
@@ -1313,7 +1313,7 @@ static status_t do_route_audio_rpc(uint32_t device,
             cur_tx = new_tx_device;
             addToTable(0,cur_rx,cur_tx,VOICE_CALL,true);
     }
-    else if (ear_mute == true && isStreamOnAndActive(VOICE_CALL)) {
+    else if ((mode == AudioSystem::MODE_NORMAL) && isStreamOnAndActive(VOICE_CALL)) {
         LOGV("Going to disable RX/TX device during end of voice call");
         temp = getNodeByStreamType(VOICE_CALL);
         if(temp == NULL)
@@ -1357,8 +1357,7 @@ status_t AudioHardware::doAudioRouteOrMute(uint32_t device)
 #endif
 
     LOGV("doAudioRouteOrMute() device %x, mMode %d, mMicMute %d", device, mMode, mMicMute);
-    return do_route_audio_rpc(device,
-                              mMode != AudioSystem::MODE_IN_CALL, mMicMute);
+    return do_route_audio_rpc(device, mMode, mMicMute);
 }
 
 status_t AudioHardware::doRouting(AudioStreamInMSM72xx *input)
