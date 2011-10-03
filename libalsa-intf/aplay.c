@@ -470,6 +470,7 @@ int main(int argc, char **argv)
           return -ENOMEM;
     }
     if (optind > argc - 1) {
+       free(filename);
        filename = NULL;
     } else {
        strncpy(filename, argv[optind++], 30);
@@ -480,7 +481,8 @@ int main(int argc, char **argv)
     } else {
         play_wav(mmap, rate, ch, device, "dummy");
     }
-    free(filename);
+    if (filename)
+        free(filename);
     return 0;
 }
 

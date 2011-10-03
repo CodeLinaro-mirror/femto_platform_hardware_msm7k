@@ -388,7 +388,7 @@ void mixer_ctl_get(struct mixer_ctl *ctl, unsigned *value)
        LOGV("capability: volume\n");
        tlv = calloc(1, DEFAULT_TLV_SIZE);
        if (tlv == NULL) {
-           free(tlv);
+           LOGE("failed to allocate memory\n");
        } else {
            mixer_ctl_read_tlv(ctl, tlv, &min, &max);
            free(tlv);
@@ -527,7 +527,7 @@ int mixer_ctl_set(struct mixer_ctl *ctl, unsigned percent)
         LOGV("capability: volume\n");
         tlv = calloc(1, DEFAULT_TLV_SIZE);
         if (tlv == NULL) {
-            free(tlv);
+            LOGE("failed to allocate memory\n");
         } else if (!mixer_ctl_read_tlv(ctl, tlv, &min, &max)) {
             percent = (long)convert_prange1(percent, min, max);
             percent = check_range(percent, min, max);
@@ -666,7 +666,7 @@ int mixer_ctl_set_value(struct mixer_ctl *ctl, int count, char ** argv)
         LOGV("capability: volume\n");
         tlv = calloc(1, DEFAULT_TLV_SIZE);
         if (tlv == NULL) {
-            free(tlv);
+            LOGE("failed to allocate memory\n");
         } else if (!mixer_ctl_read_tlv(ctl, tlv, &min, &max)) {
             LOGV("min = %x max = %x", min, max);
             if (set_volume_simple(ctl, argv, min, max, count))
