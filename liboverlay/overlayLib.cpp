@@ -827,7 +827,7 @@ bool OverlayControlChannel::openDevices(int fbnum) {
 bool OverlayControlChannel::setOverlayInformation(int w, int h,
                                   int format, int flags, int zorder,
                                   bool ignoreFB) {
-    int origW, origH, xoff, yoff;
+    int dst_w, dst_h;
 
     mOVInfo.id = MSMFB_NEW_REQUEST;
     mOVInfo.src.width  = w;
@@ -836,8 +836,6 @@ bool OverlayControlChannel::setOverlayInformation(int w, int h,
     mOVInfo.src_rect.y = 0;
     mOVInfo.dst_rect.x = 0;
     mOVInfo.dst_rect.y = 0;
-    mOVInfo.dst_rect.w = w;
-    mOVInfo.dst_rect.h = h;
     if(format == MDP_Y_CRCB_H2V2_TILE) {
         if (mNoRot) {
            mOVInfo.src_rect.w = w - ( (((w-1)/64 +1)*64) - w);
@@ -856,10 +854,20 @@ bool OverlayControlChannel::setOverlayInformation(int w, int h,
     }
 
     mOVInfo.src.format = format;
-    if (w > mFBWidth)
-        mOVInfo.dst_rect.w = mFBWidth;
-    if (h > mFBHeight)
-        mOVInfo.dst_rect.h = mFBHeight;
+    dst_w = w;
+    dst_h = h;
+
+    if (dst_w > mFBWidth) {
+        dst_w = mFBWidth;
+        dst_h = dst_h * mFBWidth / w;
+    }
+    if (dst_h > mFBHeight) {
+        dst_h = mFBHeight;
+        dst_w = dst_w * mFBHeight / h;
+    }
+    mOVInfo.dst_rect.w = dst_w;
+    mOVInfo.dst_rect.h = dst_h;
+
     mOVInfo.z_order = zorder;
     mOVInfo.alpha = 0xff;
     mOVInfo.transp_mask = 0xffffffff;
