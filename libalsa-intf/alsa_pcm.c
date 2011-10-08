@@ -388,106 +388,52 @@ int pcm_prepare(struct pcm *pcm)
 
 static int pcm_write_mmap(struct pcm *pcm, void *data, unsigned count)
 {
-    struct snd_xferi x;
-    long avail;
     long frames;
     int err;
-    struct pollfd *pfd;
-    unsigned offset = 0;
+    int bytes_written;
 
-            x.buf = data;
-            x.frames = (pcm->flags & PCM_MONO) ? (count / 2) : (count / 4);
-            frames = x.frames;
+    frames = (pcm->flags & PCM_MONO) ? (count / 2) : (count / 4);
 
-        pfd = calloc(1, sizeof(struct pollfd));
+    pcm->sync_ptr->flags = SNDRV_PCM_SYNC_PTR_APPL | SNDRV_PCM_SYNC_PTR_AVAIL_MIN;
+    err = sync_ptr(pcm);
+    if (err == EPIPE) {
+        LOGE("Failed in sync_ptr\n");
+        /* we failed to make our window -- try to restart */
+        pcm->underruns++;
+        pcm->running = 0;
+        pcm_prepare(pcm);
+    }
+    pcm->sync_ptr->c.control.appl_ptr += frames;
+    pcm->sync_ptr->flags = 0;
 
-        pfd[0].fd = pcm->fd;
-        pfd[0].events = POLLOUT;
-            for (;;) {
-                if (!pcm->running) {
-                    if (pcm_prepare(pcm)) {
-                        free(pfd);
-                        return --errno;
-                    }
-                    pcm->running = 1;
-                    pcm->start = 0;
-                }
-                pcm->sync_ptr->flags = SNDRV_PCM_SYNC_PTR_APPL | SNDRV_PCM_SYNC_PTR_AVAIL_MIN;//SNDRV_PCM_SYNC_PTR_HWSYNC;
-                err = sync_ptr(pcm);
-                if (err == EPIPE) {
-                     LOGE("Aplay:Failed in sync_ptr\n");
-                     /* we failed to make our window -- try to restart */
-                     pcm->underruns++;
-                     pcm->running = 0;
-                     continue;
-                }
-                avail = pcm_avail(pcm);
-                if (avail < 0) {
-                    free(pfd);
-                    return avail;
-                }
-                if (avail < pcm->sw_p->avail_min) {
-                    poll(pfd, 1, -1);
-                    continue;
-                }
-                if (x.frames > avail)
-                    frames = avail;
-                    LOGE("Aplay:avail = %d frames = %d\n",avail, frames);
-                    LOGE("Aplay:sync_ptr->s.status.hw_ptr %ld  pcm->buffer_size %d  sync_ptr->c.control.appl_ptr %ld\n",
-                            pcm->sync_ptr->s.status.hw_ptr,
-                            pcm->buffer_size,
-                            pcm->sync_ptr->c.control.appl_ptr);
-                err = mmap_transfer(pcm, data , offset, frames);
-                if (err == EPIPE) {
-                    LOGE("Aplay:Failed in mmap_transfer \n");
-                    /* we failed to make our window -- try to restart */
-                    pcm->underruns++;
-                    pcm->running = 0;
-                    continue;
-                }
-                x.frames -= frames;
-                pcm->sync_ptr->c.control.appl_ptr += frames;
-                pcm->sync_ptr->flags = 0;
-
-                err = sync_ptr(pcm);
-                if (err == EPIPE) {
-                    LOGE("Aplay:Failed in sync_ptr 2 \n");
-                    /* we failed to make our window -- try to restart */
-                    pcm->underruns++;
-                    pcm->running = 0;
-                    continue;
-                }
-                    LOGE("Aplay:sync_ptr 2 \n");
-                    LOGE("Aplay:sync_ptr->s.status.hw_ptr %ld  pcm->buffer_size %d  sync_ptr->c.control.appl_ptr %ld\n",
-                            pcm->sync_ptr->s.status.hw_ptr,
-                            pcm->buffer_size,
-                            pcm->sync_ptr->c.control.appl_ptr);
-                int bytes_written = pcm->sync_ptr->c.control.appl_ptr - pcm->sync_ptr->s.status.hw_ptr;
-			LOGE("bytes_written = %d, start_threshold = %d", bytes_written, pcm->sw_p->start_threshold);
-                if ((bytes_written >= pcm->sw_p->start_threshold) && (!pcm->start)) {
-                    if (ioctl(pcm->fd, SNDRV_PCM_IOCTL_START)) {
-                        err = -errno;
-                        if (errno == EPIPE) {
-                            LOGE("Aplay:Failed in SNDRV_PCM_IOCTL_START\n");
-                            /* we failed to make our window -- try to restart */
-                            pcm->underruns++;
-                            pcm->running = 0;
-                            continue;
-                        } else {
-                            LOGE("Aplay:Error no %d \n", errno);
-                            free(pfd);
-                            return -errno;
-                        }
-                    } else {
-                        LOGE("Aplay: start\n");
-                        pcm->start = 1;
-                    }
-                }
-                offset += frames;
-                break;
+    err = sync_ptr(pcm);
+    if (err == EPIPE) {
+        LOGE("Failed in sync_ptr 2 \n");
+        /* we failed to make our window -- try to restart */
+        pcm->underruns++;
+        pcm->running = 0;
+        pcm_prepare(pcm);
+    }
+    bytes_written = pcm->sync_ptr->c.control.appl_ptr - pcm->sync_ptr->s.status.hw_ptr;
+    if ((bytes_written >= pcm->sw_p->start_threshold) && (!pcm->start)) {
+        if (ioctl(pcm->fd, SNDRV_PCM_IOCTL_START)) {
+            err = -errno;
+            if (errno == EPIPE) {
+                LOGE("Failed in SNDRV_PCM_IOCTL_START\n");
+                /* we failed to make our window -- try to restart */
+                pcm->underruns++;
+                pcm->running = 0;
+                pcm_prepare(pcm);
+            } else {
+                LOGE("Error no %d \n", errno);
+                return -errno;
             }
-      free(pfd);
-      return 0;
+        } else {
+             LOGE(" start\n");
+             pcm->start = 1;
+        }
+    }
+    return 0;
 }
 
 static int pcm_write_nmmap(struct pcm *pcm, void *data, unsigned count)
@@ -508,7 +454,7 @@ static int pcm_write_nmmap(struct pcm *pcm, void *data, unsigned count)
             pcm->running = 0;
             if (errno == EPIPE) {
                     /* we failed to make our window -- try to restart */
-                LOGE("Aplay:Underrun Error\n");
+                LOGE("Underrun Error\n");
                 pcm->underruns++;
                 continue;
             }
