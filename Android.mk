@@ -26,7 +26,7 @@ else
   msm8660_dirs := $(common_msm_dirs) libaudio-msm8660 liboverlay libcopybit dspcrashd
 endif
 msm7x27a_dirs := $(common_msm_dirs) boot libaudio-msm7x27a libcopybit dspcrashd
-msm8960_dirs := $(common_msm_dirs) liboverlay libalsa-intf libcopybit
+msm8960_dirs := $(common_msm_dirs) liboverlay libalsa-intf libcopybit dspcrashd
 
 ifeq ($(call is-board-platform-in-list,$(MSM7K_BOARD_PLATFORMS)),true)
   ifeq ($(call is-chipset-in-board-platform,msm7630),true)
