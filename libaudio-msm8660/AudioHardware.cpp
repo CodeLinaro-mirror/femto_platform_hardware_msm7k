@@ -2341,7 +2341,8 @@ status_t AudioHardware::AudioStreamOutMSM72xx::getRenderPosition(uint32_t *dspFr
 // ----------------------------------------------------------------------------
 
 AudioHardware::AudioStreamOutDirect::AudioStreamOutDirect() :
-    mHardware(0), mFd(-1), mStartCount(0), mRetryCount(0), mStandby(true), mDevices(0)
+    mHardware(0), mFd(-1), mStartCount(0), mRetryCount(0), mStandby(true), mDevices(0),mChannels(AudioSystem::CHANNEL_OUT_MONO),
+    mSampleRate(AUDIO_HW_VOIP_SAMPLERATE_8K), mBufferSize(AUDIO_HW_VOIP_BUFFERSIZE_8K)
 {
 }
 
@@ -2361,19 +2362,17 @@ status_t AudioHardware::AudioStreamOutDirect::set(
     if (lRate == 0) lRate = sampleRate();
 
     // check values
-    if ((lFormat != format()) ||
-        (lChannels != channels()) ||
-        (lRate != sampleRate())) {
-        if (pFormat) *pFormat = format();
-        if (pChannels) *pChannels = channels();
-        if (pRate) *pRate = sampleRate();
+    mFormat =  lFormat;
+    mChannels = lChannels;
+    mSampleRate = lRate;
+    if(mSampleRate == AUDIO_HW_VOIP_SAMPLERATE_8K) {
+        mBufferSize = AUDIO_HW_VOIP_BUFFERSIZE_8K;
+    } else if(mSampleRate == AUDIO_HW_VOIP_SAMPLERATE_16K) {
+        mBufferSize = AUDIO_HW_VOIP_BUFFERSIZE_16K;
+    } else {
         LOGE("  AudioStreamOutDirect::set return bad values\n");
         return BAD_VALUE;
     }
-
-    if (pFormat) *pFormat = lFormat;
-    if (pChannels) *pChannels = lChannels;
-    if (pRate) *pRate = lRate;
 
     mDevices = devices;
 
@@ -2423,7 +2422,15 @@ ssize_t AudioHardware::AudioStreamOutDirect::write(const void* buffer, size_t by
             }
 
             LOGV("set mvs config");
-            mvs_config.mvs_mode = MVS_MODE_PCM;
+            int samplerate = sampleRate();
+            if(samplerate == AUDIO_HW_VOIP_SAMPLERATE_8K) {
+                 mvs_config.mvs_mode = MVS_MODE_PCM;
+            } else if(samplerate == AUDIO_HW_VOIP_SAMPLERATE_16K) {
+                 mvs_config.mvs_mode = MVS_MODE_PCM_WB;
+            } else {
+                 LOGE("unsupported samplerate for voip");
+                 goto Error;
+            }
             status = ioctl(mFd, AUDIO_SET_MVS_CONFIG, &mvs_config);
             if (status < 0) {
                 LOGE("Cannot set mvs config");
@@ -2482,8 +2489,8 @@ ssize_t AudioHardware::AudioStreamOutDirect::write(const void* buffer, size_t by
         size_t written = ::write(mFd, &audio_mvs_frame, sizeof(audio_mvs_frame));
         LOGV(" mvs bytes count = %d written : %d \n", count, written);
         if (written == 0) {
-            count -= sizeof(audio_mvs_frame.voc_pkt);
-            p += sizeof(audio_mvs_frame.voc_pkt);
+            count -= audio_mvs_frame.len;
+            p += audio_mvs_frame.len;
         } else {
             if (errno != EAGAIN) return written;
             mRetryCount++;
@@ -2506,7 +2513,7 @@ ssize_t AudioHardware::AudioStreamOutDirect::write(const void* buffer, size_t by
             }
         }
     }
-    bytes = sizeof(audio_mvs_frame.voc_pkt);
+    bytes = audio_mvs_frame.len;
     return bytes;
 
 Error:
@@ -3546,7 +3553,7 @@ AudioHardware::AudioStreamInMSM72xx *AudioHardware::getActiveInput_l()
 AudioHardware::AudioStreamInVoip::AudioStreamInVoip() :
     mHardware(0), mFd(-1), mState(AUDIO_INPUT_CLOSED), mRetryCount(0),
     mFormat(AUDIO_HW_IN_FORMAT), mChannels(AUDIO_HW_IN_CHANNELS),
-    mSampleRate(AUDIO_HW_IN_SAMPLERATE), mBufferSize(AUDIO_HW_IN_VOIP_BUFFERSIZE),
+    mSampleRate(AUDIO_HW_VOIP_SAMPLERATE_8K), mBufferSize(AUDIO_HW_VOIP_BUFFERSIZE_8K),
     mAcoustics((AudioSystem::audio_in_acoustics)0), mDevices(0)
 {
 }
@@ -3621,7 +3628,15 @@ status_t AudioHardware::AudioStreamInVoip::set(
             }
 
             LOGV("set mvs config");
-            mvs_config.mvs_mode = MVS_MODE_PCM;
+            int samplerate = *pRate;
+            if(samplerate == AUDIO_HW_VOIP_SAMPLERATE_8K) {
+                 mvs_config.mvs_mode = MVS_MODE_PCM;
+            } else if(samplerate == AUDIO_HW_VOIP_SAMPLERATE_16K) {
+                 mvs_config.mvs_mode = MVS_MODE_PCM_WB;
+            } else {
+                 LOGE("unsupported samplerate for voip");
+                 goto Error;
+            }
             status = ioctl(mFd, AUDIO_SET_MVS_CONFIG, &mvs_config);
             if (status < 0) {
                 LOGE("Cannot set mvs config");
@@ -3759,9 +3774,9 @@ ssize_t AudioHardware::AudioStreamInVoip::read( void* buffer, ssize_t bytes)
           LOGV("read_bytes = %d \n", bytesRead);
           if (bytesRead > 0) {
               memcpy(buffer,&audio_mvs_frame.voc_pkt, count);
-              count -= sizeof(audio_mvs_frame.voc_pkt);
-              p += sizeof(audio_mvs_frame.voc_pkt);
-              bytes += sizeof(audio_mvs_frame.voc_pkt);
+              count -= audio_mvs_frame.len;
+              p += audio_mvs_frame.len;
+              bytes += audio_mvs_frame.len;
               if(!mFirstread) {
                   mFirstread = true;
                   break;
