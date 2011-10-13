@@ -166,6 +166,8 @@ static bool anc_setting = false;
 static bool anc_enabled = false;
 bool vMicMute = false;
 
+static bool bInitACDB = false;
+
 typedef struct routing_table
 {
     unsigned short dec_id;
@@ -405,15 +407,25 @@ int enableANC(int enable, uint32_t device)
     return rc;
 }
 
-int enableDevice(int device,short enable) {
+static void initACDB() {
+    while(bInitACDB == false) {
+        LOGD("Calling acdb_loader_init_ACDB()");
+        if(acdb_loader_init_ACDB() == 0){
+            LOGD("acdb_loader_init_ACDB() successful");
+            bInitACDB = true;
+        }
+    }
+}
 
+int enableDevice(int device,short enable) {
     // prevent disabling of a device if it doesn't exist
     //Temporaray hack till speaker_tx device is mainlined
-    if(DEV_ID(device) == INVALID_DEVICE)
-    {
+    if(DEV_ID(device) == INVALID_DEVICE) {
         return 0;
     }
-
+    if(bInitACDB == false) {
+        initACDB();
+    }
     LOGD("value of device and enable is %d %d ALSA dev id:%d",device,enable,DEV_ID(device));
     if( msm_en_device(DEV_ID(device), enable)) {
         LOGE("msm_en_device(%d,%d) failed errno = %d",DEV_ID(device),enable, errno);
@@ -729,7 +741,6 @@ AudioHardware::AudioHardware() :
             device_list[index].class_id,device_list[index].capability,device_list[index].dev_id);
         }
 
-        acdb_loader_init_ACDB();
         mInit = true;
 
         CurrentComboDeviceData.DeviceId = INVALID_DEVICE;
@@ -1757,7 +1768,7 @@ status_t AudioHardware::enableFM(int sndDevice)
     }
 
     if(enableDevice(DEVICE_FMRADIO_STEREO_TX, 1)) {
-           LOGE("msm_en_device failed for device %d", DEVICE_FMRADIO_STEREO_TX);
+           LOGE("enableDevice failed for device %d", DEVICE_FMRADIO_STEREO_TX);
            goto Error;
     }
     acdb_loader_send_audio_cal(ACDB_ID(DEVICE_FMRADIO_STEREO_TX),
@@ -1889,9 +1900,9 @@ status_t AudioHardware::AudioSessionOutMSM7xxx::set(
         LOGD("AudioSessionOutMSM7xxx::set() Adding LPA_DECODE Node to Table");
         addToTable(sessionId,cur_rx,INVALID_DEVICE,LPA_DECODE,true);
 
-        LOGV("msm_en_device(cur_rx = %d, dev_id = %d)",cur_rx,DEV_ID(cur_rx));
+        LOGV("enableDevice(cur_rx = %d, dev_id = %d)",cur_rx,DEV_ID(cur_rx));
         if(enableDevice(cur_rx, 1)) {
-            LOGE("msm_en_device failed for device cur_rx %d", cur_rx);
+            LOGE("enableDevice failed for device cur_rx %d", cur_rx);
             return -1;
         }
 
@@ -2158,7 +2169,7 @@ ssize_t AudioHardware::AudioStreamOutMSM72xx::write(const void* buffer, size_t b
 
             LOGV("cur_rx for pcm playback = %d",cur_rx);
             if(enableDevice(cur_rx, 1)) {
-                LOGE("msm_en_device failed for device cur_rx %d", cur_rx);
+                LOGE("enableDevice failed for device cur_rx %d", cur_rx);
                 return 0;
             }
             acdb_loader_send_audio_cal(ACDB_ID(cur_rx), CAPABILITY(cur_rx));
@@ -3172,7 +3183,7 @@ ssize_t AudioHardware::AudioStreamInMSM72xx::read( void* buffer, ssize_t bytes)
             }
 
             if(enableDevice(DEVICE_FMRADIO_STEREO_TX, 1)) {
-                LOGE("msm_en_device DEVICE_FMRADIO_STEREO_TX failed");
+                LOGE("enableDevice DEVICE_FMRADIO_STEREO_TX failed");
                 hw->mLock.unlock();
                 return -1;
              }
@@ -3210,7 +3221,7 @@ ssize_t AudioHardware::AudioStreamInMSM72xx::read( void* buffer, ssize_t bytes)
                  if(cur_tx == INVALID_DEVICE)
                      cur_tx = DEVICE_HANDSET_TX;
                  if(enableDevice(cur_tx, 1)) {
-                     LOGE("msm_en_device failed for device cur_rx %d",cur_rx);
+                     LOGE("enableDevice failed for device cur_rx %d",cur_rx);
                      return -1;
                  }
                  acdb_loader_send_audio_cal(ACDB_ID(cur_tx), CAPABILITY(cur_tx));
@@ -3405,8 +3416,8 @@ status_t AudioHardware::AudioStreamInMSM72xx::standby()
            return 0;
         }
         deleteFromTable(FM_A2DP);
-        if(msm_en_device(DEV_ID(DEVICE_FMRADIO_STEREO_TX), 0)) {
-            LOGE("msm_en_device failed for device cur_rx %d", cur_rx);
+        if(enableDevice(DEVICE_FMRADIO_STEREO_TX, 0)) {
+            LOGE("enableDevice failed for device cur_rx %d", cur_rx);
         }
     }
     if (mFmRec == FM_FILE_REC) {
