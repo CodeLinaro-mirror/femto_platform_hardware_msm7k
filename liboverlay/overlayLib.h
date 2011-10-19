@@ -42,6 +42,9 @@
 #include <hardware/overlay.h>
 
 #include <utils/threads.h>
+#include <utils/RefBase.h>
+#include <alloc_controller.h>
+#include <memalloc.h>
 #define HW_OVERLAY_MAGNIFICATION_LIMIT 8
 #define HW_OVERLAY_MINIFICATION_LIMIT HW_OVERLAY_MAGNIFICATION_LIMIT
 
@@ -193,11 +196,18 @@ namespace overlay {
         int mCurrentItem;
         int mNumBuffers;
         int mSize;
+        android::sp<gralloc::IAllocController> mAlloc;
+        int mBufferType;
         Rotator(const Rotator& objROtator);
         Rotator& operator=(const Rotator& objRotator);
 
         public:
-        explicit Rotator() : mFD(NO_INIT), mSessionID(NO_INIT), mPmemFD(-1) { };
+        explicit Rotator() : mFD(NO_INIT), mSessionID(NO_INIT), mPmemFD(-1)
+        {
+#ifdef USE_ION
+            mAlloc = gralloc::IAllocController::getInstance();
+#endif
+        }
         ~Rotator() { closeRotSession(); }
         status_t startRotSession(msm_rotator_img_info& rotInfo,
                 int numBuffers = max_num_buffers);
@@ -305,6 +315,8 @@ namespace overlay {
         int mCurrentItem;
         int mNumBuffers;
         int mUpdateDataChannel;
+        android::sp<gralloc::IAllocController> mAlloc;
+        int mBufferType;
 
         bool openDevices(int fbnum = -1, bool uichannel = false, int num_buffers = 2);
         bool mapRotatorMemory(int num_buffers, bool uiChannel, int requestType);

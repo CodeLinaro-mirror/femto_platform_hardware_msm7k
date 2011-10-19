@@ -19,6 +19,10 @@
 #include "gralloc_priv.h"
 #define LOG_TAG "OverlayUI"
 
+using android::sp;
+using gralloc::IMemAlloc;
+using gralloc::alloc_data;
+
 namespace {
 /* helper functions */
 bool checkOVState(int w, int h, int format, int orientation,
@@ -346,6 +350,29 @@ status_t Rotator::startRotSession(msm_rotator_img_info& rotInfo,
             return NO_INIT;
         }
         mSessionID = rotInfo.session_id;
+        mSize = get_size(rotInfo.src.format, rotInfo.src.width, rotInfo.src.height);
+#ifdef USE_ION
+        alloc_data data;
+        data.base = 0;
+        data.fd = -1;
+        data.offset = 0;
+        data.size = mSize * mNumBuffers;
+        data.align = getpagesize();
+        data.uncached = true;
+
+        int err = mAlloc->allocate(data, GRALLOC_USAGE_PRIVATE_ADSP_HEAP, 0);
+
+        if(err) {
+            LOGE("Cant allocate from ION");
+            closeRotSession();
+            return NO_INIT;
+        }
+        mPmemFD = data.fd;
+        mPmemAddr = data.base;
+        mBufferType = data.bufferType;
+
+#else
+
         mPmemFD = open("/dev/pmem_adsp", O_RDWR | O_SYNC);
         if (mPmemFD < 0) {
             LOGE("Rotator::startRotSession open adsp failed");
@@ -353,7 +380,6 @@ status_t Rotator::startRotSession(msm_rotator_img_info& rotInfo,
             return NO_INIT;
         }
 
-        mSize = get_size(rotInfo.src.format, rotInfo.src.width, rotInfo.src.height);
         mPmemAddr = (void *) mmap(NULL, mSize* mNumBuffers, PROT_READ | PROT_WRITE,
                                                      MAP_SHARED, mPmemFD, 0);
         if (mPmemAddr == MAP_FAILED) {
@@ -362,6 +388,7 @@ status_t Rotator::startRotSession(msm_rotator_img_info& rotInfo,
             return NO_INIT;
         }
 
+#endif
         mCurrentItem = 0;
         for (int i = 0; i < mNumBuffers; i++)
             mRotOffset[i] = i * mSize;
@@ -392,6 +419,27 @@ status_t Rotator::updateRotSession(msm_rotator_img_info& rotInfo,
     void *oldPmemAddr = mPmemAddr;
     int oldSize = mSize;
 
+#ifdef USE_ION
+    alloc_data data;
+    data.base = 0;
+    data.fd = -1;
+    data.offset = 0;
+    data.size = mSize * mNumBuffers;
+    data.align = getpagesize();
+    data.uncached = true;
+
+    int err = mAlloc->allocate(data, GRALLOC_USAGE_PRIVATE_ADSP_HEAP, 0);
+
+    if(err) {
+        LOGE("Cant allocate from ION");
+        closeRotSession();
+        return NO_INIT;
+    }
+    mPmemFD = data.fd;
+    mPmemAddr = data.base;
+    mBufferType = data.bufferType;
+#else
+
     mPmemFD = open("/dev/pmem_adsp", O_RDWR | O_SYNC);
     if (mPmemFD < 0) {
         ioctl(mFD, MSM_ROTATOR_IOCTL_FINISH, &mSessionID);
@@ -408,12 +456,17 @@ status_t Rotator::updateRotSession(msm_rotator_img_info& rotInfo,
         closeRotSession();
         return NO_INIT;
     }
-
+#endif
     for (int i = 0; i < mNumBuffers; i++)
             mRotOffset[i] = i * mSize;
 
     if (oldPmemFD) {
+#ifdef USE_ION
+        sp<IMemAlloc> memalloc = mAlloc->getAllocator(mBufferType);
+        memalloc->free_buffer(oldPmemAddr, oldSize * mNumBuffers, 0, oldPmemFD);
+#else
         munmap(oldPmemAddr, oldSize * mNumBuffers);
+#endif
         close(oldPmemFD);
     }
 
@@ -424,8 +477,13 @@ status_t Rotator::closeRotSession() {
     if (mSessionID != NO_INIT && mFD != NO_INIT) {
         ioctl(mFD, MSM_ROTATOR_IOCTL_FINISH, &mSessionID);
         close(mFD);
+#ifdef USE_ION
+        sp<IMemAlloc> memalloc = mAlloc->getAllocator(mBufferType);
+        memalloc->free_buffer(mPmemAddr, mSize * mNumBuffers, 0, mPmemFD);
+#else
         munmap(mPmemAddr, mSize * mNumBuffers);
         close(mPmemFD);
+#endif
     }
 
     mFD = NO_INIT;
