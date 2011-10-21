@@ -642,7 +642,8 @@ bool Overlay::setSource(uint32_t w, uint32_t h, int format, int orientation,
     // Separate the color format from the 3D format.
     // If there is 3D content; the effective format passed by the client is:
     // effectiveFormat = 3D_IN | 3D_OUT | ColorFormat
-    bool stateChange = false, ret = false;
+    bool stateChange = false, ret = true;
+    bool isHDMIStateChange = (mHDMIConnected != hdmiConnected) && (mState != -1);
     unsigned int format3D = FORMAT_3D(format);
     int colorFormat = COLOR_FORMAT(format);
     int fIn3D = FORMAT_3D_INPUT(format3D); // MSB 2 bytes are input format
@@ -657,14 +658,14 @@ bool Overlay::setSource(uint32_t w, uint32_t h, int format, int orientation,
         format3D |= fIn3D >> SHIFT_3D; //Set the output format
     }
 
-    if ((hdmiConnected != mHDMIConnected) || (mState == -1)) {
+    if (isHDMIStateChange || mState == -1) { // we were mirroring UI. Also HDMI state stored was stale
         newState = getOverlayConfig (format3D, false, hdmiConnected);
         stateChange = (mState == newState) ? false : true;
     }
     if (mChannelUP && !stateChange)
         ret = updateOverlaySource(w, h, colorFormat, orientation, waitVsync, UPDATE_REQUEST);
-    if (stateChange || !ret) {
-        closeChannel();
+
+    if (stateChange || !(ret)) {
         mHDMIConnected = hdmiConnected;
         mState = newState;
         mS3DFormat = format3D;
@@ -677,12 +678,20 @@ bool Overlay::setSource(uint32_t w, uint32_t h, int format, int orientation,
         bool noRot = !orientation;
         switch(mState) {
         case OV_2D_VIDEO_ON_PANEL:
+            if(isHDMIStateChange) {
+                //close HDMI Only
+                objOvCtrlChannel[VG1_PIPE].closeControlChannel();
+                objOvDataChannel[VG1_PIPE].closeDataChannel();
+                break;
+            }
         case OV_3D_VIDEO_2D_PANEL:
+            closeChannel();
             noRot = false;
             return startChannel(w, h, colorFormat, FRAMEBUFFER_0, noRot, false,
                                mS3DFormat, VG0_PIPE, waitVsync, num_buffers);
             break;
         case OV_3D_VIDEO_3D_PANEL:
+            closeChannel();
             for (int i=0; i<NUM_CHANNELS; i++) {
                 if(!startChannel(w, h, colorFormat, FRAMEBUFFER_0, false, false,
                                  mS3DFormat, i, waitVsync, num_buffers)) {
@@ -692,7 +701,21 @@ bool Overlay::setSource(uint32_t w, uint32_t h, int format, int orientation,
             }
             break;
         case OV_2D_VIDEO_ON_TV:
+            if(isHDMIStateChange) {
+                //start only HDMI channel
+                noRot = true;
+                bool waitForVsync = true;
+                if(!startChannel(w, h, colorFormat, FRAMEBUFFER_1, noRot,
+                        false, mS3DFormat, VG1_PIPE, waitForVsync, num_buffers)) {
+                    LOGE("%s:failed to open channel %d", __func__, VG1_PIPE);
+                    return false;
+                }
+                overlay_rect rect;
+                objOvCtrlChannel[VG1_PIPE].getAspectRatioPosition(w, h, &rect);
+                return setChannelPosition(rect.x, rect.y, rect.w, rect.h, VG1_PIPE);
+            }
         case OV_3D_VIDEO_2D_TV:
+            closeChannel();
             for (int i=0; i<NUM_CHANNELS; i++) {
                 if (FRAMEBUFFER_1 == i) {
                     //For HDMI - disable rotator and set wait till Vsync
@@ -713,6 +736,7 @@ bool Overlay::setSource(uint32_t w, uint32_t h, int format, int orientation,
             return setChannelPosition(rect.x, rect.y, rect.w, rect.h, VG1_PIPE);
             break;
         case OV_3D_VIDEO_3D_TV:
+            closeChannel();
             for (int i=0; i<NUM_CHANNELS; i++) {
                 if(!startChannel(w, h, colorFormat, FRAMEBUFFER_1, true, false,
                                  mS3DFormat, i, waitVsync, num_buffers)) {
