@@ -20,6 +20,9 @@
 #define QCOM_HARDWARE_RENDERER_H_
 
 #include <media/stagefright/VideoRenderer.h>
+#ifdef USE_ION
+#include <binder/MemoryHeapIon.h>
+#endif
 #include <utils/RefBase.h>
 
 #include <OMX_Component.h>
@@ -52,7 +55,11 @@ private:
     size_t mDecodedWidth, mDecodedHeight;
     size_t mRotation;
     size_t mFrameSize;
+#ifdef USE_ION
+    sp<MemoryHeapBase> mMemoryHeap;
+#else
     sp<MemoryHeapPmem> mMemoryHeap;
+#endif
 
     //Statistics profiling
     bool mStatistics;

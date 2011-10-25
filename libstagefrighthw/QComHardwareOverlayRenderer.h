@@ -20,6 +20,7 @@
 #define QCOM_HARDWARE_OVERLAY_RENDERER_H_
 
 #include <media/stagefright/VideoRenderer.h>
+#include <binder/MemoryHeapBase.h>
 #include <utils/RefBase.h>
 #include <ui/Overlay.h>
 #include <sys/types.h>
@@ -53,7 +54,11 @@ private:
     size_t mDecodedWidth, mDecodedHeight;
     size_t mRotation;
     size_t mFrameSize;
+#ifdef USE_ION
+    sp<MemoryHeapBase> mMemoryHeap;
+#else
     sp<MemoryHeapPmem> mMemoryHeap;
+#endif
 
     //Statistics profiling
     bool mStatistics;
