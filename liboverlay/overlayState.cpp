@@ -71,14 +71,16 @@ int createOverlayHandleState(overlay_control_context_t *ctx, bool noRot,
                 error_cleanup_control(ctx, overlay, fd, VG0_PIPE);
                 return -1;
             }
-            if (!overlay->startControlChannel(FRAMEBUFFER_1, true, VG1_PIPE)) {
+            if (!overlay->startControlChannel(FRAMEBUFFER_1, true, VG1_PIPE, false)) {
                 error_cleanup_control(ctx, overlay, fd, VG1_PIPE);
                 return -1;
             }
             break;
         case OV_3D_VIDEO_3D_TV:
             for (int i=0; i<NUM_CHANNELS; i++) {
-                if (!overlay->startControlChannel(FRAMEBUFFER_1, true, i)) {
+                // Don't wait for vsync on any channel, since both are queued to HDMI
+                // and we call a waitForHdmiVsync
+                if (!overlay->startControlChannel(FRAMEBUFFER_1, true, i, false)) {
                     error_cleanup_control(ctx, overlay, fd, i);
                     return -1;
                 }
@@ -155,7 +157,7 @@ bool TV2Dconn(overlay_control_context_t *ctx,
 {
     LOGI("2D TV connected, Open a new control channel for TV.");
     //Start a new channel for mirroring on HDMI
-    if (!obj->startControlChannel(FRAMEBUFFER_1, true, VG1_PIPE)) {
+    if (!obj->startControlChannel(FRAMEBUFFER_1, true, VG1_PIPE, false)) {
         obj->closeControlChannel(VG1_PIPE);
         return false;
     }
