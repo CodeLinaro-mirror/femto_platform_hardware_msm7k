@@ -2141,7 +2141,7 @@ ssize_t AudioHardware::AudioStreamOutMSM72xx::write(const void* buffer, size_t b
 
     while (count) {
         ssize_t written = ::write(mFd, p, count);
-        if (written >= 0) {
+        if (written > 0) {
             count -= written;
             p += written;
         } else {
