@@ -56,6 +56,8 @@
 #define NUM_FB_DEVICES 2
 #define FRAMEBUFFER_0 0
 #define FRAMEBUFFER_1 1
+#define NUM_SHARPNESS_VALS 256
+#define NUM_HSIC_VALS 200
 
 // Struct to hold the buffer info: geometry and size
 struct overlay_buffer_info {
@@ -243,6 +245,15 @@ namespace overlay {
 
     class OverlayControlChannel {
 
+        enum {
+            SET_NONE = 0,
+            SET_BRIGHTNESS,
+            SET_SHARPNESS,
+            SET_CONTRAST,
+            SET_HUE,
+            SET_SATURATION,
+            RESET_ALL
+        };
         bool mNoRot;
 
         int mFBWidth;
@@ -295,6 +306,7 @@ namespace overlay {
         bool updateOverlaySource(int w, int h, int format, int orientation,
                 bool waitVsync, int requestType = UPDATE_REQUEST);
         int  getFormat() const { return mFormat; }
+        bool setVisualParam(int8_t paramType, float paramValue);
         bool useVirtualFB ();
         int  getFlags() const { return mOVInfo.flags; }
     };
@@ -385,6 +397,7 @@ namespace overlay {
                 int orientation, bool hdmiConnected,
                 bool waitVsync = false, int numBuffers = 2);
         bool setCrop(uint32_t x, uint32_t y, uint32_t w, uint32_t h);
+        void setVisualParam(int8_t paramType, float paramValue);
         bool updateOverlaySource(int w, int h, int format, int orientation,
                 bool waitVsync = true, int requestType = UPDATE_REQUEST);
         bool setReconfigurationInfo(eReconfigStatus reconfigStatus, int w,

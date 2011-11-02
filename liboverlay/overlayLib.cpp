@@ -760,6 +760,30 @@ bool Overlay::setSource(uint32_t w, uint32_t h, int format, int orientation,
     return true;
 }
 
+void Overlay::setVisualParam(int8_t paramType, float paramValue) {
+    switch (mState) {
+    case OV_UI_MIRROR_TV:
+    case OV_2D_VIDEO_ON_PANEL:
+    case OV_3D_VIDEO_2D_PANEL:
+        if(!objOvCtrlChannel[VG0_PIPE].setVisualParam(paramType, paramValue)) {
+            LOGE("Failed to set param %d for value %f", paramType, paramValue);
+        }
+        break;
+    case OV_2D_VIDEO_ON_TV:
+    case OV_3D_VIDEO_3D_PANEL:
+    case OV_3D_VIDEO_2D_TV:
+    case OV_3D_VIDEO_3D_TV:
+        for (int i=0; i<NUM_CHANNELS; i++) {
+            if(!objOvCtrlChannel[i].setVisualParam(paramType, paramValue)) {
+                LOGE("Failed to set param %d for value %f", paramType, paramValue);
+            }
+        }
+        break;
+    default:
+        break;
+    }
+}
+
 bool Overlay::setCrop(uint32_t x, uint32_t y, uint32_t w, uint32_t h) {
     if (!mChannelUP)
         return false;
@@ -1673,6 +1697,99 @@ bool OverlayControlChannel::setParameter(int param, int value, bool fetch) {
     return false;
     }
     mOrientation = value;
+    return true;
+}
+
+bool OverlayControlChannel::setVisualParam(int8_t paramType, float paramValue) {
+    if (!isChannelUP()) {
+        LOGE("%s: Channel not set", __FUNCTION__);
+        return false;
+    }
+
+    bool setFlag = false;
+
+    //Sharpness values range from -128 to 127
+    //HSIC values range from -100 to 100
+    //Integer values must be converted accordingly
+    int8_t value;
+    if (paramType == SET_SHARPNESS) {
+        if (paramValue < 1.0f)
+            value = paramValue * NUM_SHARPNESS_VALS
+                         - (NUM_SHARPNESS_VALS / 2);
+        else
+            value = NUM_SHARPNESS_VALS / 2 - 1;
+    }
+    else {
+        value = paramValue * NUM_HSIC_VALS
+                         - (NUM_HSIC_VALS / 2);
+    }
+
+    mdp_overlay overlay;
+    overlay.id = mOVInfo.id;
+    if(ioctl(mFD, MSMFB_OVERLAY_GET, &overlay)) {
+        reportError("setVisualParam, overlay GET failed");
+        return false;
+    }
+    switch(paramType) {
+        case SET_NONE:
+            return true;
+        case SET_BRIGHTNESS:
+            if (overlay.dpp.hsic_params[HSIC_INT] != value) {
+                mOVInfo.flags |= MDP_DPP_HSIC;
+                mOVInfo.dpp.hsic_params[HSIC_INT] = value;
+                setFlag = true;
+            }
+            break;
+        case SET_SHARPNESS:
+            if (overlay.dpp.sharp_strength != value) {
+                mOVInfo.flags |= MDP_SHARPENING;
+                mOVInfo.dpp.sharp_strength = value;
+                setFlag = true;
+            }
+            break;
+        case SET_CONTRAST:
+            if (overlay.dpp.hsic_params[HSIC_CON] != value) {
+                mOVInfo.flags |= MDP_DPP_HSIC;
+                mOVInfo.dpp.hsic_params[HSIC_CON] = value;
+                setFlag = true;
+            }
+            break;
+        case SET_HUE:
+            if (overlay.dpp.hsic_params[HSIC_HUE] != value) {
+                mOVInfo.flags |= MDP_DPP_HSIC;
+                mOVInfo.dpp.hsic_params[HSIC_HUE] = value;
+                setFlag = true;
+            }
+            break;
+        case SET_SATURATION:
+            if (overlay.dpp.hsic_params[HSIC_SAT] != value) {
+                mOVInfo.flags |= MDP_DPP_HSIC;
+                mOVInfo.dpp.hsic_params[HSIC_SAT] = value;
+                setFlag = true;
+            }
+            break;
+        case RESET_ALL:
+            //set all visual params to a default value
+            //passed in from the app
+            mOVInfo.flags |= MDP_SHARPENING;
+            mOVInfo.flags |= MDP_DPP_HSIC;
+            mOVInfo.dpp.sharp_strength = paramValue;
+            mOVInfo.dpp.hsic_params[HSIC_HUE] = value;
+            mOVInfo.dpp.hsic_params[HSIC_SAT] = value;
+            mOVInfo.dpp.hsic_params[HSIC_INT] = value;
+            mOVInfo.dpp.hsic_params[HSIC_CON] = value;
+            setFlag = true;
+            break;
+        default:
+            return false;
+    }
+    if (setFlag) {
+        if (ioctl(mFD, MSMFB_OVERLAY_SET, &mOVInfo)) {
+            reportError("setVisualParam, overlay set failed");
+            dump(mOVInfo);
+            return false;
+        }
+    }
     return true;
 }
 

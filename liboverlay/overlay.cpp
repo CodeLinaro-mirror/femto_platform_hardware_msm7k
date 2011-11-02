@@ -298,6 +298,17 @@ class overlay_object : public overlay_t {
                 param, value);
     }
 
+    bool setVisualParam(int8_t paramType, float paramValue) {
+        bool ret;
+        for (int channel = 0; channel < NUM_CHANNELS; channel++) {
+            if (!mHandle.pobjControlChannel[channel])
+                return false;
+            ret =  mHandle.pobjControlChannel[channel]->setVisualParam(
+                    paramType, paramValue);
+        }
+        return ret;
+    }
+
     bool closeControlChannel(int channel) {
         if (!mHandle.pobjControlChannel[channel])
             return true;
@@ -691,6 +702,17 @@ static int overlay_setParameter(struct overlay_control_device_t *dev,
         }
         if (-1 == setParameterHandleState(ctx, obj, param, value))
             return -1;
+    }
+    return 0;
+}
+
+static int overlay_setVisualParam(struct overlay_control_device_t *dev,
+        overlay_t* overlay, int8_t paramType, float paramValue) {
+    overlay_object *ov_obj = static_cast<overlay_object *>(overlay);
+    bool ret = ov_obj->setVisualParam(paramType, paramValue);
+    if (!ret) {
+        LOGE("%s: failed", __FUNCTION__);
+        return -1;
     }
     return 0;
 }
@@ -1159,6 +1181,7 @@ static int overlay_device_open(const struct hw_module_t* module, const char* nam
         dev->device.setPosition = overlay_setPosition;
         dev->device.getPosition = overlay_getPosition;
         dev->device.setParameter = overlay_setParameter;
+        dev->device.setVisualParam = overlay_setVisualParam;
         dev->device.commit = overlay_commit;
 
         *device = &dev->device.common;
