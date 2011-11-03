@@ -212,7 +212,10 @@ enum tty_modes {
 #define AUDIO_HW_IN_CHANNELS (AudioSystem::CHANNEL_IN_MONO) // Default audio input channel mask
 #define AUDIO_HW_IN_BUFFERSIZE 480 * 4                 // Default audio input buffer size
 #define AUDIO_HW_IN_FORMAT (AudioSystem::PCM_16_BIT)  // Default audio input sample format
-#define AUDIO_HW_IN_VOIP_BUFFERSIZE 320
+#define AUDIO_HW_VOIP_BUFFERSIZE_8K 320
+#define AUDIO_HW_VOIP_BUFFERSIZE_16K 640
+#define AUDIO_HW_VOIP_SAMPLERATE_8K 8000
+#define AUDIO_HW_VOIP_SAMPLERATE_16K 16000
 /* ======================== 12.2 kbps mode ========================== */
 const unsigned short amrsup_bit_order_122_a[AMR_CLASS_A_BITS_122] = {
      0,   1,   2,   3,   4,   5,   6,   7,   8,   9,
@@ -380,11 +383,10 @@ private:
                                 int *pFormat,
                                 uint32_t *pChannels,
                                 uint32_t *pRate);
-        virtual uint32_t    sampleRate() const { LOGE(" AudioStreamOutDirect: sampleRate\n"); return 8000; }
-        // must be 32-bit aligned - driver only seems to like 4800
-        virtual size_t      bufferSize() const { LOGE(" AudioStreamOutDirect: bufferSize\n"); return 320; }
-        virtual uint32_t    channels() const {LOGE(" AudioStreamOutDirect: channels\n");  return AudioSystem::CHANNEL_OUT_MONO; }
-        virtual int         format() const {LOGE(" AudioStreamOutDirect: format\n"); return AudioSystem::PCM_16_BIT; }
+        virtual uint32_t    sampleRate() const { LOGD(" AudioStreamOutDirect: sampleRate %d\n",mSampleRate); return mSampleRate; }
+        virtual size_t      bufferSize() const { LOGD(" AudioStreamOutDirect: bufferSize %d\n",mBufferSize); return mBufferSize; }
+        virtual uint32_t    channels() const {LOGD(" AudioStreamOutDirect: channels\n");  return AudioSystem::CHANNEL_OUT_MONO; }
+        virtual int         format() const {LOGD(" AudioStreamOutDirect: format\n"); return AudioSystem::PCM_16_BIT; }
         virtual uint32_t    latency() const { return (1000*AUDIO_HW_NUM_OUT_BUF*(bufferSize()/frameSize()))/sampleRate()+AUDIO_HW_OUT_LATENCY_MS; }
         virtual status_t    setVolume(float left, float right) { return INVALID_OPERATION; }
         virtual ssize_t     write(const void* buffer, size_t bytes);
@@ -403,6 +405,10 @@ private:
                 int         mRetryCount;
                 bool        mStandby;
                 uint32_t    mDevices;
+                uint32_t    mChannels;
+                uint32_t    mSampleRate;
+                size_t      mBufferSize;
+                int         mFormat;
     };
 
     class AudioSessionOutMSM7xxx : public AudioStreamOut {
@@ -499,10 +505,10 @@ private:
                                 uint32_t *pChannels,
                                 uint32_t *pRate,
                                 AudioSystem::audio_in_acoustics acoustics);
-        virtual size_t      bufferSize() const { return 320; }
+        virtual size_t      bufferSize() const { LOGD("AudioStreamInVoip mBufferSize %d ",mBufferSize);return mBufferSize; }
         virtual uint32_t    channels() const { return AudioSystem::CHANNEL_OUT_MONO; }
         virtual int         format() const { return AUDIO_HW_IN_FORMAT; }
-        virtual uint32_t    sampleRate() const { return 8000; }
+        virtual uint32_t    sampleRate() const { LOGD("AudioStreamInVoip samplerate %d ",mSampleRate);return mSampleRate; }
         virtual status_t    setGain(float gain) { return INVALID_OPERATION; }
         virtual ssize_t     read(void* buffer, ssize_t bytes);
         virtual status_t    dump(int fd, const Vector<String16>& args);
