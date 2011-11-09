@@ -272,9 +272,11 @@ bool QComHardwareOverlayRenderer::getOffset(void *platformPrivate, size_t *offse
 }
 
 void QComHardwareOverlayRenderer::publishBuffers(uint32_t pmem_fd) {
+#ifdef USE_ION
+    mMemoryHeap = reinterpret_cast<MemoryHeapBase *>(pmem_fd);
+#else
     sp<MemoryHeapBase> master =
         reinterpret_cast<MemoryHeapBase *>(pmem_fd);
-
     master->setDevice("/dev/pmem");
 
     uint32_t heap_flags = master->getFlags() & MemoryHeapBase::NO_CACHING;
@@ -282,6 +284,7 @@ void QComHardwareOverlayRenderer::publishBuffers(uint32_t pmem_fd) {
     mMemoryHeap->slap();
 
     master.clear();
+#endif
     mFd = mMemoryHeap->heapID();
     LOGV("Calling setFd \n");
     status_t err = mOverlay->setFd(mFd);

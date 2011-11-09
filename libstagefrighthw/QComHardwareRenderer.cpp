@@ -17,8 +17,12 @@
 
 #include "QComHardwareRenderer.h"
 
+#ifdef USE_ION
+#include <binder/MemoryHeapIon.h>
+#else
 #include <binder/MemoryHeapBase.h>
 #include <binder/MemoryHeapPmem.h>
+#endif
 #include <media/stagefright/MediaDebug.h>
 #include <surfaceflinger/ISurface.h>
 
@@ -182,6 +186,9 @@ bool QComHardwareRenderer::getOffset(void *platformPrivate, size_t *offset) {
 }
 
 void QComHardwareRenderer::publishBuffers(uint32_t pmem_fd) {
+#ifdef USE_ION
+    mMemoryHeap = reinterpret_cast<MemoryHeapBase *>(pmem_fd);
+#else
     sp<MemoryHeapBase> master =
         reinterpret_cast<MemoryHeapBase *>(pmem_fd);
 
@@ -190,6 +197,8 @@ void QComHardwareRenderer::publishBuffers(uint32_t pmem_fd) {
     uint32_t heap_flags = master->getFlags() & MemoryHeapBase::NO_CACHING;
     mMemoryHeap = new MemoryHeapPmem(master, heap_flags);
     mMemoryHeap->slap();
+#endif
+
 
     PixelFormat HALPixelFormat = HAL_PIXEL_FORMAT_YCrCb_420_SP;
     static const int QOMX_COLOR_FormatYUV420PackedSemiPlanar64x32Tile2m8ka = 0x7FA30C03;
