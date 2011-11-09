@@ -17,7 +17,7 @@ ifneq ($(BUILD_TINY_ANDROID),true)
 LOCAL_PATH := $(call my-dir)
 include $(CLEAR_VARS)
 
-ifeq ($(call is-board-platform-in-list,msm7627a msm7627_surf $(QSD8K_BOARD_PLATFORMS)),true)
+ifeq ($(call is-board-platform-in-list,msm7627a msm7627_surf msm7627_6x $(QSD8K_BOARD_PLATFORMS)),true)
 LOCAL_SRC_FILES := \
     stagefright_surface_output_msm72xx.cpp \
     QComHardwareRenderer.cpp \
