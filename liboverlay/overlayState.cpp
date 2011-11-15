@@ -619,7 +619,8 @@ int configPipes_OV_3D_VIDEO_2D_TV(overlay_control_context_t *ctx,
                         obj,
                         newState,
                         enable, noRot, rect))
-                break;
+                return -1;
+            break;
         case OV_3D_VIDEO_2D_PANEL:
             if(-1 == configPipes_OV_3D_VIDEO_2D_TV_to_OV_3D_VIDEO_2D_PANEL(ctx,
                         obj,
