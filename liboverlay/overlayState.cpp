@@ -130,7 +130,8 @@ int setPositionHandleState(overlay_control_context_t *ctx,
             break;
         case OV_3D_VIDEO_2D_TV:
         case OV_3D_VIDEO_3D_TV:
-            for (int i = 0; i < NUM_CHANNELS; i++) {
+            // First set the position for HDMI
+            for (int i=(NUM_CHANNELS-1); i>=0; i--) {
                 if (!obj->getPositionS3D(&rect, i))
                     ret = obj->setPosition(x, y, w, h, i);
                 else
