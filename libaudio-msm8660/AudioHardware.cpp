@@ -2548,10 +2548,20 @@ status_t AudioHardware::AudioStreamOutDirect::standby()
             return 0;
         }
 
-        if((temp->dev_id != INVALID_DEVICE && temp->dev_id_tx != INVALID_DEVICE)&& (!isStreamOn(VOICE_CALL))) {
-            LOGE(" Streamout: disable VOIP rx tx ");
-           enableDevice(temp->dev_id,0);
-           enableDevice(temp->dev_id_tx,0);
+        if((temp->dev_id != INVALID_DEVICE && temp->dev_id_tx != INVALID_DEVICE)) {
+           if(!getNodeByStreamType(VOICE_CALL) && !getNodeByStreamType(LPA_DECODE)
+              && !getNodeByStreamType(PCM_PLAY) && !getNodeByStreamType(FM_RADIO)) {
+               if (anc_running == false) {
+                   if (enableDevice(cur_rx, 0)) {
+                       enableDevice(temp->dev_id,0);
+                       LOGE("AudioStreamOutDirect: disable voip rx ");
+                   }
+               }
+           }
+           if(!getNodeByStreamType(VOICE_CALL) && !getNodeByStreamType(PCM_REC)) {
+                enableDevice(temp->dev_id_tx,0);
+                LOGE("AudioStreamOutDirect: disable voip tx");
+           }
         }
         deleteFromTable(VOIP_CALL);
        if (mFd >= 0) {
@@ -3812,10 +3822,20 @@ status_t AudioHardware::AudioStreamInVoip::standby()
             return 0;
         }
 
-        if((temp->dev_id != INVALID_DEVICE && temp->dev_id_tx != INVALID_DEVICE)&& (!isStreamOn(VOICE_CALL))) {
-           enableDevice(temp->dev_id,0);
-           enableDevice(temp->dev_id_tx,0);
-           LOGE("VOIPin: disable voip rx tx");
+        if((temp->dev_id != INVALID_DEVICE && temp->dev_id_tx != INVALID_DEVICE)) {
+           if(!getNodeByStreamType(VOICE_CALL) && !getNodeByStreamType(LPA_DECODE)
+              && !getNodeByStreamType(PCM_PLAY) && !getNodeByStreamType(FM_RADIO)) {
+               if (anc_running == false) {
+                   if (enableDevice(cur_rx, 0)) {
+                       enableDevice(temp->dev_id,0);
+                       LOGE("VOIPin: disable voip rx ");
+                   }
+               }
+           }
+           if(!getNodeByStreamType(VOICE_CALL) && !getNodeByStreamType(PCM_REC)) {
+                enableDevice(temp->dev_id_tx,0);
+                LOGE("VOIPin: disable voip tx");
+           }
         }
         deleteFromTable(VOIP_CALL);
          if (mFd >= 0) {
