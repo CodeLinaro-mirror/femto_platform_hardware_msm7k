@@ -590,7 +590,7 @@ AudioHardware::AudioHardware() :
     mOutput(0),mBluetoothVGS(false),
     mCurSndDevice(-1),
     mTtyMode(TTY_OFF), mFmFd(-1), mNumPcmRec(0),
-    mVoipFd(-1), mNumVoipStreams(0)
+    mVoipFd(-1), mNumVoipStreams(0), mDirectOutput(0)
 {
 
     int control;
@@ -794,6 +794,7 @@ AudioStreamOut* AudioHardware::openOutputStream(
         status_t lStatus;
         if(devices == AudioSystem::DEVICE_OUT_DIRECTOUTPUT) {
             // open direct output stream
+            if(mDirectOutput == 0) {
             LOGV(" AudioHardware::openOutputStream Direct output stream \n");
             AudioStreamOutDirect* out = new AudioStreamOutDirect();
             lStatus = out->set(this, devices, format, channels, sampleRate);
@@ -806,6 +807,10 @@ AudioStreamOut* AudioHardware::openOutputStream(
             } else {
                 LOGE(" \n set Failed for AudioStreamOutDirect");
                 delete out;
+            }
+            }
+            else {
+                   LOGE(" \n AudioHardware::AudioStreamOutDirect is already open");
             }
             return mDirectOutput;
         }
