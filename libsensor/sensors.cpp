@@ -51,7 +51,10 @@
 #define MAX_SENSORS		2
 
 #define LIS3DH_CONVERT		((GRAVITY_EARTH) / 1024)
-#define MPU3050_CONVERT		1.0
+#define MPU3050_CONVERT	(M_PI / (180 * 16.4))
+#define MPU3050_CONVERTX	(-MPU3050_CONVERT)
+#define MPU3050_CONVERTY	( MPU3050_CONVERT)
+#define MPU3050_CONVERTZ	(-MPU3050_CONVERT)
 
 #define INPUT_DIR		"/dev/input"
 #define INPUT_CLASS_DIR		"/sys/class/input"
@@ -65,6 +68,8 @@ struct sensors_poll_context_t {
 	int fd[MAX_SENSORS];
 	int enabled[MAX_SENSORS];
 	char class_path[MAX_SENSORS][256];
+
+	sensors_vec_t last_sample[MAX_SENSORS];
 };
 
 static const struct sensor_t sSensorList[] = {
@@ -87,8 +92,8 @@ static const struct sensor_t sSensorList[] = {
 		SENSOR_MPU3050,	/* handle */
 
 		SENSOR_TYPE_GYROSCOPE,	/* type */
-		100.0f,	/* max range, at least 17.45 rad/s */
-		1.0f,	/* resolution */
+		35.0f,	/* max range, at least 17.45 rad/s */
+		0.06f,	/* resolution */
 		0.2f,		/* power */
 		2000,		/* minDelay in us */
 		{ }
@@ -151,6 +156,9 @@ static int sensor_activate(struct sensors_poll_device_t *device,
 			}
 			else {
 				dev->enabled[index] = enabled;
+				dev->last_sample[index].x = 0;
+				dev->last_sample[index].y = 0;
+				dev->last_sample[index].z = 0;
 			}
 		}
 	}
@@ -230,13 +238,13 @@ static int get_vec_event(sensors_poll_context_t *dev, int index,
 
 				switch (event.code) {
 					case ABS_X:
-						data[pos].data[0] = event.value;
+						dev->last_sample[index].x = event.value;
 						break;
 					case ABS_Y:
-						data[pos].data[1] = event.value;
+						dev->last_sample[index].y = event.value;
 						break;
 					case ABS_Z:
-						data[pos].data[2] = event.value;
+						dev->last_sample[index].z = event.value;
 						break;
 				}
 			} else if (event.type == EV_SYN) {
@@ -251,18 +259,20 @@ static int get_vec_event(sensors_poll_context_t *dev, int index,
 
 				// adjust the range
 				switch (index + 1) {
-					case SENSOR_LIS3DH:
-						data[pos].data[0] *= LIS3DH_CONVERT;
-						data[pos].data[1] *= LIS3DH_CONVERT;
-						data[pos].data[2] *= LIS3DH_CONVERT;
-						break;
+				case SENSOR_LIS3DH:
+					data[pos].data[0] = dev->last_sample[index].x * LIS3DH_CONVERT;
+					data[pos].data[1] = dev->last_sample[index].y * LIS3DH_CONVERT;
+					data[pos].data[2] = dev->last_sample[index].z * LIS3DH_CONVERT;
+					ALOGV("lis3dh: %f, %f, %f", data[pos].data[0], data[pos].data[1], data[pos].data[2]);
+					break;
 
-					case SENSOR_MPU3050:
-						data[pos].data[0] *= MPU3050_CONVERT;
-						data[pos].data[1] *= MPU3050_CONVERT;
-						data[pos].data[2] *= MPU3050_CONVERT;
-					default:
-						break;
+				case SENSOR_MPU3050:
+					data[pos].data[0] = dev->last_sample[index].x * MPU3050_CONVERTX;
+					data[pos].data[1] = dev->last_sample[index].y * MPU3050_CONVERTY;
+					data[pos].data[2] = dev->last_sample[index].z * MPU3050_CONVERTZ;
+					ALOGV("MPU3050: %f, %f, %f", data[pos].data[0], data[pos].data[1], data[pos].data[2]);
+				default:
+					break;
 				}
 
 				return 1;
