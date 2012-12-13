@@ -31,7 +31,7 @@
 /*
  * Rpc additions to <sys/types.h>
  */
-/* Copyright (c) 2011, Code Aurora Forum. */
+/* Copyright (c) 2011-2012, The Linux Foundation. All rights reserved*/
 #ifndef RPCXDRTYPES_H
 #define RPCXDRTYPES_H
 
@@ -71,9 +71,11 @@ extern "C" {
 /* The version of ONCRPC supported */
 #define RPC_MSG_VERSION    ((u_long) 2)
 
+#include <sys/types.h>
 #include <inttypes.h>
 #include <string.h>
 #include <pthread.h>
+#include <stdlib.h>
 
 typedef int bool_t; /* This has to be a long, as it is used for XDR boolean too, which is a 4-byte value */
 typedef unsigned long rpcprog_t;
