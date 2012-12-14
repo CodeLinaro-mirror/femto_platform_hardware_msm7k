@@ -1,4 +1,31 @@
-/* Copyright (c) 2009-2011, Code Aurora Forum. */
+/* Copyright (c) 2009-2012, The Linux Foundation. All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions are
+ * met:
+ *     * Redistributions of source code must retain the above copyright
+ *       notice, this list of conditions and the following disclaimer.
+ *     * Redistributions in binary form must reproduce the above
+ *       copyright notice, this list of conditions and the following
+ *       disclaimer in the documentation and/or other materials provided
+ *       with the distribution.
+ *     * Neither the name of The Linux Foundation nor the names of its
+ *       contributors may be used to endorse or promote products derived
+ *       from this software without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED "AS IS" AND ANY EXPRESS OR IMPLIED
+ * WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF
+ * MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NON-INFRINGEMENT
+ * ARE DISCLAIMED.  IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS
+ * BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR
+ * BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
+ * WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE
+ * OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN
+ * IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ *
+ */
 
 #include <rpc/rpc.h>
 #include <arpa/inet.h>
@@ -13,11 +40,23 @@
 #include <errno.h>
 #include <stdlib.h>
 
-#include <hardware_legacy/power.h>
 #include <poll.h>
+#ifndef POLLRDHUP
+#define POLLRDHUP 0x2000
+#endif
 
 #define ANDROID_WAKE_LOCK_NAME "rpc-interface"
 
+#ifdef LINUX_HOST
+void
+grabPartialWakeLock() {
+}
+
+void
+releaseWakeLock() {
+}
+#else
+#include <hardware_legacy/power.h>
 void
 grabPartialWakeLock() {
     acquire_wake_lock(PARTIAL_WAKE_LOCK, ANDROID_WAKE_LOCK_NAME);
@@ -27,6 +66,7 @@ void
 releaseWakeLock() {
     release_wake_lock(ANDROID_WAKE_LOCK_NAME);
 }
+#endif
 
 struct CLIENT {
     xdr_s_type *xdr;
@@ -242,7 +282,7 @@ static void *rx_context(void *__u __attribute__((unused)))
 
             /* add wakeup pipe */
             pbits[0].fd = wakeup_pipe[0];
-            pbits[0].events = POLL_IN;
+            pbits[0].events = POLLIN;
         }
 
         client = (CLIENT *)clients;

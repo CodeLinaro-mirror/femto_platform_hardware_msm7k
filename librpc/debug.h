@@ -1,16 +1,18 @@
 /*
 ** Copyright 2008, The Android Open-Source Project
+** Copyright (c) 2012, The Linux Foundation. All rights reserved.
+** Not a Contribution. Apache license notifications and license are retained
+** for attribution purposes only.
+** Licensed under the Apache License, Version 2.0 (the "License");
+** you may not use this file except in compliance with the License.
+** You may obtain a copy of the License at
 **
-** Licensed under the Apache License, Version 2.0 (the "License"); 
-** you may not use this file except in compliance with the License. 
-** You may obtain a copy of the License at 
+**     http://www.apache.org/licenses/LICENSE-2.0
 **
-**     http://www.apache.org/licenses/LICENSE-2.0 
-**
-** Unless required by applicable law or agreed to in writing, software 
-** distributed under the License is distributed on an "AS IS" BASIS, 
-** WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. 
-** See the License for the specific language governing permissions and 
+** Unless required by applicable law or agreed to in writing, software
+** distributed under the License is distributed on an "AS IS" BASIS,
+** WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+** See the License for the specific language governing permissions and
 ** limitations under the License.
 */
 
@@ -20,7 +22,10 @@
 #include <stdio.h>
 
 #define LOG_TAG "RPC"
+
+#ifndef LINUX_HOST
 #include <utils/Log.h>
+#endif
 
 #ifdef RPC_LOG_TO_STDOUT_ONLY
 #define PRINT(x...) do {                                    \
@@ -49,15 +54,27 @@
 #define V(x...) do { } while(0)
 #endif
 
-#define LIBRPC_DEBUG(x...) do { \
-        SLOGD(x);               \
+#ifdef RPC_LOG_TO_STDOUT_ONLY
+#define LIBRPC_DEBUG(x...) printf(x)
+#else
+#define LIBRPC_DEBUG(x...)  do{ \
+		SLOGD(x);  	\
     } while(0)
+#endif
 
+#ifdef RPC_LOG_TO_STDOUT_ONLY
 #define E(x...) do {                                        \
         fprintf(stderr, "%s(%d) ", __FUNCTION__, __LINE__); \
         fprintf(stderr, ##x);                               \
-        ALOGE(x);                                            \
+	printf(x); \
     } while(0)
+#else
+#define E(x...) do {                                        \
+        fprintf(stderr, "%s(%d) ", __FUNCTION__, __LINE__); \
+        fprintf(stderr, ##x);                               \
+	ALOGE(x); \
+    } while(0)
+#endif
 
 #define FAILIF(cond, msg...) do {                                              \
         if (__builtin_expect (cond, 0)) {                                      \
