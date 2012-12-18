@@ -15,7 +15,7 @@
 #
 
 common_dir   := librpc
-msm8960_dirs := dspcrashd libsensor
+msm8960_dirs := dspcrashd
 
 ifeq ($(TARGET_BOARD_PLATFORM),msm8960)
   include $(call all-named-subdir-makefiles,$(msm8960_dirs))
