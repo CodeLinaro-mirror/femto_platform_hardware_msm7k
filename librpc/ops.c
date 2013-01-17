@@ -1,4 +1,4 @@
-/* Copyright (c) 2010, Code Aurora Forum. */
+/* Copyright (c) 2010, The Linux Foundation. */
 
 #include <rpc/rpc.h>
 #include <rpc/rpc_router_ioctl.h>
