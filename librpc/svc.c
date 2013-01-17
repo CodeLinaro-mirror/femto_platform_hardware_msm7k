@@ -39,7 +39,7 @@
  * Copyright (C) 1984, Sun Microsystems, Inc.
  */
 
-/* Copyright (c) 2010-2011, Code Aurora Forum. */
+/* Copyright (c) 2010-2011, The Linux Foundation. */
 
 #include <rpc/rpc.h>
 #include <sys/select.h>
