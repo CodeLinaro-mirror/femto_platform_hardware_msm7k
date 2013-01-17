@@ -31,7 +31,7 @@
  * clnt.h - Client side remote procedure call interface.
  *
  * Copyright (C) 1984, Sun Microsystems, Inc.
- * Copyright (c) 2011, Code Aurora Forum.
+ * Copyright (c) 2011, The Linux Foundation.
  */
 
 #ifndef _RPC_CLNT_H
