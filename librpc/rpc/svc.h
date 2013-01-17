@@ -31,7 +31,7 @@
  * svc.h, Server-side remote procedure call interface.
  *
  * Copyright (C) 1984, Sun Microsystems, Inc.
- * Copyright (c) 2011, Code Aurora Forum.
+ * Copyright (c) 2011, The Linux Foundation.
  */
 
 #ifndef _RPC_SVC_H
