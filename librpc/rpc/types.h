@@ -31,7 +31,7 @@
 /*
  * Rpc additions to <sys/types.h>
  */
-/* Copyright (c) 2011, Code Aurora Forum. */
+/* Copyright (c) 2011, The Linux Foundation. */
 #ifndef RPCXDRTYPES_H
 #define RPCXDRTYPES_H
 
